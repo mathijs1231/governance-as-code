@@ -1,0 +1,164 @@
+BeforeAll {
+    Import-Module powershell-yaml
+    $script:root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    $script:new = Join-Path $root 'scripts/configuration/New-EnvironmentSet.ps1'
+    $script:check = Join-Path $root 'scripts/validation/Test-Configuration.ps1'
+
+    function New-ClientCopy {
+        $copy = Join-Path $TestDrive ([guid]::NewGuid())
+        Copy-Item (Join-Path $script:root 'client-template') $copy -Recurse
+        $copy
+    }
+
+    function New-Set {
+        param([string] $Client, [string] $Name, [hashtable] $With = @{})
+
+        $set = @{ ConfigurationRoot = $Client; Name = $Name; Purpose = 'Test apps'; Owner = 'jdoe@contoso.com' }
+        foreach ($key in $With.Keys) { $set[$key] = $With[$key] }
+        & $script:new @set 6>$null
+    }
+
+    function Get-FileList {
+        param([string] $Client)
+
+        Get-ChildItem $Client -Recurse -File | ForEach-Object { [System.IO.Path]::GetRelativePath($Client, $_.FullName).Replace('\', '/') } | Sort-Object
+    }
+
+    function Read-Yaml {
+        param([string] $Client, [string] $Path)
+
+        Get-Content (Join-Path $Client $Path) -Raw | ConvertFrom-Yaml
+    }
+}
+
+Describe 'New-EnvironmentSet.ps1' {
+    BeforeEach { $script:client = New-ClientCopy }
+
+    It 'creates a complete set with its own groups and policies' {
+        New-Set $client hr
+        (Get-ChildItem (Join-Path $client 'environments') -Filter 'hr-*').BaseName | Should -Be 'hr-acc', 'hr-dev', 'hr-prod', 'hr-test'
+        foreach ($folder in 'configuration/environment-groups', 'dlp/policies') {
+            (Get-ChildItem (Join-Path $client $folder) -Filter 'hr-*').BaseName | Should -Be 'hr-acc', 'hr-nonprod', 'hr-prod'
+        }
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
+    It 'creates one environment with only what it needs' {
+        $before = Get-FileList $client
+        New-Set $client hr @{ Stage = 'prod' }
+        Get-FileList $client | Where-Object { $_ -notin $before } | Should -Be @(
+            'configuration/environment-groups/hr-prod.yaml'
+            'configuration/security/groups/hr-prod.yaml'
+            'configuration/security/role-assignments/hr-prod.yaml'
+            'dlp/policies/hr-prod.yaml'
+            'environments/hr-prod.yaml'
+            'policies/advanced-connector-policies/hr-prod.yaml'
+        )
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
+    It 'adds an environment to a set without touching existing files' {
+        New-Set $client hr @{ Stage = 'dev' }
+        $before = Get-FileList $client | ForEach-Object { "$_ $((Get-FileHash (Join-Path $client $_)).Hash)" }
+        New-Set $client hr @{ Stage = 'test' }
+        $after = Get-FileList $client | ForEach-Object { "$_ $((Get-FileHash (Join-Path $client $_)).Hash)" }
+        $before | Where-Object { $_ -notin $after } | Should -BeNullOrEmpty
+        (Read-Yaml $client 'environments/hr-test.yaml').environmentGroup | Should -Be 'hr-nonprod'
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
+    It 'lets a set share the groups and policies of another set' {
+        New-Set $client hr
+        New-Set $client finance @{ Stage = 'dev', 'prod'; SharedGroup = 'hr' }
+        (Read-Yaml $client 'environments/finance-prod.yaml').environmentGroup | Should -Be 'hr-prod'
+        Join-Path $client 'dlp/policies/finance-prod.yaml' | Should -Not -Exist
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
+    It 'shares groups that are listed in one file' {
+        $example = Join-Path $TestDrive 'example'
+        Copy-Item (Join-Path $root 'examples/contoso') $example -Recurse
+        Copy-Item (Join-Path $root 'client-template/configuration/blueprint.yaml') (Join-Path $example 'configuration')
+        New-Set $example hr @{ SharedGroup = 'agents' }
+        { & $check -ConfigurationRoot $example -AsOf 2027-01-01 6>$null } | Should -Not -Throw
+    }
+
+    It 'keeps text that looks like YAML or a placeholder as plain text' {
+        $purpose = "HR: 'a' ""b"" # c, __owner__ {d} & *e"
+        New-Set $client hr @{ Stage = 'dev'; Purpose = $purpose }
+        (Read-Yaml $client 'environments/hr-dev.yaml').description | Should -Be "$purpose (development)"
+    }
+
+    It 'refuses <Name> and writes nothing' -ForEach @(
+        @{ Name = 'an environment that exists'; Set = 'hr'; With = @{ Stage = 'dev', 'test' }; Expected = 'These files already exist*environments/hr-dev.yaml*' }
+        @{ Name = 'a name that does not fit in a URL'; Set = 'HR_1'; With = @{}; Expected = "Name 'HR_1'*" }
+        @{ Name = 'an owner without an address'; Set = 'ops'; With = @{ Owner = 'jdoe' }; Expected = "Owner 'jdoe'*" }
+        @{ Name = 'a purpose of more than one line'; Set = 'ops'; With = @{ Purpose = "a`nb" }; Expected = 'The purpose*' }
+        @{ Name = 'a shared set that does not exist'; Set = 'ops'; With = @{ SharedGroup = 'nope' }; Expected = "Set 'nope'*" }
+        @{ Name = 'a shared set without the right group'; Set = 'ops'; With = @{ SharedGroup = 'hr'; Stage = 'prod' }; Expected = "*no environment group 'hr-prod'*" }
+    ) {
+        New-Set $client hr @{ Stage = 'dev' }
+        $before = Get-FileList $client
+        { New-Set $client $Set $With } | Should -Throw $Expected
+        Get-FileList $client | Should -Be $before
+    }
+}
+
+Describe 'Invoke-EnvironmentRequest.ps1' {
+    BeforeAll {
+        $script:request = Join-Path $root 'scripts/pipeline/Invoke-EnvironmentRequest.ps1'
+        $script:variables = @{
+            SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'; SYSTEM_TEAMPROJECTID = 'project'
+            BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '7'; BUILD_REQUESTEDFOR = 'Jane Doe'
+        }
+        $script:saved = @{}
+        foreach ($name in $variables.Keys) {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $variables[$name])
+        }
+    }
+
+    AfterAll {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+
+    BeforeEach {
+        $script:client = New-ClientCopy
+        $script:remote = "$client.git"
+        git init --quiet --bare $remote
+        git -C $client init --quiet --initial-branch main
+        git -C $client remote add origin $remote
+        git -C $client add --all
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'Start'
+        git -C $client push --quiet origin main 2>$null
+        Mock Invoke-RestMethod { @{ pullRequestId = 12 } }
+        $script:set = @{ ConfigurationRoot = $client; Name = 'hr'; Purpose = 'HR apps'; Owner = 'jdoe@contoso.com' }
+    }
+
+    It 'opens a pull request with the new files and leaves main alone' {
+        $main = git -C $remote rev-parse main
+        & $request @set -Stage dev, prod 6>$null 2>$null
+        git -C $remote rev-parse main | Should -Be $main
+        git -C $remote diff --name-only main new-environments/hr-7 | Should -Contain 'environments/hr-prod.yaml'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            $sent = $Body | ConvertFrom-Json
+            $Uri -eq 'https://dev.azure.com/contoso/project/_apis/git/repositories/repository/pullrequests?api-version=7.1' -and
+            $sent.sourceRefName -eq 'refs/heads/new-environments/hr-7' -and $sent.targetRefName -eq 'refs/heads/main' -and
+            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe*'
+        }
+    }
+
+    It 'pushes nothing when <Name>' -ForEach @(
+        @{ Name = 'no environment is chosen'; Stage = @(); Change = {}; Expected = 'Choose at least one environment.' }
+        @{
+            Name = 'the check fails'; Stage = 'dev'; Expected = 'Configuration check failed*'
+            Change = { (Get-Content configuration/blueprint.yaml -Raw).Replace('CON-', '').Replace('contoso-__', 'other-__') | Set-Content configuration/blueprint.yaml }
+        }
+    ) {
+        Push-Location $client
+        try { & $Change } finally { Pop-Location }
+        { & $request @set -Stage $Stage 6>$null } | Should -Throw $Expected
+        git -C $remote branch --list 'new-environments/*' | Should -BeNullOrEmpty
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+}

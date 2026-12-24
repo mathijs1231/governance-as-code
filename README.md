@@ -18,9 +18,17 @@ settings, its own Terraform state and a pinned product version.
 - DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
 - Entra security groups, Dataverse security roles and application users
 
+## Create environments when you need them
+
+Start the `new-environments` pipeline, fill in a name and choose DEV, TEST, ACC and PROD, or only some of them (DTAP, in
+Dutch OTAP). It opens a pull request with the environments, their Entra groups and roles, and their environment groups with
+settings, data policies and advanced connector policies. Run it as often as you like. A new set can also share the groups and
+policies of an existing one. [Create and change environments](docs/runbooks/environments.md) explains the form and how to
+edit everything afterwards.
+
 ## How a change reaches the tenant
 
-1. You change a YAML file and open a pull request in the client's repository.
+1. You change a YAML file, or let `new-environments` create the files, and open a pull request in the client's repository.
 2. `pr-validate` checks the files and adds the Terraform plan to the run, so reviewers see what would change.
 3. After the merge, `platform-provision` makes a new plan and waits for approval.
 4. After approval it applies exactly that plan, and keeps the plan and the log as evidence.
@@ -35,11 +43,11 @@ production environments in all cases.
 
 | Path | Content |
 |---|---|
-| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox, one DLP policy and the pipelines |
+| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox, one DLP policy, the blueprint for new environments and the pipelines |
 | [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
 | [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |
-| [`scripts/`](scripts) | Configuration check, plan check and the script that runs Terraform |
+| [`scripts/`](scripts) | Configuration check, new environments, plan check and the script that runs Terraform |
 | [`templates/`](templates) | Azure Pipelines stages that the client's pipelines call |
 | [`tests/`](tests) | Pester tests for the scripts, pipelines and links |
 | [`docs/`](docs) | Architecture, limitations, decisions and setup |
@@ -48,7 +56,7 @@ production environments in all cases.
 
 1. Read [Architecture](docs/architecture.md) and [Limitations](docs/limitations.md).
 2. Follow [Set up a client](docs/runbooks/bootstrap.md) for a test tenant first.
-3. Change `environments/dev.yaml` in the client's repository and open a pull request.
+3. Create the next environments with the `new-environments` pipeline.
 
 ## Local validation
 
@@ -76,4 +84,4 @@ To check a client's files, add `-ConfigurationRoot <path to the client's reposit
 * [Architecture](docs/architecture.md) · [Limitations](docs/limitations.md) · [Compliance rules](docs/compliance-rules.md)
 * [What changed from the PowerShell version](docs/from-powershell.md)
 * Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
-* Runbook: [Set up a client](docs/runbooks/bootstrap.md)
+* Runbooks: [Set up a client](docs/runbooks/bootstrap.md) · [Create and change environments](docs/runbooks/environments.md)

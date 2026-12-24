@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Blueprint for new environments",
+  "description": "Checks the structure only. The files made from a blueprint are checked against their own schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stages", "environmentGroups"],
+  "properties": {
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "dev": { "$ref": "#/$defs/stage" },
+        "test": { "$ref": "#/$defs/stage" },
+        "acc": { "$ref": "#/$defs/stage" },
+        "prod": { "$ref": "#/$defs/stage" }
+      }
+    },
+    "environmentGroups": {
+      "description": "Environment groups with their policies. Created when an environment needs a group that does not exist yet.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["environmentGroup"],
+        "properties": {
+          "environmentGroup": {
+            "description": "One item for configuration/environment-groups/.",
+            "type": "object",
+            "required": ["key"]
+          },
+          "dataPolicy": { "description": "A file for dlp/policies/.", "type": "object" },
+          "advancedConnectorPolicy": { "description": "A file for policies/advanced-connector-policies/.", "type": "object" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment"],
+      "properties": {
+        "environment": { "description": "A file for environments/.", "type": "object" },
+        "securityGroups": { "description": "Items for configuration/security/groups/.", "type": "array", "minItems": 1 },
+        "roleAssignments": { "description": "Items for configuration/security/role-assignments/.", "type": "array", "minItems": 1 }
+      }
+    }
+  }
+}

@@ -12,6 +12,14 @@ locals {
     ignore      = "Ignore"
   }
 
+  # Environments in the scope of a policy: the ones it names, and every environment in the groups it names.
+  policy_environments = {
+    for key, policy in local.dlp_policies : key => setunion(
+      try(policy.scope.environments, []),
+      [for name, environment in local.environments : name if contains(try(policy.scope.environmentGroups, []), try(environment.environmentGroup, ""))],
+    )
+  }
+
   # Connector names per policy and data group, with "@set:" references filled in.
   listed_connectors = {
     for name, policy in local.dlp_policies : name => {
@@ -60,7 +68,7 @@ resource "powerplatform_data_loss_prevention_policy" "this" {
   display_name                      = each.value.name
   default_connectors_classification = local.default_groups[each.value.defaultClassification]
   environment_type                  = each.value.scope.type
-  environments                      = [for name in try(each.value.scope.environments, []) : local.environment_ids[name]]
+  environments                      = [for name in local.policy_environments[each.key] : local.environment_ids[name]]
 
   business_connectors     = local.connectors[each.key].business
   non_business_connectors = local.connectors[each.key].nonBusiness

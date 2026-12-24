@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, two short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, three short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -16,6 +16,10 @@ Every client has its own service connection, identity, approval and state storag
 identity or state is shared between clients.
 
 ## From file to tenant
+
+The files come from a person who edits them, or from the `new-environments` pipeline, which makes them from
+`configuration/blueprint.yaml` and has no access to the tenant. Both end in a pull request, and from there the steps are the
+same:
 
 | Step | Where | Access to the tenant |
 |---|---|---|
@@ -34,6 +38,7 @@ Terraform rejects the plan and the pipeline has to run again.
 |---|---|
 | `environments/_tenant.yaml` | Defaults, allowed regions and naming rules |
 | `environments/*.yaml`, `environments/sandboxes/*.yaml` | One environment per file |
+| `configuration/blueprint.yaml` | What `new-environments` creates |
 | `configuration/environment-groups.yaml` | Environment groups, with their profile and backup retention |
 | `configuration/tenant-settings.yaml` | Settings of the whole tenant |
 | `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
@@ -43,7 +48,13 @@ Terraform rejects the plan and the pipeline has to run again.
 | `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
 
 Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
-one sandbox and add the rest later. Files refer to each other by file name without `.yaml`, or by `key` where one file holds
+one sandbox and add the rest later.
+
+`environment-groups.yaml` and the three files in `configuration/security/` hold a list. Each list can also be split over
+files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. `new-environments` does that,
+so it never has to change an existing file.
+
+Files refer to each other by file name without `.yaml`, or by `key` where one file holds
 a list.
 
 ## Protection against deletion

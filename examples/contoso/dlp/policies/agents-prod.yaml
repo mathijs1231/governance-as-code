@@ -4,7 +4,7 @@ name: GaC-Agents-Prod
 defaultClassification: blocked
 scope:
   type: OnlyEnvironments
-  environments: [prod]
+  environmentGroups: [agents-prod]
 connectorGroups:
   business:
     - '@set:m365-core'

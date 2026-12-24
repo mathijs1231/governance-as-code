@@ -1,0 +1,8 @@
+description: Managed Environment settings for DEV, TEST and sandboxes
+limitSharingMode: excludeSharingToSecurityGroups
+maxLimitUserSharing: 20
+solutionCheckerMode: warn
+suppressValidationEmails: true
+includeInsights: true
+makerOnboardingUrl: https://contoso.sharepoint.com/sites/power-platform
+makerOnboardingMarkdown: 'Welcome. Read the guidelines before you build.'

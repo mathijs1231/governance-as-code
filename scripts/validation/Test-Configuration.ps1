@@ -68,6 +68,13 @@ function Read-Configuration {
     $result
 }
 
+# Reads a list that is in one file, in a folder with the same name, or in both.
+function Read-List {
+    param([string] $Path, [string] $Schema, [string] $Property)
+
+    foreach ($pattern in "$Path.yaml", "$Path/*.yaml") { (Read-Configuration $pattern $Schema).Values.$Property }
+}
+
 function Add-DuplicateProblem {
     param([object[]] $Values, [string] $Message)
 
@@ -79,17 +86,18 @@ $unreadable = $false
 $tenant = (Read-Configuration 'environments/_tenant.yaml' 'tenant.schema.json')['_tenant']
 $environments = Read-Configuration 'environments/*.yaml' 'environment.schema.json'
 $sandboxes = Read-Configuration 'environments/sandboxes/*.yaml' 'environment.schema.json'
-$environmentGroups = @((Read-Configuration 'configuration/environment-groups.yaml' 'environment-groups.schema.json').Values.groups)
+$environmentGroups = @(Read-List 'configuration/environment-groups' 'environment-groups.schema.json' 'groups')
 $profiles = Read-Configuration 'policies/managed-environment/*.yaml' 'managed-environment.schema.json'
 $connectorPolicies = Read-Configuration 'policies/advanced-connector-policies/*.yaml' 'acp.schema.json'
 $tenantSettings = (Read-Configuration 'configuration/tenant-settings.yaml' 'tenant-settings.schema.json')['tenant-settings']
-$securityGroups = @((Read-Configuration 'configuration/security/groups.yaml' 'security-groups.schema.json').Values.groups)
-$roleAssignments = @((Read-Configuration 'configuration/security/role-assignments.yaml' 'role-assignments.schema.json').Values.assignments)
-$applicationUsers = @((Read-Configuration 'configuration/security/app-users.yaml' 'app-users.schema.json').Values.applicationUsers)
+$securityGroups = @(Read-List 'configuration/security/groups' 'security-groups.schema.json' 'groups')
+$roleAssignments = @(Read-List 'configuration/security/role-assignments' 'role-assignments.schema.json' 'assignments')
+$applicationUsers = @(Read-List 'configuration/security/app-users' 'app-users.schema.json' 'applicationUsers')
 $connectorSets = Read-Configuration 'dlp/connector-groups/*.yaml' 'connector-group.schema.json'
 $policies = Read-Configuration 'dlp/policies/*.yaml' 'dlp-policy.schema.json'
 $exceptions = Read-Configuration 'dlp/exceptions/*.yaml' 'dlp-exception.schema.json'
 $ruleChanges = @((Read-Configuration 'policies/compliance/rules.yaml' 'compliance-rules.schema.json').Values.rules)
+$null = Read-Configuration 'configuration/blueprint.yaml' 'blueprint.schema.json'
 
 if (-not (Test-Path (Join-Path $root 'environments/_tenant.yaml'))) { $problems.Add('environments/_tenant.yaml: file is missing.') }
 foreach ($name in $sandboxes.Keys) {
@@ -117,11 +125,11 @@ function Add-RuleFinding {
 }
 
 # --- Groups ----------------------------------------------------------------------------------------------------------
-Add-DuplicateProblem $environmentGroups.key "configuration/environment-groups.yaml: key '{0}' is used more than once."
-Add-DuplicateProblem $securityGroups.key "configuration/security/groups.yaml: key '{0}' is used more than once."
+Add-DuplicateProblem $environmentGroups.key "configuration/environment-groups: key '{0}' is used more than once."
+Add-DuplicateProblem $securityGroups.key "configuration/security/groups: key '{0}' is used more than once."
 $groupProfiles = @{}
 foreach ($group in $environmentGroups | Where-Object { $_ }) {
-    $file = "configuration/environment-groups.yaml: group '$($group.key)'"
+    $file = "configuration/environment-groups: group '$($group.key)'"
     $settings = $profiles[$group.managedEnvironment.profile]
     if (-not $settings) {
         $problems.Add("$file uses profile '$($group.managedEnvironment.profile)', which has no file in policies/managed-environment/.")
@@ -150,10 +158,10 @@ foreach ($name in $environments.Keys) {
         }
     }
     if ($environment.environmentGroup -and $environment.environmentGroup -notin $environmentGroups.key) {
-        $problems.Add("${file}: environmentGroup '$($environment.environmentGroup)' is not in configuration/environment-groups.yaml.")
+        $problems.Add("${file}: environmentGroup '$($environment.environmentGroup)' is not in configuration/environment-groups.")
     }
     if ($environment.securityGroup -like '@group:*' -and ($environment.securityGroup -replace '^@group:') -notin $securityGroups.key) {
-        $problems.Add("${file}: securityGroup '$($environment.securityGroup)' is not in configuration/security/groups.yaml.")
+        $problems.Add("${file}: securityGroup '$($environment.securityGroup)' is not in configuration/security/groups.")
     }
     if (-not $environment.securityGroup -and $environment.type -ne 'Developer') {
         Add-RuleFinding GAC010 "${file}: no securityGroup, so everyone in the tenant with a licence can open the environment."
@@ -180,7 +188,7 @@ Add-DuplicateProblem $environments.Values.domain "environments/: domain '{0}' is
 Add-DuplicateProblem $environments.Values.environmentId "environments/: environmentId '{0}' is used by more than one environment."
 
 # --- Access ----------------------------------------------------------------------------------------------------------
-$file = 'configuration/security/role-assignments.yaml'
+$file = 'configuration/security/role-assignments'
 foreach ($assignment in $roleAssignments | Where-Object { $_ }) {
     if (-not $environments.Contains($assignment.environment)) {
         $problems.Add("${file}: environment '$($assignment.environment)' has no file in environments/.")
@@ -190,12 +198,12 @@ foreach ($assignment in $roleAssignments | Where-Object { $_ }) {
         }
     }
     if (($assignment.group -replace '^@group:') -notin $securityGroups.key) {
-        $problems.Add("${file}: group '$($assignment.group)' is not in configuration/security/groups.yaml.")
+        $problems.Add("${file}: group '$($assignment.group)' is not in configuration/security/groups.")
     }
 }
 Add-DuplicateProblem ($roleAssignments | Where-Object { $_ } | ForEach-Object { "$($_.environment) and $($_.group)" }) "${file}: there is more than one entry for {0}."
 
-$file = 'configuration/security/app-users.yaml'
+$file = 'configuration/security/app-users'
 foreach ($user in $applicationUsers | Where-Object { $_ }) {
     foreach ($environment in $user.environments | Where-Object { -not $environments.Contains($_) }) {
         $problems.Add("${file}: environment '$environment' of '$($user.name)' has no file in environments/.")
@@ -208,7 +216,7 @@ Add-DuplicateProblem $applicationUsers.applicationId "${file}: applicationId '{0
 Add-DuplicateProblem $connectorPolicies.Values.environmentGroup "policies/advanced-connector-policies/: group '{0}' has more than one policy."
 foreach ($name in $connectorPolicies.Keys) {
     if ($connectorPolicies[$name].environmentGroup -notin $environmentGroups.key) {
-        $problems.Add("policies/advanced-connector-policies/$name.yaml: environmentGroup '$($connectorPolicies[$name].environmentGroup)' is not in configuration/environment-groups.yaml.")
+        $problems.Add("policies/advanced-connector-policies/$name.yaml: environmentGroup '$($connectorPolicies[$name].environmentGroup)' is not in configuration/environment-groups.")
     }
     Add-DuplicateProblem $connectorPolicies[$name].allowedConnectors.connector "policies/advanced-connector-policies/$name.yaml: connector '{0}' is listed more than once."
 }
@@ -234,6 +242,9 @@ foreach ($name in $policies.Keys) {
     }
     foreach ($environment in $policy.scope.environments | Where-Object { $_ -and -not $environments.Contains($_) }) {
         $problems.Add("${file}: environment '$environment' has no file in environments/.")
+    }
+    foreach ($group in $policy.scope.environmentGroups | Where-Object { $_ -and $_ -notin $environmentGroups.key }) {
+        $problems.Add("${file}: environment group '$group' is not in configuration/environment-groups.")
     }
 
     $listed = foreach ($group in 'business', 'nonBusiness', 'blocked') {
@@ -267,11 +278,18 @@ foreach ($name in $policies.Keys) {
 # Skipped when a file could not be used, because the answer would be a guess.
 if (-not $unreadable) {
     if (-not ($policies.Values | Where-Object { $_.baseline })) { Add-RuleFinding GAC004 'dlp/policies/: no policy has baseline: true.' }
-    foreach ($name in $environments.Keys) {
-        $covering = $policies.Values | Where-Object {
-            $_.scope.type -eq 'AllEnvironments' -or ($_.scope.type -eq 'OnlyEnvironments') -eq ($name -in $_.scope.environments)
+    $covered = foreach ($name in $policies.Keys) {
+        $scope = $policies[$name].scope
+        $inScope = $environments.Keys | Where-Object {
+            $group = $environments[$_].environmentGroup
+            $listed = $_ -in $scope.environments -or ($group -and $group -in $scope.environmentGroups)
+            $scope.type -eq 'AllEnvironments' -or ($scope.type -eq 'OnlyEnvironments') -eq $listed
         }
-        if (-not $covering) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no DLP policy applies to this environment.") }
+        if ($scope.type -eq 'OnlyEnvironments' -and -not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
+        $inScope
+    }
+    foreach ($name in $environments.Keys) {
+        if ($name -notin $covered) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no DLP policy applies to this environment.") }
     }
 }
 

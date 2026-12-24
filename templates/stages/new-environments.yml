@@ -1,0 +1,57 @@
+# Creates the files for new environments and opens a pull request in the client's repository.
+# Has no access to the tenant.
+parameters:
+  - name: name
+    type: string
+  - name: purpose
+    type: string
+  - name: owner
+    type: string
+  - name: dev
+    type: boolean
+  - name: test
+    type: boolean
+  - name: acc
+    type: boolean
+  - name: prod
+    type: boolean
+  - name: sharedGroup
+    type: string
+
+stages:
+  - stage: Request
+    jobs:
+      - job: Request
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            path: s/client
+            persistCredentials: true
+          - checkout: product
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: Install powershell-yaml
+          - pwsh: |
+              $request = @{
+                  ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                  Name              = $env:REQUEST_NAME
+                  Purpose           = $env:REQUEST_PURPOSE
+                  Owner             = $env:REQUEST_OWNER
+                  Stage             = 'DEV', 'TEST', 'ACC', 'PROD' | Where-Object { (Get-Item "env:REQUEST_$_").Value -eq 'true' }
+                  SharedGroup       = $env:REQUEST_SHAREDGROUP
+              }
+              & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-EnvironmentRequest.ps1' @request
+            displayName: Open pull request
+            # What people type goes through variables, never into the script itself. Without the dollar
+            # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
+            env:
+              REQUEST_NAME: ${{ replace(parameters.name, '$', '') }}
+              REQUEST_PURPOSE: ${{ replace(parameters.purpose, '$', '') }}
+              REQUEST_OWNER: ${{ replace(parameters.owner, '$', '') }}
+              REQUEST_DEV: ${{ parameters.dev }}
+              REQUEST_TEST: ${{ parameters.test }}
+              REQUEST_ACC: ${{ parameters.acc }}
+              REQUEST_PROD: ${{ parameters.prod }}
+              REQUEST_SHAREDGROUP: ${{ replace(parameters.sharedGroup, '$', '') }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
