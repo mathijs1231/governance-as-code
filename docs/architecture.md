@@ -12,7 +12,7 @@
 A client moves to a new product version by changing the tag in a pull request. The plan in that pull request shows what
 the new version would do to the tenant.
 
-Every client has its own service connection, identity, approval and state storage, all inside the client's own tenant. No
+Every client has its own service connection, identity, approval and state, all in the client's own Azure DevOps and tenant. No
 identity or state is shared between clients.
 
 ## From file to tenant
@@ -67,9 +67,12 @@ a list.
 ## Sign-in
 
 The pipelines use one Azure service connection with workload identity federation, so there is no stored secret. The same
-identity signs in to Power Platform, Microsoft Entra and the state storage.
+identity signs in to Power Platform and Microsoft Entra, and to Azure Storage if the state is kept there.
 
 ## State
 
-Terraform records what it manages in a state file. It holds IDs and settings of the tenant, so it lives in a private Azure
-Storage account of the client and never in Git.
+Terraform records what it manages in a state file. By default `Sync-TerraformState.ps1` keeps it on the branch `terraform-state`
+of the client's private repository, so a client needs nothing outside Azure DevOps for it. A lock on that branch stops two runs
+from changing the tenant at the same time. A client can choose Azure Storage instead. The state holds IDs and settings of the
+tenant, so it never goes into this public repository. [Where Terraform keeps its state](runbooks/state.md) compares both and
+explains how to repair it.

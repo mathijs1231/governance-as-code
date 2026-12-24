@@ -18,6 +18,7 @@ stages:
   - template: templates/stages/plan.yml@product
     parameters:
       azureServiceConnection: ${{ variables.azureServiceConnection }}
+      stateStore: ${{ variables.stateStore }}
       stateStorageAccount: ${{ variables.stateStorageAccount }}
       stateContainer: ${{ variables.stateContainer }}
       stateKey: ${{ variables.stateKey }}

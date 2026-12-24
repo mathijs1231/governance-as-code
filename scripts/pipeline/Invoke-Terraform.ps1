@@ -4,15 +4,20 @@
     Plans or applies a client's configuration from Azure Pipelines.
 .DESCRIPTION
     Runs inside an AzureCLI@2 task with addSpnToEnvironment, which supplies the identity of the service
-    connection. That identity signs in to Power Platform, Microsoft Entra and the state storage without a stored secret.
+    connection. That identity signs in to Power Platform and Microsoft Entra without a stored secret.
 
     Plan writes these files to PlanDirectory:
       tfplan    the saved plan, which is exactly what Apply carries out
       plan.md   the same plan as readable text, for the approver and as evidence
-    Apply adds:
-      apply.log the output of Terraform, as evidence
+    Apply adds a folder evidence with:
+      apply.log the output of Terraform
+.PARAMETER StateStore
+    Repository    keeps the state on the branch terraform-state of the client's repository, through Sync-TerraformState.ps1.
+    AzureStorage  keeps it in the storage account of the three parameters that start with State.
 .PARAMETER ConfigurationRoot
     Folder of the client repository that contains environments/, configuration/, policies/ and dlp/.
+.PARAMETER LockTimeoutSeconds
+    How long to wait while another run uses the state.
 .PARAMETER AllowDelete
     Lets a plan through that deletes resources. Terraform still refuses to delete production environments.
 #>
@@ -21,9 +26,11 @@ param(
     [Parameter(Mandatory)] [ValidateSet('Plan', 'Apply')] [string] $Command,
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $PlanDirectory,
-    [Parameter(Mandatory)] [string] $StateStorageAccount,
-    [Parameter(Mandatory)] [string] $StateContainer,
-    [Parameter(Mandatory)] [string] $StateKey,
+    [Parameter(Mandatory)] [ValidateSet('Repository', 'AzureStorage')] [string] $StateStore,
+    [string] $StateStorageAccount,
+    [string] $StateContainer,
+    [string] $StateKey,
+    [int] $LockTimeoutSeconds = 300,
     [switch] $AllowDelete
 )
 
@@ -40,7 +47,7 @@ $env:POWER_PLATFORM_USE_OIDC = 'true'
 $env:POWER_PLATFORM_CLIENT_ID = $env:servicePrincipalId
 $env:POWER_PLATFORM_TENANT_ID = $env:tenantId
 $env:POWER_PLATFORM_AZDO_SERVICE_CONNECTION_ID = $env:AZURESUBSCRIPTION_SERVICE_CONNECTION_ID
-# State storage and Microsoft Entra provider
+# Microsoft Entra provider and Azure Storage
 $env:ARM_USE_OIDC = 'true'
 $env:ARM_USE_AZUREAD = 'true'
 $env:ARM_CLIENT_ID = $env:servicePrincipalId
@@ -53,19 +60,48 @@ $env:TF_CLI_ARGS = '-no-color'
 
 $null = New-Item $PlanDirectory -ItemType Directory -Force
 $planFile = Join-Path (Resolve-Path $PlanDirectory) 'tfplan'
-$terraform = "-chdir=$(Resolve-Path (Join-Path $PSScriptRoot '../../terraform'))"
+$terraformRoot = Resolve-Path (Join-Path $PSScriptRoot '../../terraform')
+$terraform = "-chdir=$terraformRoot"
+$lockTimeout = "-lock-timeout=${LockTimeoutSeconds}s"
 
-terraform $terraform init `
-    "-backend-config=storage_account_name=$StateStorageAccount" `
-    "-backend-config=container_name=$StateContainer" `
-    "-backend-config=key=$StateKey"
+if ($StateStore -eq 'AzureStorage') {
+    terraform $terraform init `
+        "-backend-config=storage_account_name=$StateStorageAccount" `
+        "-backend-config=container_name=$StateContainer" `
+        "-backend-config=key=$StateKey"
+} else {
+    # Terraform lets a file with this name replace the backend of versions.tf. The local backend reads and writes
+    # terraform.tfstate next to the code, and Sync-TerraformState.ps1 moves that file to and from the branch.
+    'terraform {', '  backend "local" {}', '}' | Set-Content (Join-Path $terraformRoot 'backend_override.tf')
+    terraform $terraform init
+    $sync = Join-Path $PSScriptRoot 'Sync-TerraformState.ps1'
+    $state = @{
+        RepositoryRoot = $ConfigurationRoot
+        StatePath      = Join-Path $terraformRoot 'terraform.tfstate'
+        TimeoutSeconds = $LockTimeoutSeconds
+    }
+    & $sync -Action ($Command -eq 'Apply' ? 'Lock' : 'Get') @state
+}
 
 if ($Command -eq 'Apply') {
-    terraform $terraform apply -lock-timeout=5m $planFile 2>&1 | Tee-Object (Join-Path $PlanDirectory 'apply.log')
+    $evidence = New-Item (Join-Path $PlanDirectory 'evidence') -ItemType Directory -Force
+    try {
+        terraform $terraform apply $lockTimeout $planFile 2>&1 | Tee-Object (Join-Path $evidence 'apply.log')
+    } finally {
+        # Also after an error, because Terraform may have created part of the plan.
+        if ($StateStore -eq 'Repository') {
+            try {
+                & $sync -Action Save @state
+            } catch {
+                Copy-Item $state.StatePath $evidence -ErrorAction SilentlyContinue
+                throw "$_ It is in the artifact evidence instead. See `"Repair the state`" in docs/runbooks/state.md before you run this again."
+            }
+        }
+    }
     return
 }
 
-terraform $terraform plan -lock-timeout=5m "-out=$planFile" "-var=configuration_root=$(Resolve-Path $ConfigurationRoot)"
+terraform $terraform plan $lockTimeout "-out=$planFile" "-var=configuration_root=$(Resolve-Path $ConfigurationRoot)"
 
 # The JSON form can show values that Terraform hides, so it stays out of the published folder.
 $json = New-TemporaryFile

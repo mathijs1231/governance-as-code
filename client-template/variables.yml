@@ -5,7 +5,10 @@ variables:
   azureServiceConnection: governance-as-code
   # Azure DevOps environment with the approval check
   approvalEnvironment: governance-as-code
-  # Azure Storage for the Terraform state
+  # Where Terraform keeps its state. Repository: on the branch terraform-state of this repository.
+  # AzureStorage: in the storage account below. docs/runbooks/state.md compares them.
+  stateStore: Repository
+  # Only used with AzureStorage
   stateStorageAccount: stcontosogovernance
   stateContainer: tfstate
   stateKey: governance-as-code.tfstate

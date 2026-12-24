@@ -11,10 +11,10 @@ tenant:
   [service principal page](https://learn.microsoft.com/en-us/power-platform/admin/powershell-create-service-principal)
   says environment management does work. Test this first. If it fails, an administrator creates the environment and you put
   its ID in `environmentId`, so that Terraform takes it over.
-- **Sign-in from Azure DevOps.** The scripts set the variables that the providers and the state storage read, but no real
-  token has been exchanged.
-- **The pipelines.** The tests check their structure, and run the scripts behind `new-environments` against a local Git
-  repository and a simulated Azure DevOps. Azure DevOps itself has not run them.
+- **Sign-in from Azure DevOps.** The scripts set the variables that the providers and Azure Storage read, but no real token
+  has been exchanged.
+- **The pipelines.** The tests check their structure, and run the scripts for `new-environments` and for the state against a
+  local Git repository and a simulated Azure DevOps. Azure DevOps itself has not run them.
 - **A second plan without changes.** The service may return settings in a different form than the files, which would show up
   as a change in every plan. Check this for each part when you add it, and first of all for DLP policies and teams.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
@@ -30,6 +30,9 @@ tenant:
 - **Pull requests use that identity too.** The plan runs with files from the pull request's branch, including the pipeline
   file. Only let people create branches in a client's repository if you would trust them with the tenant.
 - **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies straight away.
+- **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
+  lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not
+  have this problem.
 - **AI and data settings follow the service.** Settings such as moving data across regions are not in the YAML files yet, so
   the service decides their value for a new environment.
 - **Four tenant settings get a new name in version 5 of the provider.** The code stays on version 4 until that is handled.
