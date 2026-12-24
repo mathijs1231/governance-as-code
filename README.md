@@ -58,7 +58,7 @@ What it manages:
 
 ## Local validation
 
-Requires PowerShell 7.4+.
+Requires PowerShell 7.6+.
 
 ```powershell
 Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser
