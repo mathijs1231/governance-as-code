@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/tenant.schema.json
+# Rules and defaults for the whole tenant. All values in this example are fictitious.
+tenant:
+  name: contoso
+  defaultRegion: europe
+  defaultCurrency: EUR
+  defaultLanguage: 1033
+  # Environments may only be created in these regions.
+  allowedRegions: [europe]
+# Regular expressions that names must match (rule GAC001).
+naming:
+  environmentDisplayName: '^CON-[A-Z0-9]+-(DEV|TEST|ACC|PROD|SBX)(-[A-Za-z0-9]+)?$'
+  environmentDomain: '^contoso-[a-z0-9-]+$'
+  dlpPolicy: '^GaC-[A-Za-z0-9-]+$'
+dlp:
+  # Longest time a DLP exception may last (rule GAC005).
+  maxExceptionDays: 180

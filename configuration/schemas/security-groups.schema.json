@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Entra security groups",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["groups"],
+  "properties": {
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "displayName", "mode"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "displayName": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "mode": {
+            "description": "create: Terraform creates the group. reference: the group already exists.",
+            "enum": ["create", "reference"]
+          },
+          "mailNickname": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "objectId": { "type": "string", "pattern": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$" }
+        },
+        "if": { "properties": { "mode": { "const": "reference" } } },
+        "then": { "required": ["objectId"] },
+        "else": { "required": ["mailNickname"], "properties": { "objectId": false } }
+      }
+    }
+  }
+}

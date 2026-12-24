@@ -1,0 +1,6 @@
+tenant:
+  name: contoso
+  defaultRegion: europe
+  defaultCurrency: EUR
+  defaultLanguage: 1033
+  allowedRegions: [europe, unitedstates]

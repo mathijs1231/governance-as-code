@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/role-assignments.schema.json
+# Dataverse security roles for Entra groups. Terraform creates one group team per entry.
+assignments:
+  - environment: dev
+    group: '@group:pp-agent-makers'
+    membershipType: MembersAndGuests
+    roles: [Environment Maker, Basic User, Bot Author]
+  - environment: dev
+    group: '@group:pp-agents-dev'
+    membershipType: Members
+    roles: [Basic User, Bot Transcript Viewer]
+  - environment: test
+    group: '@group:pp-agents-test'
+    membershipType: Members
+    roles: [Basic User, Bot Transcript Viewer]
+  - environment: acc
+    group: '@group:pp-agents-acc'
+    membershipType: Members
+    roles: [Basic User]
+  - environment: prod
+    group: '@group:pp-agents-prod'
+    membershipType: Members
+    roles: [Basic User]

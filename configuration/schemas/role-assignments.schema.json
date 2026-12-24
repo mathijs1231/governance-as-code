@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dataverse security roles for Entra groups",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assignments"],
+  "properties": {
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["environment", "group", "membershipType", "roles"],
+        "properties": {
+          "environment": { "description": "File in environments/, without .yaml.", "type": "string", "minLength": 1 },
+          "group": {
+            "description": "@group:<key> from configuration/security/groups.yaml.",
+            "type": "string",
+            "pattern": "^@group:[a-z0-9-]+$"
+          },
+          "membershipType": { "enum": ["MembersAndGuests", "Members", "Owners", "Guests"] },
+          "roles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  }
+}

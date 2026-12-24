@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment-groups.schema.json
+# An environment joins a group with environmentGroup in its own file. The group decides the Managed
+# Environment settings of all its environments. Microsoft does not support exceptions for one
+# environment, so an environment that needs other settings needs another group.
+groups:
+  - key: agents-nonprod
+    displayName: GaC Agents Non-Production
+    description: DEV, TEST and sandboxes for Copilot Studio agents
+    managedEnvironment:
+      profile: standard
+  - key: agents-acc
+    displayName: GaC Agents Acceptance
+    description: ACC for Copilot Studio agents
+    managedEnvironment:
+      profile: production
+      overrides:
+        solutionCheckerMode: warn
+    backupRetentionDays: 14
+  - key: agents-prod
+    displayName: GaC Agents Production
+    description: Production Copilot Studio agents
+    managedEnvironment:
+      profile: production
+    backupRetentionDays: 28

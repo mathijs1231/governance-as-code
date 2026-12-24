@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment.schema.json
+displayName: CON-AGENTS-PROD
+description: Production Copilot Studio agents (managed solutions only, no makers)
+stage: prod
+type: Production
+domain: contoso-agents-prod
+securityGroup: '@group:pp-agents-prod'
+environmentGroup: agents-prod
+organizationSettings:
+  isauditenabled: true
+  isuseraccessauditenabled: true
+  auditretentionperiodv2: 365
+lifecycle:
+  owner: platform-team@contoso.com

@@ -1,8 +1,13 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/tenant.schema.json
-# Tenant-wide rules and defaults. All values in this public repository are examples.
-allowedLocations:
-  - europe
-defaults:
-  location: europe
-  currency: EUR
-  language: 1033
+# Rules and defaults for the whole tenant. All values in this template are examples.
+tenant:
+  name: contoso
+  defaultRegion: europe
+  defaultCurrency: EUR
+  defaultLanguage: 1033
+  # Environments may only be created in these regions.
+  allowedRegions: [europe]
+# Regular expressions that names must match (rule GAC001).
+naming:
+  environmentDomain: '^contoso-[a-z0-9-]+$'
+  dlpPolicy: '^GaC-[A-Za-z0-9-]+$'

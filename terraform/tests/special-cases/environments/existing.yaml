@@ -1,0 +1,8 @@
+# Already in the tenant, so Terraform takes it over.
+displayName: Contoso Existing
+description: Existing environment used by the tests
+stage: dev
+type: Sandbox
+domain: contoso-existing
+environmentId: aaaaaaaa-0000-0000-0000-000000000001
+securityGroup: 11111111-1111-1111-1111-111111111111

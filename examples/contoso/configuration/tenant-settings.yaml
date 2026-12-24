@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/tenant-settings.schema.json
+# Applies to the whole tenant. Only the settings listed here are managed; the rest stays as it is.
+settings:
+  disableTrialEnvironmentCreationByNonAdminUsers: true
+  disableCapacityAllocationByEnvironmentAdmins: true
+  disableSupportTicketsVisibleByAllUsers: true
+  disableNPSCommentsReachout: true
+  disableNewsletterSendout: true
+  disableEnvironmentCreationByNonAdminUsers: true
+  disablePortalsCreationByNonAdminUsers: true
+  disableSurveyFeedback: true
+  powerPlatform:
+    environments:
+      disablePreferredDataLocationForTeamsEnvironment: false
+    governance:
+      disableAdminDigest: false
+      disableDeveloperEnvironmentCreationByNonAdminUsers: true
+      enableDefaultEnvironmentRouting: true
+    powerApps:
+      disableShareWithEveryone: true
+      enableGuestsToMake: false
+    search:
+      disableDocsSearch: false
+      disableCommunitySearch: true
+      disableBingVideoSearch: true
+    intelligence:
+      disableCopilot: false
+    licensing:
+      disableBillingPolicyCreationByNonAdminUsers: true
+    teamsIntegration:
+      shareWithColleaguesUserLimit: 10000
+
+# Settings that Terraform cannot manage. The configuration check lists them, so that somebody verifies them.
+manualSettings:
+  - id: copilot-studio-publish-to-teams-approval
+    description: Require admin approval before Copilot Studio agents are available in the Teams app store
+    portal: Teams admin center > Teams apps > Manage apps > Org-wide app settings
+    owner: m365-admins@contoso.com
+  - id: copilot-studio-generative-ai-cross-geo
+    description: Allow data movement across geographies for generative AI features (per environment)
+    portal: Power Platform admin center > Copilot > Settings
+    owner: platform-team@contoso.com

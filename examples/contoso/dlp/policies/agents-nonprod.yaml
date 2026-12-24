@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
+# DEV, TEST, ACC and sandboxes: HTTP to approved addresses is allowed for integration testing.
+name: GaC-Agents-NonProd
+defaultClassification: blocked
+scope:
+  type: OnlyEnvironments
+  environments: [dev, test, acc, sbx-jdoe]
+connectorGroups:
+  business:
+    - '@set:m365-core'
+    - '@set:dataverse'
+    - shared_webcontents
+    - shared_sql
+  blocked:
+    - shared_dropbox
+    - shared_googledrive
+connectorRules:
+  shared_webcontents:
+    # Checked in this order.
+    endpointRules:
+      - endpoint: 'https://*.contoso.com'
+        behavior: Allow
+      - endpoint: '*'
+        behavior: Deny
+  shared_sql:
+    actions:
+      default: Allow
+      deny: [DeleteItem_V2, ExecutePassThroughNativeQuery_V2]
+customConnectorPatterns:
+  - pattern: 'https://*.contoso.com/*'
+    classification: business
+  - pattern: '*'
+    classification: blocked

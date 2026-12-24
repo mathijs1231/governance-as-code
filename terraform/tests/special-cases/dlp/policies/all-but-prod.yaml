@@ -1,0 +1,11 @@
+name: GaC-All-But-Prod
+defaultClassification: nonBusiness
+scope:
+  type: ExceptEnvironments
+  environments: [prod]
+connectorGroups:
+  business: [shared_teams, shared_sql]
+  blocked: [shared_dropbox, shared_box]
+customConnectorPatterns:
+  - pattern: '*'
+    classification: ignore

@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment.schema.json
+# A personal sandbox. A developer environment belongs to lifecycle.owner and has no security group.
+displayName: CON-AGENTS-SBX-jdoe
+description: Personal sandbox for prototyping a new agent
+stage: sandbox
+type: Developer
+domain: contoso-agents-sbx-jdoe
+environmentGroup: agents-nonprod
+lifecycle:
+  owner: jdoe@contoso.com
+  ticket: REQ-0001
+  # Keep the quotes around dates.
+  expiresOn: '2099-12-31'

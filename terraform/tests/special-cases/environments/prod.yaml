@@ -1,6 +1,7 @@
 displayName: Contoso GaC Prod
 description: Production environment used by the tests
+stage: prod
 type: Production
 domain: contoso-gac-prod
-securityGroupId: 00000000-0000-0000-0000-000000000000
+region: unitedstates
 currency: USD

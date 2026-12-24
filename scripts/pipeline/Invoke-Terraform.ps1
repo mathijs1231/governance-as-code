@@ -4,7 +4,7 @@
     Plans or applies a client's configuration from Azure Pipelines.
 .DESCRIPTION
     Runs inside an AzureCLI@2 task with addSpnToEnvironment, which supplies the identity of the service
-    connection. That identity signs in to Power Platform and to the state storage without a stored secret.
+    connection. That identity signs in to Power Platform, Microsoft Entra and the state storage without a stored secret.
 
     Plan writes these files to PlanDirectory:
       tfplan    the saved plan, which is exactly what Apply carries out
@@ -12,7 +12,7 @@
     Apply adds:
       apply.log the output of Terraform, as evidence
 .PARAMETER ConfigurationRoot
-    Folder of the client repository that contains environments/ and dlp/.
+    Folder of the client repository that contains environments/, configuration/, policies/ and dlp/.
 .PARAMETER AllowDelete
     Lets a plan through that deletes resources. Terraform still refuses to delete production environments.
 #>
@@ -40,7 +40,7 @@ $env:POWER_PLATFORM_USE_OIDC = 'true'
 $env:POWER_PLATFORM_CLIENT_ID = $env:servicePrincipalId
 $env:POWER_PLATFORM_TENANT_ID = $env:tenantId
 $env:POWER_PLATFORM_AZDO_SERVICE_CONNECTION_ID = $env:AZURESUBSCRIPTION_SERVICE_CONNECTION_ID
-# State storage
+# State storage and Microsoft Entra provider
 $env:ARM_USE_OIDC = 'true'
 $env:ARM_USE_AZUREAD = 'true'
 $env:ARM_CLIENT_ID = $env:servicePrincipalId

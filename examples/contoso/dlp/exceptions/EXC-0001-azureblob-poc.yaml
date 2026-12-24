@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-exception.schema.json
+# Moves one connector to another data group of one policy, until and including the expiry date.
+id: EXC-0001
+policy: agents-nonprod
+connector: shared_azureblob
+classification: business
+justification: Proof of concept for document ingestion into agent knowledge from Azure Blob storage
+ticket: SEC-0001
+owner: jdoe@contoso.com
+approvedBy: security-office@contoso.com
+# Keep the quotes around dates.
+expires: '2027-02-10'

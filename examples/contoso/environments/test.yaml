@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment.schema.json
+displayName: CON-AGENTS-TEST
+description: Automated testing of managed agent solutions
+stage: test
+type: Sandbox
+domain: contoso-agents-test
+securityGroup: '@group:pp-agents-test'
+environmentGroup: agents-nonprod
+organizationSettings:
+  isauditenabled: true
+  isuseraccessauditenabled: true
+  auditretentionperiodv2: 90
+lifecycle:
+  owner: platform-team@contoso.com

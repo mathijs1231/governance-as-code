@@ -1,14 +1,22 @@
 # Governance as Code for Power Platform and Copilot Studio
 
-Manage Power Platform with files in Git. You describe environments and data loss prevention (DLP) policies in YAML.
+Manage Power Platform with files in Git. You describe environments, access, tenant settings and connector policies in YAML.
 Azure DevOps pipelines show what would change, wait for approval and then apply it with
 [Microsoft's Terraform provider](https://registry.terraform.io/providers/microsoft/power-platform/latest).
 
 This repository is the product: the code that every client shares. Each client has a private repository with only its own
 settings, its own Terraform state and a pinned product version.
 
-> **Status: first slice.** It covers environments and DLP policies, and all checks run offline. It has not been run
-> against a tenant yet. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
+> **Status:** all checks run offline. Nothing has been run against a tenant yet. [Limitations](docs/limitations.md) lists
+> what is unproven and what is not built.
+
+## What it manages
+
+- Tenant settings
+- Environments, including existing ones, personal sandboxes and audit settings
+- Environment groups with Managed Environment settings, backup retention and advanced connector policies
+- DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
+- Entra security groups, Dataverse security roles and application users
 
 ## How a change reaches the tenant
 
@@ -17,6 +25,9 @@ settings, its own Terraform state and a pinned product version.
 3. After the merge, `platform-provision` makes a new plan and waits for approval.
 4. After approval it applies exactly that plan, and keeps the plan and the log as evidence.
 
+`platform-provision` also runs every day. If somebody changed the tenant by hand, or an exception expired, it asks for
+approval to correct that.
+
 A plan that deletes something stops the pipeline unless you allow deletions for that run. Terraform refuses to delete
 production environments in all cases.
 
@@ -24,9 +35,10 @@ production environments in all cases.
 
 | Path | Content |
 |---|---|
-| [`client-template/`](client-template) | Starting point for a client's repository: `environments/`, `dlp/`, `pipelines/` and `variables.yml` |
+| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox, one DLP policy and the pipelines |
+| [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
-| [`terraform/`](terraform) | Turns the YAML files into environments and DLP policies, with offline tests |
+| [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |
 | [`scripts/`](scripts) | Configuration check, plan check and the script that runs Terraform |
 | [`templates/`](templates) | Azure Pipelines stages that the client's pipelines call |
 | [`tests/`](tests) | Pester tests for the scripts, pipelines and links |
@@ -48,19 +60,20 @@ Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser
 Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser
 Install-Module PSScriptAnalyzer -Scope CurrentUser
 
-./scripts/validation/Test-Configuration.ps1                         # schemas and cross-checks
+./scripts/validation/Test-Configuration.ps1                         # schemas, references and compliance rules
 Invoke-Pester ./tests -Output Detailed                              # scripts, pipelines and links
 Invoke-ScriptAnalyzer -Path ./scripts -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
 
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
-terraform -chdir=terraform test                                     # simulated provider
+terraform -chdir=terraform test                                     # simulated providers
 ```
 
 To check a client's files, add `-ConfigurationRoot <path to the client's repository>` to the first script.
 
 ## Documentation
 
-* [Architecture](docs/architecture.md) · [Limitations](docs/limitations.md)
+* [Architecture](docs/architecture.md) · [Limitations](docs/limitations.md) · [Compliance rules](docs/compliance-rules.md)
+* [What changed from the PowerShell version](docs/from-powershell.md)
 * Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
 * Runbook: [Set up a client](docs/runbooks/bootstrap.md)

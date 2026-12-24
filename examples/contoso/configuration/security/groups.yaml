@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/security-groups.schema.json
+# Entra security groups. mode create: Terraform creates the group; the members are managed in Entra.
+# mode reference: the group already exists, and objectId says which one it is.
+groups:
+  - key: pp-agents-dev
+    displayName: SG-PP-Agents-DEV
+    description: Members can access the DEV agent environment
+    mode: create
+    mailNickname: sg-pp-agents-dev
+  - key: pp-agents-test
+    displayName: SG-PP-Agents-TEST
+    description: Testers for the TEST agent environment
+    mode: create
+    mailNickname: sg-pp-agents-test
+  - key: pp-agents-acc
+    displayName: SG-PP-Agents-ACC
+    description: Business acceptance testers
+    mode: create
+    mailNickname: sg-pp-agents-acc
+  - key: pp-agents-prod
+    displayName: SG-PP-Agents-PROD
+    description: Production users of agent environment
+    mode: create
+    mailNickname: sg-pp-agents-prod
+  - key: pp-agent-makers
+    displayName: SG-PP-Agent-Makers
+    description: Copilot Studio makers (DEV only)
+    mode: create
+    mailNickname: sg-pp-agent-makers
+  - key: pp-platform-admins
+    displayName: SG-PP-Platform-Admins
+    description: Power Platform administrators (break-glass, PIM-activated)
+    mode: reference
+    objectId: 22222222-2222-2222-2222-222222222222

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Changes to the compliance rules",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rules"],
+  "properties": {
+    "rules": {
+      "description": "Only the rules that differ from the product's default. docs/compliance-rules.md lists all rules.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "severity", "reason"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^GAC\\d{3}$" },
+          "severity": { "enum": ["error", "warning", "off"] },
+          "reason": { "type": "string", "minLength": 10 }
+        }
+      }
+    }
+  }
+}

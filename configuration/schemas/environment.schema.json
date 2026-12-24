@@ -3,26 +3,68 @@
   "title": "Power Platform environment",
   "type": "object",
   "additionalProperties": false,
-  "required": ["displayName", "description", "type", "domain", "securityGroupId"],
+  "required": ["displayName", "description", "stage", "type", "domain"],
   "properties": {
     "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
     "description": { "type": "string", "minLength": 1 },
+    "stage": {
+      "description": "Decides which compliance rules apply.",
+      "enum": ["dev", "test", "acc", "prod", "sandbox"]
+    },
     "type": {
-      "description": "Terraform refuses to delete Production environments.",
-      "enum": ["Sandbox", "Production"]
+      "description": "Terraform refuses to delete Production environments. A Developer environment belongs to lifecycle.owner.",
+      "enum": ["Sandbox", "Production", "Developer"]
     },
     "domain": {
       "description": "First part of the environment URL. Must be unique within the region.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
     },
-    "securityGroupId": {
-      "description": "Microsoft Entra group whose members can access the environment. All zeros means no restriction.",
+    "environmentId": {
+      "description": "Only for an environment that already exists in the tenant: its ID. Terraform then takes it over instead of creating a new one.",
       "type": "string",
-      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      "pattern": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
     },
-    "location": { "type": "string", "pattern": "^[a-z]+$" },
+    "region": { "type": "string", "pattern": "^[a-z]+$" },
     "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
-    "language": { "type": "integer", "minimum": 1025 }
-  }
+    "language": { "type": "integer", "minimum": 1025 },
+    "securityGroup": {
+      "description": "Entra group whose members can open the environment: @group:<key> from configuration/security/groups.yaml, or an object ID.",
+      "type": "string",
+      "pattern": "^(@group:[a-z0-9-]+|[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12})$"
+    },
+    "environmentGroup": {
+      "description": "Key from configuration/environment-groups.yaml.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "organizationSettings": {
+      "description": "Dataverse audit settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "isauditenabled": { "type": "boolean" },
+        "isuseraccessauditenabled": { "type": "boolean" },
+        "isreadauditenabled": { "type": "boolean" },
+        "auditretentionperiodv2": {
+          "description": "Days to keep audit logs. -1 keeps them forever.",
+          "type": "integer",
+          "anyOf": [{ "const": -1 }, { "minimum": 31, "maximum": 24855 }]
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": {
+        "owner": { "description": "Sign-in name of the owner.", "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$" },
+        "ticket": { "type": "string", "minLength": 1 },
+        "expiresOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    }
+  },
+  "if": { "properties": { "type": { "const": "Developer" } } },
+  "then": { "required": ["lifecycle"], "properties": { "securityGroup": false } }
 }

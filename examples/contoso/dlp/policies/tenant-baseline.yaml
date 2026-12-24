@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
+# Applies to EVERY environment in the tenant, including the ones that are not in this repository.
+# Connectors that are not listed are blocked, so check what is in use before the first apply.
+name: GaC-Tenant-Baseline
+baseline: true
+defaultClassification: blocked
+scope:
+  type: AllEnvironments
+# '@set:' refers to a file in dlp/connector-groups.
+connectorGroups:
+  business:
+    - '@set:m365-core'
+    - '@set:dataverse'
+  nonBusiness:
+    - shared_msnweather
+    - shared_rss
+  blocked:
+    - '@set:high-risk'
+# Checked in this order. The last pattern must be *, so that every custom connector is classified.
+customConnectorPatterns:
+  - pattern: 'https://*.contoso.com/*'
+    classification: business
+  - pattern: '*'
+    classification: blocked

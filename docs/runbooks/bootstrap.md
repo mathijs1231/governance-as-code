@@ -18,7 +18,9 @@ Never put a client's settings in the product repository, which is public.
    `governance-as-code`. Do not grant access to all pipelines.
 2. Give its app registration the
    [API permissions the provider needs](https://registry.terraform.io/providers/microsoft/power-platform/latest/docs/guides/app_registration).
-3. As a Power Platform administrator, register the app registration with Power Platform:
+3. For Entra groups and personal sandboxes, also give it the Microsoft Graph application permissions `Group.Create` and
+   `User.Read.All`. You can leave this out until you add those files.
+4. As a Power Platform administrator, register the app registration with Power Platform:
 
    ```powershell
    pac auth create
@@ -64,9 +66,10 @@ Apply stage would then run straight away.
 ## 6. Fill in the settings
 
 1. In `variables.yml`, set the names from steps 2 to 4.
-2. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox.
-3. In `dlp/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
-4. Check the files with the product's script:
+2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules.
+3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox.
+4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
+5. Check the files with the product's script:
 
    ```powershell
    ./scripts/validation/Test-Configuration.ps1 -ConfigurationRoot <path to the client's repository>
@@ -87,3 +90,21 @@ Apply stage would then run straight away.
 4. Run `platform-provision` once more. The plan should show no changes, and the Apply stage should be skipped.
 
 If step 2 fails while creating the environment, read the first point in [Limitations](../limitations.md).
+
+## 9. Add the rest
+
+Copy the files you need from [`examples/contoso/`](../../examples/contoso) and change the values. Add one part per pull
+request, in this order, and repeat step 8.4 after each part:
+
+1. **Entra groups:** `configuration/security/groups.yaml`.
+2. **Environment groups:** `configuration/environment-groups.yaml` and `policies/`. Add `environmentGroup` to the
+   environments that belong in them. This makes them Managed Environments. Everyone who runs an app there needs a
+   [premium licence](https://learn.microsoft.com/power-platform/admin/managed-environment-licensing), and from February
+   2027 Microsoft blocks users without one.
+3. **Environments:** one file each. For an environment that already exists, add its ID as `environmentId`. The plan must
+   then say *import*, not *create*. If it wants to delete and recreate the environment, the file differs from the tenant in a
+   setting that cannot change, such as the region. Correct the file.
+4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
+5. **DLP policies for single environments:** `dlp/`, without the baseline.
+6. **The whole tenant:** `configuration/tenant-settings.yaml` and `dlp/policies/tenant-baseline.yaml`. These also affect
+   environments that are not in the repository. First check which connectors are in use.
