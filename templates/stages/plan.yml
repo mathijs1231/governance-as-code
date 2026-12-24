@@ -1,0 +1,34 @@
+# Compares the configuration with the tenant and publishes the plan. Changes nothing.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: stateStorageAccount
+    type: string
+  - name: stateContainer
+    type: string
+  - name: stateKey
+    type: string
+  - name: allowDelete
+    type: boolean
+    default: false
+
+stages:
+  - stage: Plan
+    dependsOn: Validate
+    jobs:
+      - job: Plan
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - template: ../steps/terraform.yml
+            parameters:
+              command: Plan
+              azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              stateStorageAccount: ${{ parameters.stateStorageAccount }}
+              stateContainer: ${{ parameters.stateContainer }}
+              stateKey: ${{ parameters.stateKey }}
+              planDirectory: $(Build.ArtifactStagingDirectory)
+              allowDelete: ${{ parameters.allowDelete }}
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: plan
+            displayName: Publish plan

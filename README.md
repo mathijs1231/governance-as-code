@@ -1,85 +1,66 @@
 # Governance as Code for Power Platform and Copilot Studio
 
-Declarative, GitOps-driven provisioning and governance of Power Platform and Copilot Studio with
-Azure DevOps YAML pipelines. The desired state lives in YAML in this repository. An idempotent PowerShell 7
-module (`GaC.PowerPlatform`) wraps PAC CLI, Power Platform Build Tools and the Power Platform, BAP,
-Dataverse and Graph APIs, and reconciles the tenant to that state. Every change runs as **plan → approval →
-apply → evidence**.
+Manage Power Platform with files in Git. You describe environments and data loss prevention (DLP) policies in YAML.
+Azure DevOps pipelines show what would change, wait for approval and then apply it with
+[Microsoft's Terraform provider](https://registry.terraform.io/providers/microsoft/power-platform/latest).
 
-What it manages:
-* Environments, Managed Environments and their settings, environment groups, and self-service sandboxes
-* Tenant settings
-* DLP policies, connector groups and exceptions, and Advanced Connector Policies
-* Security groups, security roles and application users
-* Custom connectors
-* Solution ALM for Copilot Studio agents across DEV → TEST → ACC → PROD, with connection references,
-  environment variables, publishing and smoke/conversation tests
-* Drift detection, rollback, auditing and evidence
+This repository is the product: the code that every client shares. Each client has a private repository with only its own
+settings, its own Terraform state and a pinned product version.
+
+> **Status: first slice.** It covers environments and DLP policies, and all checks run offline. It has not been run
+> against a tenant yet. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
+
+## How a change reaches the tenant
+
+1. You change a YAML file and open a pull request in the client's repository.
+2. `pr-validate` checks the files and adds the Terraform plan to the run, so reviewers see what would change.
+3. After the merge, `platform-provision` makes a new plan and waits for approval.
+4. After approval it applies exactly that plan, and keeps the plan and the log as evidence.
+
+A plan that deletes something stops the pipeline unless you allow deletions for that run. Terraform refuses to delete
+production environments in all cases.
 
 ## Repository structure
 
 | Path | Content |
 |---|---|
-| [`environments/`](environments) | `_tenant.yaml` + one file per environment; `sandboxes/` for self-service sandboxes |
-| [`configuration/`](configuration) | Tenant settings, environment groups, security, deployment-settings templates, JSON schemas |
-| [`policies/`](policies) | Managed environment profiles, Advanced Connector Policies, compliance rules |
-| [`dlp/`](dlp) | Connector groups, DLP policies, time-boxed exceptions |
-| [`connectors/`](connectors) | Custom connector definitions |
-| [`agents/`](agents) | Copilot Studio agent manifests and conversation tests |
-| [`solutions/`](solutions) | Solution metadata and unpacked solution source |
-| [`scripts/`](scripts) | `GaC.PowerPlatform` module, reconcile/validation entry points, bootstrap |
-| [`templates/`](templates) | Reusable ADO YAML templates (variables, steps, jobs, stages) |
-| [`pipelines/`](pipelines) | Pipeline definitions |
-| [`tests/`](tests) | Pester tests (module, configuration, DLP, environments, pipelines) |
-| [`docs/`](docs) | Architecture, ADRs, runbooks, onboarding, limitations |
-
-## Pipelines
-
-| Pipeline | File | Trigger | Purpose |
-|---|---|---|---|
-| gac-pr-validate | [pr-validate.yml](pipelines/pr-validate.yml) | PR build validation | Schema + compliance + Pester + PSScriptAnalyzer; WhatIf plan of the changed scopes |
-| gac-platform-provision | [platform-provision.yml](pipelines/platform-provision.yml) | `environments/`, `configuration/`, `policies/managed-environment/`, `connectors/` | Tenant settings, groups, environments, settings, security, connectors, sandboxes, environment groups |
-| gac-policy-deploy | [policy-deploy.yml](pipelines/policy-deploy.yml) | `dlp/`, ACP + daily | DLP (with exception expiry) and ACP (API or manual gate) |
-| gac-solution-build | [solution-build.yml](pipelines/solution-build.yml) | `solutions/` / manual export | Export from DEV → PR, or version + pack managed + Solution Checker → artifact |
-| gac-solution-release | [solution-release.yml](pipelines/solution-release.yml) | Build completion / manual | TEST → ACC → PROD with backup, settings, import, publish, tests |
-| gac-drift-detect | [drift-detect.yml](pipelines/drift-detect.yml) | Weekdays 06:00 | Drift report + work item; expired sandbox cleanup |
-| gac-env-request | [env-request.yml](pipelines/env-request.yml) | Manual | Self-service sandbox request → PR |
-| gac-rollback | [rollback.yml](pipelines/rollback.yml) | Manual | Restore a non-prod environment from backup |
+| [`client-template/`](client-template) | Starting point for a client's repository: `environments/`, `dlp/`, `pipelines/` and `variables.yml` |
+| [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
+| [`terraform/`](terraform) | Turns the YAML files into environments and DLP policies, with offline tests |
+| [`scripts/`](scripts) | Configuration check, plan check and the script that runs Terraform |
+| [`templates/`](templates) | Azure Pipelines stages that the client's pipelines call |
+| [`tests/`](tests) | Pester tests for the scripts, pipelines and links |
+| [`docs/`](docs) | Architecture, limitations, decisions and setup |
 
 ## Quick start
 
-1. Read [docs/architecture.md](docs/architecture.md) and [docs/limitations.md](docs/limitations.md).
-2. Adapt `environments/_tenant.yaml`, the DTAP environment files and `templates/variables/*.yml`
-   (`keyVaultName`, service connection names).
-3. Bootstrap identities, Key Vault and Azure DevOps: [docs/runbooks/bootstrap.md](docs/runbooks/bootstrap.md).
-4. Run `gac-platform-provision`, then `gac-policy-deploy`, create the connections
-   ([connections.md](docs/runbooks/connections.md)), then build and release a solution
-   ([onboarding.md](docs/onboarding.md)).
+1. Read [Architecture](docs/architecture.md) and [Limitations](docs/limitations.md).
+2. Follow [Set up a client](docs/runbooks/bootstrap.md) for a test tenant first.
+3. Change `environments/dev.yaml` in the client's repository and open a pull request.
 
 ## Local validation
 
-Requires PowerShell 7.6+.
+Requires PowerShell 7.6+ and [Terraform 1.17](https://developer.hashicorp.com/terraform/install). Nothing here signs in to
+a tenant.
 
 ```powershell
 Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser
 Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser
 Install-Module PSScriptAnalyzer -Scope CurrentUser
 
-./scripts/validation/Test-Configuration.ps1                         # schema + compliance (offline)
-Invoke-Pester ./tests -Output Detailed                              # unit + repository tests
+./scripts/validation/Test-Configuration.ps1                         # schemas and cross-checks
+Invoke-Pester ./tests -Output Detailed                              # scripts, pipelines and links
 Invoke-ScriptAnalyzer -Path ./scripts -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
 
-# Plan against a tenant (read-only), after az login + pac auth create:
-./scripts/reconcile/Invoke-DlpReconcile.ps1 -WhatIf
-./scripts/reconcile/Invoke-EnvironmentReconcile.ps1 -Environment dev -WhatIf
+terraform -chdir=terraform init -backend=false
+terraform -chdir=terraform validate
+terraform -chdir=terraform test                                     # simulated provider
 ```
+
+To check a client's files, add `-ConfigurationRoot <path to the client's repository>` to the first script.
 
 ## Documentation
 
-* [Architecture](docs/architecture.md) · [Onboarding](docs/onboarding.md) · [Limitations](docs/limitations.md)
-* ADRs: [GitOps reconciler](docs/adr/0001-gitops-declarative-reconciler.md) ·
-  [Authentication](docs/adr/0002-authentication.md) ·
-  [Advanced Connector Policies](docs/adr/0003-advanced-connector-policies.md) ·
-  [Key Vault runtime access](docs/adr/0004-key-vault-runtime-access.md)
-* Runbooks: [bootstrap](docs/runbooks/bootstrap.md) · [connections](docs/runbooks/connections.md) ·
-  [Teams publish](docs/runbooks/teams-publish.md) · [ACP](docs/runbooks/acp.md) · [rollback](docs/runbooks/rollback.md)
+* [Architecture](docs/architecture.md) · [Limitations](docs/limitations.md)
+* Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
+* Runbook: [Set up a client](docs/runbooks/bootstrap.md)

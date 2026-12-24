@@ -1,0 +1,7 @@
+# Tenant-wide rules and defaults. All values in this public repository are examples.
+allowedLocations:
+  - europe
+defaults:
+  location: europe
+  currency: EUR
+  language: 1033

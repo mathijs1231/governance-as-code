@@ -1,0 +1,6 @@
+displayName: Contoso GaC Dev
+description: Sandbox managed by governance-as-code
+type: Sandbox
+domain: contoso-gac-dev
+# All zeros means no security group restricts who can access the environment.
+securityGroupId: 00000000-0000-0000-0000-000000000000

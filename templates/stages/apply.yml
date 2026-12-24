@@ -1,0 +1,41 @@
+# Applies the published plan after approval. The approval is a check on the Azure DevOps environment
+# named in approvalEnvironment. Without that check this stage runs straight away.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: approvalEnvironment
+    type: string
+  - name: stateStorageAccount
+    type: string
+  - name: stateContainer
+    type: string
+  - name: stateKey
+    type: string
+
+stages:
+  - stage: Apply
+    dependsOn: Plan
+    condition: and(succeeded(), eq(dependencies.Plan.outputs['Plan.terraform.hasChanges'], 'true'))
+    jobs:
+      - deployment: Apply
+        environment: ${{ parameters.approvalEnvironment }}
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: plan
+                - template: ../steps/terraform.yml
+                  parameters:
+                    command: Apply
+                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+                    stateStorageAccount: ${{ parameters.stateStorageAccount }}
+                    stateContainer: ${{ parameters.stateContainer }}
+                    stateKey: ${{ parameters.stateKey }}
+                    planDirectory: $(Pipeline.Workspace)/plan
+                - publish: $(Pipeline.Workspace)/plan/apply.log
+                  artifact: evidence
+                  displayName: Publish evidence
+                  condition: succeededOrFailed()

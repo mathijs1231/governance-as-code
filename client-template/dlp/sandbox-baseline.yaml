@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
+displayName: GaC sandbox baseline
+# Names of files in environments/, without .yaml. The policy applies to these environments only.
+environments:
+  - dev
+# Connectors that are not listed below. Microsoft advises against using Blocked here.
+defaultGroup: NonBusiness
+connectors:
+  business:
+    - shared_commondataserviceforapps # Microsoft Dataverse
+    - shared_office365 # Office 365 Outlook
+    - shared_sharepointonline # SharePoint
+    - shared_teams # Microsoft Teams
+  nonBusiness: []
+  blocked:
+    - shared_dropbox
+    - shared_gmail
+    - shared_googledrive
+# Checked in this order. The last pattern must be *, so every custom connector is classified.
+customConnectors:
+  - hostUrlPattern: https://*.contoso.com
+    group: Business
+  - hostUrlPattern: "*"
+    group: Blocked

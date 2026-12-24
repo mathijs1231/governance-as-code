@@ -1,0 +1,23 @@
+# Runs on every pull request, through a build validation policy on the main branch.
+# Checks the files and shows what would change in the tenant.
+trigger: none
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/validate.yml@product
+  - template: templates/stages/plan.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      stateStorageAccount: ${{ variables.stateStorageAccount }}
+      stateContainer: ${{ variables.stateContainer }}
+      stateKey: ${{ variables.stateKey }}

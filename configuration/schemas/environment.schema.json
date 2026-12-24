@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Power Platform environment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["displayName", "description", "type", "domain", "securityGroupId"],
+  "properties": {
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "minLength": 1 },
+    "type": {
+      "description": "Terraform refuses to delete Production environments.",
+      "enum": ["Sandbox", "Production"]
+    },
+    "domain": {
+      "description": "First part of the environment URL. Must be unique within the region.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "securityGroupId": {
+      "description": "Microsoft Entra group whose members can access the environment. All zeros means no restriction.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "location": { "type": "string", "pattern": "^[a-z]+$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "language": { "type": "integer", "minimum": 1025 }
+  }
+}
