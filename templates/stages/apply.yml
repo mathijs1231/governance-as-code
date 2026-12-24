@@ -5,6 +5,9 @@ parameters:
     type: string
   - name: approvalEnvironment
     type: string
+  - name: stateStore
+    type: string
+    values: [Repository, AzureStorage]
   - name: stateStorageAccount
     type: string
   - name: stateContainer
@@ -31,11 +34,12 @@ stages:
                   parameters:
                     command: Apply
                     azureServiceConnection: ${{ parameters.azureServiceConnection }}
+                    stateStore: ${{ parameters.stateStore }}
                     stateStorageAccount: ${{ parameters.stateStorageAccount }}
                     stateContainer: ${{ parameters.stateContainer }}
                     stateKey: ${{ parameters.stateKey }}
                     planDirectory: $(Pipeline.Workspace)/plan
-                - publish: $(Pipeline.Workspace)/plan/apply.log
+                - publish: $(Pipeline.Workspace)/plan/evidence
                   artifact: evidence
                   displayName: Publish evidence
                   condition: succeededOrFailed()

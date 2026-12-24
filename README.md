@@ -84,4 +84,5 @@ To check a client's files, add `-ConfigurationRoot <path to the client's reposit
 * [Architecture](docs/architecture.md) · [Limitations](docs/limitations.md) · [Compliance rules](docs/compliance-rules.md)
 * [What changed from the PowerShell version](docs/from-powershell.md)
 * Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
-* Runbooks: [Set up a client](docs/runbooks/bootstrap.md) · [Create and change environments](docs/runbooks/environments.md)
+* Runbooks: [Set up a client](docs/runbooks/bootstrap.md) · [Create and change environments](docs/runbooks/environments.md) ·
+  [Where Terraform keeps its state](docs/runbooks/state.md)

@@ -15,7 +15,8 @@ Never put a client's settings in the product repository, which is public.
 
 1. In Azure DevOps, create an **Azure Resource Manager** service connection with
    [workload identity federation](https://learn.microsoft.com/en-us/azure/devops/pipelines/library/connect-to-azure). Call it
-   `governance-as-code`. Do not grant access to all pipelines.
+   `governance-as-code`. Choose a resource group, which can be a new and empty one, so that the identity gets no rights on the
+   rest of the subscription. Do not grant access to all pipelines.
 2. Give its app registration the
    [API permissions the provider needs](https://registry.terraform.io/providers/microsoft/power-platform/latest/docs/guides/app_registration).
 3. For Entra groups and personal sandboxes, also give it the Microsoft Graph application permissions `Group.Create` and
@@ -29,26 +30,13 @@ Never put a client's settings in the product repository, which is public.
 
 This gives the identity administrator rights in Power Platform. See [Limitations](../limitations.md).
 
-## 3. Create the state storage
+## 3. Decide where the state is kept
 
-Sign in with `az login` and use your own names. The account name must be unique in Azure.
+Terraform remembers in a state file what it created. By default the pipelines keep it on the branch `terraform-state` of the
+client's repository, and you do not have to create anything.
 
-```powershell
-$group = 'rg-governance-as-code'
-$account = 'stcontosogovernance'
-az group create --name $group --location westeurope
-az storage account create --name $account --resource-group $group --sku Standard_ZRS `
-    --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
-az storage account blob-service-properties update --account-name $account --resource-group $group `
-    --enable-versioning true --enable-delete-retention true --delete-retention-days 30
-az storage container-rm create --name tfstate --storage-account $account --resource-group $group
-
-$scope = az storage account show --name $account --resource-group $group --query id --output tsv
-az role assignment create --assignee <application (client) ID> --role 'Storage Blob Data Contributor' `
-    --scope "$scope/blobServices/default/containers/tfstate"
-```
-
-Give nobody else access to the container, except the people who have to repair the state.
+Everyone who can read the repository can then read the state. If that is a problem, keep it in Azure Storage instead.
+[Where Terraform keeps its state](state.md) compares the two and has the commands.
 
 ## 4. Create the approval
 
@@ -79,14 +67,15 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate` and `platform-provision` from the files in `pipelines/`. Allow each of them to use the service
-   connections and the environment when Azure DevOps asks.
-2. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
-   [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation).
-3. Create `new-environments` too. It pushes a branch and opens a pull request, so give *&lt;project&gt; Build Service* these
-   permissions on the client's repository: **Contribute**, **Create branch** and **Contribute to pull requests**. Microsoft
-   explains [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
+1. Create `pr-validate`, `platform-provision` and `new-environments` from the files in `pipelines/`. Allow each of them to use
+   the service connections and the environment when Azure DevOps asks.
+2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
+   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments` to open a pull
+   request. Microsoft explains
+   [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
+3. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
+   [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation).
 
 ## 8. Test the first change
 

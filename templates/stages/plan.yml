@@ -2,6 +2,9 @@
 parameters:
   - name: azureServiceConnection
     type: string
+  - name: stateStore
+    type: string
+    values: [Repository, AzureStorage]
   - name: stateStorageAccount
     type: string
   - name: stateContainer
@@ -24,6 +27,7 @@ stages:
             parameters:
               command: Plan
               azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              stateStore: ${{ parameters.stateStore }}
               stateStorageAccount: ${{ parameters.stateStorageAccount }}
               stateContainer: ${{ parameters.stateContainer }}
               stateKey: ${{ parameters.stateKey }}

@@ -5,6 +5,9 @@ parameters:
     type: string
   - name: azureServiceConnection
     type: string
+  - name: stateStore
+    type: string
+    values: [Repository, AzureStorage]
   - name: stateStorageAccount
     type: string
   - name: stateContainer
@@ -20,6 +23,7 @@ parameters:
 steps:
   - checkout: self
     path: s/client
+    persistCredentials: true # for the state on the branch terraform-state
   - checkout: product
     path: s/product
   - task: PowerShell@2
@@ -41,6 +45,7 @@ steps:
         -Command ${{ parameters.command }}
         -ConfigurationRoot $(Pipeline.Workspace)/s/client
         -PlanDirectory ${{ parameters.planDirectory }}
+        -StateStore ${{ parameters.stateStore }}
         -StateStorageAccount ${{ parameters.stateStorageAccount }}
         -StateContainer ${{ parameters.stateContainer }}
         -StateKey ${{ parameters.stateKey }}
