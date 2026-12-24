@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Managed Environment profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "description", "limitSharingMode", "maxLimitUserSharing", "solutionCheckerMode", "suppressValidationEmails",
+    "includeInsights", "makerOnboardingUrl", "makerOnboardingMarkdown"
+  ],
+  "properties": {
+    "description": { "type": "string", "minLength": 1 },
+    "limitSharingMode": {
+      "description": "Sharing of canvas apps.",
+      "enum": ["noLimit", "excludeSharingToSecurityGroups"]
+    },
+    "maxLimitUserSharing": {
+      "description": "Number of people a canvas app can be shared with. Must be -1 with noLimit.",
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 99
+    },
+    "solutionCheckerMode": { "enum": ["none", "warn", "block"] },
+    "suppressValidationEmails": {
+      "description": "true: only email when a solution is blocked. false: also email when there are warnings.",
+      "type": "boolean"
+    },
+    "includeInsights": { "description": "Include the environments in the weekly usage email.", "type": "boolean" },
+    "makerOnboardingUrl": { "type": "string", "pattern": "^https://" },
+    "makerOnboardingMarkdown": { "type": "string", "minLength": 1 }
+  },
+  "if": { "properties": { "limitSharingMode": { "const": "noLimit" } } },
+  "then": { "properties": { "maxLimitUserSharing": { "const": -1 } } }
+}

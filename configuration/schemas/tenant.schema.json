@@ -3,24 +3,47 @@
   "title": "Tenant rules and defaults",
   "type": "object",
   "additionalProperties": false,
-  "required": ["allowedLocations", "defaults"],
+  "required": ["tenant"],
   "properties": {
-    "allowedLocations": {
-      "description": "Power Platform regions in which environments may be created.",
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z]+$" }
-    },
-    "defaults": {
-      "description": "Used by every environment file that does not set the value itself.",
+    "tenant": {
+      "description": "The defaults apply to every environment file that does not set the value itself.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["location", "currency", "language"],
+      "required": ["name", "defaultRegion", "defaultCurrency", "defaultLanguage", "allowedRegions"],
       "properties": {
-        "location": { "type": "string", "pattern": "^[a-z]+$" },
-        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
-        "language": { "type": "integer", "minimum": 1025 }
+        "name": { "type": "string", "minLength": 1 },
+        "defaultRegion": { "type": "string", "pattern": "^[a-z]+$" },
+        "defaultCurrency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "defaultLanguage": { "type": "integer", "minimum": 1025 },
+        "allowedRegions": {
+          "description": "Power Platform regions in which environments may be created.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z]+$" }
+        }
+      }
+    },
+    "naming": {
+      "description": "Regular expressions that names must match (rule GAC001).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environmentDisplayName": { "type": "string", "format": "regex" },
+        "environmentDomain": { "type": "string", "format": "regex" },
+        "dlpPolicy": { "type": "string", "format": "regex" }
+      }
+    },
+    "dlp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxExceptionDays": {
+          "description": "Longest time a DLP exception may last (rule GAC005). 180 if not set.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
       }
     }
   }

@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/connector-group.schema.json
+description: Microsoft 365 connectors used by agents and flows
+connectors:
+  - shared_office365
+  - shared_office365users
+  - shared_office365groups
+  - shared_sharepointonline
+  - shared_onedriveforbusiness
+  - shared_teams
+  - shared_excelonlinebusiness
+  - shared_planner
+  - shared_approvals
+  - shared_todo

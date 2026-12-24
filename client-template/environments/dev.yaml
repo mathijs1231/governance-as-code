@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment.schema.json
 displayName: Contoso GaC Dev
 description: Sandbox managed by governance-as-code
+stage: dev
 type: Sandbox
 domain: contoso-gac-dev
-# All zeros means no security group restricts who can access the environment.
-securityGroupId: 00000000-0000-0000-0000-000000000000
+# Object ID of the Entra group whose members can open the environment. All zeros means everyone.
+securityGroup: 00000000-0000-0000-0000-000000000000

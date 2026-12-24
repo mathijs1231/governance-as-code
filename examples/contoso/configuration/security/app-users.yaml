@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/app-users.schema.json
+# Service principals with access to Dataverse. applicationId is the client ID of the app registration.
+applicationUsers:
+  - name: gac-deploy
+    description: ALM deployment identity (solution import, publish, validation)
+    applicationId: 33333333-3333-3333-3333-333333333333
+    environments: [dev, test, acc, prod]
+    roles: [System Administrator]
+  - name: gac-reader
+    description: Smoke tests (read-only)
+    applicationId: 44444444-4444-4444-4444-444444444444
+    environments: [dev, test, acc, prod]
+    roles: [Basic User]

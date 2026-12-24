@@ -1,0 +1,9 @@
+id: EXC-0002
+policy: all-but-prod
+connector: shared_box
+classification: business
+justification: Used by the tests of the Terraform code
+ticket: T-1
+owner: test@contoso.com
+approvedBy: test@contoso.com
+expires: '2020-01-01'

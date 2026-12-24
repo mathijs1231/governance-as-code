@@ -1,12 +1,24 @@
-# Runs after a merge to main: plan, approval, apply.
+# Runs after a merge to main and once a day: plan, approval, apply.
+# The daily run finds changes that were made outside Git and exceptions that have expired. It only asks
+# for approval when there is something to change.
 trigger:
   branches:
     include:
       - main
   paths:
     include:
-      - environments
+      - configuration
       - dlp
+      - environments
+      - policies
+
+schedules:
+  - cron: "0 5 * * *" # UTC
+    displayName: Daily check
+    branches:
+      include:
+        - main
+    always: true
 
 parameters:
   - name: allowDelete

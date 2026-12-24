@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/connector-group.schema.json
+description: Dataverse and Copilot Studio platform connectors
+connectors:
+  - shared_commondataserviceforapps
+  - shared_commondataservice
+  - shared_powervirtualagents
+  - shared_flowpush

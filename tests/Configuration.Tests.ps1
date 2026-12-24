@@ -1,18 +1,23 @@
-BeforeAll {
-    $script:check = Join-Path $PSScriptRoot '../scripts/validation/Test-Configuration.ps1'
-    $script:example = Join-Path $PSScriptRoot '../client-template'
+BeforeDiscovery {
+    $clients = 'client-template', 'examples/contoso' | ForEach-Object { @{ Name = $_ } }
+}
 
-    # Runs the check on a copy of the example client after applying one change to it.
+BeforeAll {
+    $script:root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    $script:check = Join-Path $root 'scripts/validation/Test-Configuration.ps1'
+
+    # Runs the check on a copy of the complete example after applying one change to it.
     function Invoke-CheckWithChange {
         param([scriptblock] $Change)
 
         $copy = Join-Path $TestDrive ([guid]::NewGuid())
-        Copy-Item $script:example $copy -Recurse
+        Copy-Item (Join-Path $script:root 'examples/contoso') $copy -Recurse
         Push-Location $copy
         try { & $Change } finally { Pop-Location }
         $output = [System.Collections.Generic.List[string]]::new()
         $failed = $false
-        try { & $script:check -ConfigurationRoot $copy 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
+        # A fixed date, so the tests do not depend on the day they run.
+        try { & $script:check -ConfigurationRoot $copy -AsOf 2027-01-01 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
         [pscustomobject]@{ Failed = $failed; Output = $output -join "`n" }
     }
 
@@ -26,58 +31,192 @@ BeforeAll {
 }
 
 Describe 'Test-Configuration.ps1' {
-    It 'accepts the example client' {
-        { & $script:check 6>$null } | Should -Not -Throw
+    It 'accepts <Name>' -ForEach $clients {
+        { & $script:check -ConfigurationRoot (Join-Path $script:root $Name) 6>$null } | Should -Not -Throw
     }
 
     It 'rejects <Name>' -ForEach @(
+        # Schemas and unusable files
         @{
-            Name = 'a property that is not in the schema'; Expected = 'environments/dev.yaml*colour*'
-            Change = { Add-Content environments/dev.yaml 'colour: blue' }
+            Name = 'a property that is not in the schema'; Expected = 'x environments/dev.yaml*colour*'
+            Change = { Add-Content environments/dev.yaml "`ncolour: blue" }
         }
         @{
-            Name = 'an environment type that is not supported'; Expected = 'environments/dev.yaml*'
-            Change = { Edit-File environments/dev.yaml 'type: Sandbox' 'type: Developer' }
+            Name = 'a tenant setting that Terraform would ignore'; Expected = 'x configuration/tenant-settings.yaml*disableTypo*'
+            Change = { Edit-File configuration/tenant-settings.yaml 'disableAdminDigest' 'disableTypo' }
         }
         @{
-            Name = 'a file that is not valid YAML'; Expected = 'environments/dev.yaml: not valid YAML*'
-            Change = { Add-Content environments/dev.yaml 'broken: [' }
+            Name = 'a file that is not valid YAML'; Expected = 'x environments/dev.yaml: not valid YAML*'
+            Change = { Add-Content environments/dev.yaml "`nbroken: [" }
         }
         @{
-            Name = 'an empty file'; Expected = 'environments/dev.yaml*'
+            Name = 'an empty file'; Expected = 'x environments/dev.yaml*'
             Change = { Set-Content environments/dev.yaml '' }
         }
         @{
-            Name = 'a missing tenant file'; Expected = 'environments/_tenant.yaml: file is missing.*'
+            Name = 'a missing tenant file'; Expected = 'x environments/_tenant.yaml: file is missing.*'
             Change = { Remove-Item environments/_tenant.yaml }
         }
         @{
-            Name = 'a location that is not allowed'; Expected = "*location 'asia' is not in allowedLocations*"
-            Change = { Add-Content environments/dev.yaml 'location: asia' }
+            Name = 'a security group for a developer environment'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml*securityGroup*'
+            Change = { Add-Content environments/sandboxes/sbx-jdoe.yaml "`nsecurityGroup: '@group:pp-agents-dev'" }
         }
         @{
-            Name = 'two environments with the same URL'; Expected = "*domain 'contoso-gac-dev' is used by more than one*"
+            Name = 'an override that makes a profile invalid'; Expected = "x *group 'agents-acc' with overrides: *"
+            Change = { Edit-File configuration/environment-groups.yaml 'solutionCheckerMode: warn' 'solutionCheckerMode: loud' }
+        }
+        # References and duplicates
+        @{
+            Name = 'a region that is not allowed'; Expected = "x environments/dev.yaml: region 'asia' is not in allowedRegions*"
+            Change = { Add-Content environments/dev.yaml "`nregion: asia" }
+        }
+        @{
+            Name = 'two environments with the same URL'; Expected = "x environments/: domain 'contoso-agents-dev' is used by more than one*"
             Change = { Copy-Item environments/dev.yaml environments/copy.yaml }
         }
         @{
-            Name = 'an environment without a DLP policy'; Expected = '*dev.yaml: no DLP policy applies*'
-            Change = { Remove-Item dlp/sandbox-baseline.yaml }
+            Name = 'an environment and a sandbox with the same file name'; Expected = 'x environments/sandboxes/dev.yaml: environments/dev.yaml has the same name*'
+            Change = { Copy-Item environments/sandboxes/sbx-jdoe.yaml environments/sandboxes/dev.yaml }
         }
         @{
-            Name = 'a policy for an unknown environment'; Expected = "*environment 'prod' has no file*"
-            Change = { Edit-File dlp/sandbox-baseline.yaml '- dev' "- dev`n  - prod" }
+            Name = 'an unknown environment group'; Expected = "x environments/dev.yaml: environmentGroup 'other'*"
+            Change = { Edit-File environments/dev.yaml 'agents-nonprod' 'other' }
         }
         @{
-            Name = 'a connector in two groups'; Expected = "*connector 'shared_teams' is in more than one group*"
-            Change = { Edit-File dlp/sandbox-baseline.yaml '- shared_dropbox' '- shared_teams' }
+            Name = 'an unknown security group'; Expected = "x environments/dev.yaml: securityGroup '@group:other'*"
+            Change = { Edit-File environments/dev.yaml '@group:pp-agents-dev' '@group:other' }
         }
         @{
-            Name = 'custom connector patterns without a final catch-all'; Expected = "*last customConnectors pattern must be*"
-            Change = { Edit-File dlp/sandbox-baseline.yaml '"*"' 'https://*.example.com' }
+            Name = 'an unknown profile'; Expected = "x *uses profile 'standard'*"
+            Change = { Remove-Item policies/managed-environment/standard.yaml }
+        }
+        @{
+            Name = 'a role in an unknown environment'; Expected = "x configuration/security/role-assignments.yaml: environment 'other'*"
+            Change = { Edit-File configuration/security/role-assignments.yaml 'environment: test' 'environment: other' }
+        }
+        @{
+            Name = 'two role entries for the same group'; Expected = 'x *more than one entry for dev and @group:pp-agents-dev*'
+            Change = { Edit-File configuration/security/role-assignments.yaml '@group:pp-agent-makers' '@group:pp-agents-dev' }
+        }
+        @{
+            Name = 'an application user in an unknown environment'; Expected = "x configuration/security/app-users.yaml: environment 'other'*"
+            Change = { Edit-File configuration/security/app-users.yaml '[dev, test, acc, prod]' '[other]' }
+        }
+        @{
+            Name = 'two connector policies for one group'; Expected = "x policies/advanced-connector-policies/: group 'agents-prod'*"
+            Change = { Copy-Item policies/advanced-connector-policies/agents-prod.yaml policies/advanced-connector-policies/copy.yaml }
+        }
+        # Lifecycle
+        @{
+            Name = 'a production stage that Terraform would not protect'; Expected = 'x environments/prod.yaml: stage prod needs type Production*'
+            Change = { Edit-File environments/prod.yaml 'type: Production' 'type: Sandbox' }
+        }
+        @{
+            Name = 'a sandbox without an end date'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml: a sandbox needs lifecycle.expiresOn*'
+            Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml "expiresOn: '2099-12-31'" '' }
+        }
+        # DLP policies
+        @{
+            Name = 'an environment without a DLP policy'; Expected = 'x environments/dev.yaml: no DLP policy applies*'
+            Change = {
+                Remove-Item dlp/policies/tenant-baseline.yaml
+                Edit-File dlp/policies/agents-nonprod.yaml '[dev, test' '[test'
+            }
+        }
+        @{
+            Name = 'a policy for an unknown environment'; Expected = "x dlp/policies/agents-prod.yaml: environment 'other' has no file*"
+            Change = { Edit-File dlp/policies/agents-prod.yaml '[prod]' '[prod, other]' }
+        }
+        @{
+            Name = 'an unknown connector group'; Expected = "x dlp/policies/tenant-baseline.yaml: '@set:high-risk' has no file*"
+            Change = { Remove-Item dlp/connector-groups/high-risk.yaml }
+        }
+        @{
+            Name = 'a connector in two groups'; Expected = "x dlp/policies/tenant-baseline.yaml: connector 'shared_rss' is in more than one group*"
+            Change = { Edit-File dlp/connector-groups/high-risk.yaml 'shared_box' 'shared_rss' }
+        }
+        @{
+            Name = 'blocking a connector that cannot be blocked'; Expected = "x *connector 'shared_yammer' cannot be blocked*"
+            Change = { Edit-File dlp/connector-groups/high-risk.yaml 'shared_box' 'shared_yammer' }
+        }
+        @{
+            Name = 'rules for a connector that is not usable'; Expected = "x *connectorRules for 'shared_sql' have no effect*"
+            Change = { Edit-File dlp/policies/agents-nonprod.yaml '- shared_sql' '- shared_rss' }
+        }
+        @{
+            Name = 'custom connector patterns without a final catch-all'; Expected = 'x *the last customConnectorPatterns entry*'
+            Change = { Edit-File dlp/policies/agents-prod.yaml "pattern: '*'" "pattern: 'https://*.example.com'" }
+        }
+        @{
+            Name = 'an exception to an unknown policy'; Expected = "x dlp/exceptions/*policy 'other' has no file*"
+            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml 'policy: agents-nonprod' 'policy: other' }
+        }
+        # Compliance rules
+        @{
+            Name = 'a name that breaks the naming rule (GAC001)'; Expected = "x GAC001 environments/dev.yaml: displayName 'Dev'*"
+            Change = { Edit-File environments/dev.yaml 'CON-AGENTS-DEV' 'Dev' }
+        }
+        @{
+            Name = 'an unmanaged test environment (GAC002)'; Expected = 'x GAC002 environments/test.yaml*'
+            Change = { Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' '' }
+        }
+        @{
+            Name = 'a maker role in production (GAC003)'; Expected = "x GAC003 *'Environment Maker' is not allowed in 'prod'*"
+            Change = { Edit-File configuration/security/role-assignments.yaml 'environment: dev' 'environment: prod' }
+        }
+        @{
+            Name = 'a tenant without a baseline policy (GAC004)'; Expected = 'x GAC004 dlp/policies/: no policy has baseline: true*'
+            Change = { Edit-File dlp/policies/tenant-baseline.yaml 'baseline: true' '' }
+        }
+        @{
+            Name = 'a baseline that allows new connectors (GAC004)'; Expected = 'x GAC004 dlp/policies/tenant-baseline.yaml: a baseline policy must block*'
+            Change = { Edit-File dlp/policies/tenant-baseline.yaml 'defaultClassification: blocked' 'defaultClassification: nonBusiness' }
+        }
+        @{
+            Name = 'an exception that lasts too long (GAC005)'; Expected = 'x GAC005 *lasts longer than 180 days*'
+            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2027-12-31' }
+        }
+        @{
+            Name = 'an exception to the baseline (GAC005)'; Expected = 'x GAC005 *a baseline policy cannot have exceptions*'
+            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml 'policy: agents-nonprod' 'policy: tenant-baseline' }
+        }
+        @{
+            Name = 'production without a blocking solution checker (GAC008)'; Expected = 'x GAC008 environments/prod.yaml*'
+            Change = { Edit-File policies/managed-environment/production.yaml 'solutionCheckerMode: block' 'solutionCheckerMode: warn' }
+        }
+        @{
+            Name = 'a change to a rule that does not exist'; Expected = "x policies/compliance/rules.yaml: rule 'GAC099' does not exist*"
+            Change = { $null = New-Item policies/compliance/rules.yaml -Force -Value "rules: [{ id: GAC099, severity: 'off', reason: Used by the tests }]" }
         }
     ) {
         $result = Invoke-CheckWithChange $Change
         $result.Failed | Should -BeTrue
         $result.Output | Should -BeLike "*$Expected"
+    }
+
+    It 'only warns about <Name>' -ForEach @(
+        @{
+            Name = 'an expired exception, so the daily run can take it out'; Expected = '! dlp/exceptions/EXC-0001-azureblob-poc.yaml: expired on 2026-12-31*'
+            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2026-12-31' }
+        }
+        @{
+            Name = 'an expired sandbox'; Expected = '! environments/sandboxes/sbx-jdoe.yaml: expired on 2026-12-31*'
+            Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml '2099-12-31' '2026-12-31' }
+        }
+        @{
+            Name = 'an environment that is open to everyone (GAC010)'; Expected = '! GAC010 environments/dev.yaml*'
+            Change = { Edit-File environments/dev.yaml "securityGroup: '@group:pp-agents-dev'" '' }
+        }
+        @{
+            Name = 'a rule that the client has set to warning'; Expected = '! GAC002 environments/test.yaml*'
+            Change = {
+                Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' ''
+                $null = New-Item policies/compliance/rules.yaml -Force -Value 'rules: [{ id: GAC002, severity: warning, reason: Used by the tests }]'
+            }
+        }
+    ) {
+        $result = Invoke-CheckWithChange $Change
+        $result.Output | Should -BeLike "*$Expected"
+        $result.Failed | Should -BeFalse
     }
 }

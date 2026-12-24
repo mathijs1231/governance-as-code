@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DLP exception",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "policy", "connector", "classification", "justification", "ticket", "owner", "approvedBy", "expires"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^EXC-\\d{4}$" },
+    "policy": { "description": "File in dlp/policies, without .yaml.", "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "connector": { "type": "string", "pattern": "^shared_[A-Za-z0-9_]+$" },
+    "classification": { "enum": ["business", "nonBusiness", "blocked"] },
+    "justification": { "type": "string", "minLength": 20 },
+    "ticket": { "type": "string", "minLength": 1 },
+    "owner": { "type": "string", "minLength": 1 },
+    "approvedBy": { "type": "string", "minLength": 1 },
+    "expires": { "description": "Last day of the exception.", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+  }
+}

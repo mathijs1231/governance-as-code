@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/acp.schema.json
+# Allow list for the environments in a group. Every certified connector that is not listed is blocked,
+# including the ones that a DLP policy cannot block. Without actions, all actions are allowed.
+environmentGroup: agents-prod
+# false: the DLP policies keep working next to this list, and the strictest one wins.
+enforceAdvancedConnectorPoliciesOnly: false
+allowedConnectors:
+  - connector: shared_commondataserviceforapps
+  - connector: shared_powervirtualagents
+  - connector: shared_office365users
+  - connector: shared_sharepointonline
+    actions: [GetItems, GetItem, GetFileContent, GetFileMetadata]
+  - connector: shared_teams
+  - connector: shared_webcontents

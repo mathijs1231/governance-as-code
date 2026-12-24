@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/connector-group.schema.json
+description: Connectors that move data outside the tenant
+connectors:
+  - shared_dropbox
+  - shared_box
+  - shared_googledrive
+  - shared_gmail
+  - shared_twitter
+  - shared_facebook
+  - shared_ftp
+  - shared_sftp
+  - shared_sendmail

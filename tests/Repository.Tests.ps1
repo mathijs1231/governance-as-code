@@ -66,6 +66,12 @@ Describe 'Pipeline files' {
         $product['ref'] | Should -Match '^refs/tags/v\d+\.\d+\.\d+$'
     }
 
+    It 'starts the pipeline for a change in any settings folder' {
+        $pipeline = Get-Content (Join-Path $script:root 'client-template/pipelines/platform-provision.yml') -Raw | ConvertFrom-Yaml
+        $folders = (Get-ChildItem (Join-Path $script:root 'examples/contoso') -Directory).Name | Sort-Object
+        $pipeline['trigger']['paths']['include'] | Sort-Object | Should -Be $folders
+    }
+
     It 'never applies from a pull request' {
         $path = Join-Path $script:root 'client-template/pipelines/pr-validate.yml'
         (Get-TemplateReference (Get-Content $path -Raw | ConvertFrom-Yaml)).Template | Should -Not -Contain 'templates/stages/apply.yml@product'

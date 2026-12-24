@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment.schema.json
+displayName: CON-AGENTS-ACC
+description: User acceptance testing with production-like configuration
+stage: acc
+type: Sandbox
+domain: contoso-agents-acc
+securityGroup: '@group:pp-agents-acc'
+environmentGroup: agents-acc
+organizationSettings:
+  isauditenabled: true
+  isuseraccessauditenabled: true
+  auditretentionperiodv2: 180
+lifecycle:
+  owner: platform-team@contoso.com

@@ -3,47 +3,108 @@
   "title": "Data loss prevention policy",
   "type": "object",
   "additionalProperties": false,
-  "required": ["displayName", "environments", "defaultGroup", "connectors", "customConnectors"],
-  "properties": {
-    "displayName": { "type": "string", "minLength": 1 },
-    "environments": {
-      "description": "Names of files in environments/, without .yaml.",
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "type": "string" }
-    },
-    "defaultGroup": { "$ref": "#/$defs/group" },
+  "required": ["name", "defaultClassification", "scope", "connectorGroups", "customConnectorPatterns"],
+  "$defs": {
     "connectors": {
+      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|@set:[a-z0-9-]+)$" }
+    },
+    "actions": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+  },
+  "properties": {
+    "name": { "description": "Name of the policy in the tenant.", "type": "string", "minLength": 1 },
+    "baseline": {
+      "description": "Marks the policy that covers the whole tenant (rule GAC004). It cannot have exceptions.",
+      "type": "boolean"
+    },
+    "defaultClassification": {
+      "description": "Data group of every connector that is not listed, including new ones.",
+      "enum": ["business", "nonBusiness", "blocked"]
+    },
+    "scope": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["business", "nonBusiness", "blocked"],
+      "required": ["type"],
       "properties": {
-        "business": { "$ref": "#/$defs/connectorList" },
-        "nonBusiness": { "$ref": "#/$defs/connectorList" },
-        "blocked": { "$ref": "#/$defs/connectorList" }
+        "type": {
+          "description": "AllEnvironments and ExceptEnvironments include environments that are not in this repository.",
+          "enum": ["AllEnvironments", "OnlyEnvironments", "ExceptEnvironments"]
+        },
+        "environments": {
+          "description": "Files in environments/, without .yaml.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "if": { "properties": { "type": { "const": "AllEnvironments" } } },
+      "then": { "properties": { "environments": false } },
+      "else": { "required": ["environments"] }
+    },
+    "connectorGroups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "business": { "$ref": "#/$defs/connectors" },
+        "nonBusiness": { "$ref": "#/$defs/connectors" },
+        "blocked": { "$ref": "#/$defs/connectors" }
       }
     },
-    "customConnectors": {
+    "connectorRules": {
+      "description": "Limits on a connector that is in the business or nonBusiness group.",
+      "type": "object",
+      "propertyNames": { "pattern": "^shared_[A-Za-z0-9_]+$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "actions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["default"],
+            "properties": {
+              "default": { "description": "What happens to actions that are not listed.", "enum": ["Allow", "Block"] },
+              "allow": { "$ref": "#/$defs/actions" },
+              "deny": { "$ref": "#/$defs/actions" }
+            }
+          },
+          "endpointRules": {
+            "description": "Checked in this order.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["endpoint", "behavior"],
+              "properties": {
+                "endpoint": { "type": "string", "minLength": 1 },
+                "behavior": { "enum": ["Allow", "Deny"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "customConnectorPatterns": {
+      "description": "Checked in this order. The last pattern must be *.",
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["hostUrlPattern", "group"],
+        "required": ["pattern", "classification"],
         "properties": {
-          "hostUrlPattern": { "type": "string", "pattern": "^(\\*|https?://.+)$" },
-          "group": { "enum": ["Business", "NonBusiness", "Blocked", "Ignore"] }
+          "pattern": { "type": "string", "minLength": 1 },
+          "classification": {
+            "description": "ignore leaves the decision to other policies. Only possible for the last pattern.",
+            "enum": ["business", "nonBusiness", "blocked", "ignore"]
+          }
         }
       }
-    }
-  },
-  "$defs": {
-    "group": { "enum": ["Business", "NonBusiness", "Blocked"] },
-    "connectorList": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^shared_[a-z0-9_-]+$" }
     }
   }
 }

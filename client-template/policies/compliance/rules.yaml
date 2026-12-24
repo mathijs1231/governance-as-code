@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/compliance-rules.schema.json
+# Only the rules that differ from the product. docs/compliance-rules.md in the product repository lists them all.
+rules:
+  - id: GAC004
+    severity: warning
+    reason: The first apply covers one sandbox. Remove this rule once there is a policy for the whole tenant.

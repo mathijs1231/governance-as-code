@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests | YAML settings, two short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, two short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -28,6 +28,24 @@ identity or state is shared between clients.
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
 Terraform rejects the plan and the pipeline has to run again.
 
+## The YAML files
+
+| File | Describes |
+|---|---|
+| `environments/_tenant.yaml` | Defaults, allowed regions and naming rules |
+| `environments/*.yaml`, `environments/sandboxes/*.yaml` | One environment per file |
+| `configuration/environment-groups.yaml` | Environment groups, with their profile and backup retention |
+| `configuration/tenant-settings.yaml` | Settings of the whole tenant |
+| `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
+| `policies/managed-environment/` | Managed Environment profiles that the groups use |
+| `policies/advanced-connector-policies/` | Allowed connectors per environment group |
+| `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
+| `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
+
+Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
+one sandbox and add the rest later. Files refer to each other by file name without `.yaml`, or by `key` where one file holds
+a list.
+
 ## Protection against deletion
 
 - **All resources:** a plan with a deletion fails, unless someone starts `platform-provision` with *Allow deletions*. A
@@ -38,7 +56,7 @@ Terraform rejects the plan and the pipeline has to run again.
 ## Sign-in
 
 The pipelines use one Azure service connection with workload identity federation, so there is no stored secret. The same
-identity signs in to Power Platform and to the state storage.
+identity signs in to Power Platform, Microsoft Entra and the state storage.
 
 ## State
 

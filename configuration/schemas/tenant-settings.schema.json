@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tenant settings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["settings"],
+  "properties": {
+    "settings": {
+      "description": "Names from Microsoft's tenant settings API. Only the settings in the file are managed.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "disableCapacityAllocationByEnvironmentAdmins": { "type": "boolean" },
+        "disableEnvironmentCreationByNonAdminUsers": { "type": "boolean" },
+        "disableNewsletterSendout": { "type": "boolean" },
+        "disableNPSCommentsReachout": { "type": "boolean" },
+        "disablePortalsCreationByNonAdminUsers": { "type": "boolean" },
+        "disableSupportTicketsVisibleByAllUsers": { "type": "boolean" },
+        "disableSurveyFeedback": { "type": "boolean" },
+        "disableTrialEnvironmentCreationByNonAdminUsers": { "type": "boolean" },
+        "powerPlatform": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "catalogSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "powerCatalogAudienceSetting": { "type": "string" } }
+            },
+            "champions": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableChampionsInvitationReachout": { "type": "boolean" },
+                "disableSkillsMatchInvitationReachout": { "type": "boolean" }
+              }
+            },
+            "environments": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "disablePreferredDataLocationForTeamsEnvironment": { "type": "boolean" } }
+            },
+            "governance": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableAdminDigest": { "type": "boolean" },
+                "disableDeveloperEnvironmentCreationByNonAdminUsers": { "type": "boolean" },
+                "enableDefaultEnvironmentRouting": { "type": "boolean" },
+                "environmentRoutingAllMakers": { "type": "boolean" },
+                "environmentRoutingTargetEnvironmentGroupId": { "type": "string" },
+                "environmentRoutingTargetSecurityGroupId": { "type": "string" }
+              }
+            },
+            "intelligence": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableCopilot": { "type": "boolean" },
+                "enableOpenAiBotPublishing": { "type": "boolean" }
+              }
+            },
+            "licensing": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableBillingPolicyCreationByNonAdminUsers": { "type": "boolean" },
+                "disableUseOfUnassignedAiBuilderCredits": { "type": "boolean" },
+                "enableTenantCapacityReportForEnvironmentAdmins": { "type": "boolean" },
+                "enableTenantLicensingReportForEnvironmentAdmins": { "type": "boolean" },
+                "storageCapacityConsumptionWarningThreshold": { "type": "integer" }
+              }
+            },
+            "modelExperimentation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableDataLogging": { "type": "boolean" },
+                "enableModelDataSharing": { "type": "boolean" }
+              }
+            },
+            "powerApps": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableConnectionSharingWithEveryone": { "type": "boolean" },
+                "disableCreateFromFigma": { "type": "boolean" },
+                "disableCreateFromImage": { "type": "boolean" },
+                "disableMakerMatch": { "type": "boolean" },
+                "disableShareWithEveryone": { "type": "boolean" },
+                "disableUnusedLicenseAssignment": { "type": "boolean" },
+                "enableGuestsToMake": { "type": "boolean" }
+              }
+            },
+            "powerAutomate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "disableCopilot": { "type": "boolean" } }
+            },
+            "search": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "disableBingVideoSearch": { "type": "boolean" },
+                "disableCommunitySearch": { "type": "boolean" },
+                "disableDocsSearch": { "type": "boolean" }
+              }
+            },
+            "teamsIntegration": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "shareWithColleaguesUserLimit": { "type": "integer" } }
+            },
+            "userManagementSettings": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "enableDeleteDisabledUserInAllEnvironments": { "type": "boolean" } }
+            }
+          }
+        }
+      }
+    },
+    "manualSettings": {
+      "description": "Settings that Terraform cannot manage. The configuration check lists them as a reminder.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "description", "portal", "owner"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "portal": { "type": "string", "minLength": 1 },
+          "owner": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
