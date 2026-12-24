@@ -1,0 +1,11 @@
+# Names used by the pipelines. All values are examples. docs/runbooks/bootstrap.md in the product
+# repository explains how to create each of them.
+variables:
+  # Azure Resource Manager service connection that uses workload identity federation
+  azureServiceConnection: governance-as-code
+  # Azure DevOps environment with the approval check
+  approvalEnvironment: governance-as-code
+  # Azure Storage for the Terraform state
+  stateStorageAccount: stcontosogovernance
+  stateContainer: tfstate
+  stateKey: governance-as-code.tfstate

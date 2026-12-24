@@ -19,3 +19,8 @@ dlp/snapshots/*
 .vscode/*
 !.vscode/extensions.json
 TestResults/
+# Terraform. The lock file is committed on purpose: it pins the provider version.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

@@ -1,0 +1,20 @@
+# Checks the client's configuration files. Has no access to the tenant.
+stages:
+  - stage: Validate
+    jobs:
+      - job: Validate
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            path: s/client
+          - checkout: product
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: Install powershell-yaml
+          - task: PowerShell@2
+            displayName: Check configuration
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client

@@ -1,0 +1,28 @@
+# 1. Use Microsoft's Terraform provider instead of a custom module
+
+- Status: accepted
+- Date: 2026-12-24
+
+## Context
+
+The first design described a custom PowerShell module that compares YAML files with the tenant and applies the difference.
+None of it was in this repository. The product has to work in one tenant first and at other clients after that, so the code
+to maintain should stay small.
+
+Microsoft's [provider for Power Platform](https://registry.terraform.io/providers/microsoft/power-platform/4.3.0) already
+compares, plans and applies. Version 4.3.0 has resources for environments, environment groups, Managed Environments, tenant
+settings, DLP policies, Advanced Connector Policies, application users, security roles and managed solutions. It has none for
+custom connectors, publishing agents, testing agents or restoring backups.
+
+## Decision
+
+Use the provider for everything it covers. Write PowerShell only for the gaps and for checks around Terraform. Keep the YAML
+files as the only thing a client edits, so clients do not need to know Terraform to request a change.
+
+## Consequences
+
+- Plan, apply and comparison with the tenant come with Terraform and need no code of our own.
+- Every client needs protected storage for its state.
+- Existing environments and policies have to be imported before Terraform can manage them.
+- The provider's limits become ours. The main one to test is listed first in [Limitations](../limitations.md).
+- Agent releases stay in a separate pipeline with Power Platform Build Tools.

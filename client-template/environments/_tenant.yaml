@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/tenant.schema.json
+# Tenant-wide rules and defaults. All values in this public repository are examples.
+allowedLocations:
+  - europe
+defaults:
+  location: europe
+  currency: EUR
+  language: 1033

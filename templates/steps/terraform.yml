@@ -1,0 +1,50 @@
+# Checks out both repositories, installs Terraform and runs scripts/pipeline/Invoke-Terraform.ps1.
+# The calling pipeline must declare this repository as the resource "product".
+parameters:
+  - name: command # Plan or Apply
+    type: string
+  - name: azureServiceConnection
+    type: string
+  - name: stateStorageAccount
+    type: string
+  - name: stateContainer
+    type: string
+  - name: stateKey
+    type: string
+  - name: planDirectory
+    type: string
+  - name: allowDelete
+    type: boolean
+    default: false
+
+steps:
+  - checkout: self
+    path: s/client
+  - checkout: product
+    path: s/product
+  - task: PowerShell@2
+    displayName: Install Terraform
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Install-Terraform.ps1
+      arguments: -Version 1.17.3 -Destination $(Agent.TempDirectory)/terraform
+  - task: AzureCLI@2
+    name: terraform
+    displayName: Terraform ${{ lower(parameters.command) }}
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-Terraform.ps1
+      arguments: >-
+        -Command ${{ parameters.command }}
+        -ConfigurationRoot $(Pipeline.Workspace)/s/client
+        -PlanDirectory ${{ parameters.planDirectory }}
+        -StateStorageAccount ${{ parameters.stateStorageAccount }}
+        -StateContainer ${{ parameters.stateContainer }}
+        -StateKey ${{ parameters.stateKey }}
+        -AllowDelete:$${{ parameters.allowDelete }}
+    env:
+      ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

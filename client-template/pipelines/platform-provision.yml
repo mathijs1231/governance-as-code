@@ -1,0 +1,43 @@
+# Runs after a merge to main: plan, approval, apply.
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - environments
+      - dlp
+
+parameters:
+  - name: allowDelete
+    displayName: Allow deletions (production environments stay protected)
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/validate.yml@product
+  - template: templates/stages/plan.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      stateStorageAccount: ${{ variables.stateStorageAccount }}
+      stateContainer: ${{ variables.stateContainer }}
+      stateKey: ${{ variables.stateKey }}
+      allowDelete: ${{ parameters.allowDelete }}
+  - template: templates/stages/apply.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      approvalEnvironment: ${{ variables.approvalEnvironment }}
+      stateStorageAccount: ${{ variables.stateStorageAccount }}
+      stateContainer: ${{ variables.stateContainer }}
+      stateKey: ${{ variables.stateKey }}
