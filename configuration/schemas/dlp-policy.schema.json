@@ -38,11 +38,18 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
+        },
+        "environmentGroups": {
+          "description": "Keys from configuration/environment-groups. Stands for every environment in this repository that is in the group.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9-]+$" }
         }
       },
       "if": { "properties": { "type": { "const": "AllEnvironments" } } },
-      "then": { "properties": { "environments": false } },
-      "else": { "required": ["environments"] }
+      "then": { "properties": { "environments": false, "environmentGroups": false } },
+      "else": { "anyOf": [{ "required": ["environments"] }, { "required": ["environmentGroups"] }] }
     },
     "connectorGroups": {
       "type": "object",

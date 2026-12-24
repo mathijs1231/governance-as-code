@@ -5,3 +5,4 @@ type: Production
 domain: contoso-gac-prod
 region: unitedstates
 currency: USD
+environmentGroup: folder

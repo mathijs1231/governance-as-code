@@ -1,0 +1,55 @@
+# Started by hand, with a form. Creates the files for one environment or a complete set (DTAP, in Dutch
+# OTAP) from configuration/blueprint.yaml, and opens a pull request with them.
+# After the merge, platform-provision creates the environments.
+trigger: none
+
+parameters:
+  - name: name
+    displayName: Short name, in lowercase letters and digits (hr)
+    type: string
+  - name: purpose
+    displayName: What the environments are for
+    type: string
+  - name: owner
+    displayName: Owner (email address)
+    type: string
+  - name: dev
+    displayName: DEV
+    type: boolean
+    default: true
+  - name: test
+    displayName: TEST
+    type: boolean
+    default: true
+  - name: acc
+    displayName: ACC
+    type: boolean
+    default: true
+  - name: prod
+    displayName: PROD
+    type: boolean
+    default: true
+  - name: sharedGroup
+    displayName: Environment groups and policies (new, or the name of the set to share them with)
+    type: string
+    default: new
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+stages:
+  - template: templates/stages/new-environments.yml@product
+    parameters:
+      name: ${{ parameters.name }}
+      purpose: ${{ parameters.purpose }}
+      owner: ${{ parameters.owner }}
+      dev: ${{ parameters.dev }}
+      test: ${{ parameters.test }}
+      acc: ${{ parameters.acc }}
+      prod: ${{ parameters.prod }}
+      sharedGroup: ${{ parameters.sharedGroup }}

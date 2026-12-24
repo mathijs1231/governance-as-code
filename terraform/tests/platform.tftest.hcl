@@ -168,6 +168,11 @@ run "complete_example" {
   }
 
   assert {
+    condition     = local.policy_environments["agents-nonprod"] == toset(["acc", "dev", "sbx-jdoe", "test"]) && local.policy_environments["agents-prod"] == toset(["prod"])
+    error_message = "A policy for an environment group must apply to every environment in that group."
+  }
+
+  assert {
     condition = {
       for connector in powerplatform_data_loss_prevention_policy.this["agents-nonprod"].business_connectors :
       connector.id => [for rule in connector.endpoint_rules : "${rule.order} ${rule.behavior} ${rule.endpoint}"]
@@ -236,5 +241,10 @@ run "special_cases" {
       toset([for connector in powerplatform_data_loss_prevention_policy.this["all-but-prod"].blocked_connectors : basename(connector.id)]) == toset(["shared_box"])
     )
     error_message = "An active exception must move its connector, and an expired one must not."
+  }
+
+  assert {
+    condition     = keys(powerplatform_environment_group.this) == ["folder", "one-file"]
+    error_message = "A list must be read from its file and from the folder with the same name."
   }
 }

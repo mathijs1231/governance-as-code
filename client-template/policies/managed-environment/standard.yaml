@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/managed-environment.schema.json
+description: Managed Environment settings for DEV, TEST and sandboxes
+limitSharingMode: excludeSharingToSecurityGroups
+maxLimitUserSharing: 20
+solutionCheckerMode: warn
+# true: makers only get an email when a solution is blocked. false: also when there are warnings.
+suppressValidationEmails: true
+includeInsights: true
+makerOnboardingUrl: https://contoso.sharepoint.com/sites/power-platform
+makerOnboardingMarkdown: 'Welcome. Read the guidelines before you build.'

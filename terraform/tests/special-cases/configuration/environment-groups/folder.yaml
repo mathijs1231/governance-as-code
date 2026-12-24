@@ -1,0 +1,6 @@
+groups:
+  - key: folder
+    displayName: Contoso Folder
+    description: Group in a file of its own, used by the tests
+    managedEnvironment:
+      profile: standard

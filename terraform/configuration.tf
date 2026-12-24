@@ -1,6 +1,7 @@
 # Reads the client's YAML files. A file name without .yaml is the name that other files refer to.
 # Folders and files are looked up with fileset, so an optional file may be missing but a broken one
-# still stops the plan.
+# still stops the plan. A list such as configuration/security/groups.yaml can also be split over files in
+# a folder with the same name, configuration/security/groups/.
 locals {
   tenant = yamldecode(file("${var.configuration_root}/environments/_tenant.yaml"))
 
@@ -14,7 +15,7 @@ locals {
 
   environment_groups = {
     for group in flatten([
-      for path in fileset(var.configuration_root, "configuration/environment-groups.yaml") :
+      for path in setunion(fileset(var.configuration_root, "configuration/environment-groups.yaml"), fileset(var.configuration_root, "configuration/environment-groups/*.yaml")) :
       yamldecode(file("${var.configuration_root}/${path}")).groups
     ]) : group.key => group
   }
@@ -39,21 +40,21 @@ locals {
 
   security_groups = {
     for group in flatten([
-      for path in fileset(var.configuration_root, "configuration/security/groups.yaml") :
+      for path in setunion(fileset(var.configuration_root, "configuration/security/groups.yaml"), fileset(var.configuration_root, "configuration/security/groups/*.yaml")) :
       yamldecode(file("${var.configuration_root}/${path}")).groups
     ]) : group.key => group
   }
 
   role_assignments = {
     for assignment in flatten([
-      for path in fileset(var.configuration_root, "configuration/security/role-assignments.yaml") :
+      for path in setunion(fileset(var.configuration_root, "configuration/security/role-assignments.yaml"), fileset(var.configuration_root, "configuration/security/role-assignments/*.yaml")) :
       yamldecode(file("${var.configuration_root}/${path}")).assignments
     ]) : "${assignment.environment}/${trimprefix(assignment.group, "@group:")}" => assignment
   }
 
   application_users = {
     for user in flatten([
-      for path in fileset(var.configuration_root, "configuration/security/app-users.yaml") :
+      for path in setunion(fileset(var.configuration_root, "configuration/security/app-users.yaml"), fileset(var.configuration_root, "configuration/security/app-users/*.yaml")) :
       yamldecode(file("${var.configuration_root}/${path}")).applicationUsers
     ]) : user.name => user
   }

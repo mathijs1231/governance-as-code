@@ -4,7 +4,8 @@ name: GaC-Agents-NonProd
 defaultClassification: blocked
 scope:
   type: OnlyEnvironments
-  environments: [dev, test, acc, sbx-jdoe]
+  # Every environment in these groups, including the ones that join later.
+  environmentGroups: [agents-nonprod, agents-acc]
 connectorGroups:
   business:
     - '@set:m365-core'

@@ -1,0 +1,6 @@
+groups:
+  - key: one-file
+    displayName: Contoso One File
+    description: Group in the shared file, used by the tests
+    managedEnvironment:
+      profile: standard

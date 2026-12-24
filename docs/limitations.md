@@ -13,7 +13,8 @@ tenant:
   its ID in `environmentId`, so that Terraform takes it over.
 - **Sign-in from Azure DevOps.** The scripts set the variables that the providers and the state storage read, but no real
   token has been exchanged.
-- **The pipelines.** The tests check their structure. Azure DevOps has not run them.
+- **The pipelines.** The tests check their structure, and run the scripts behind `new-environments` against a local Git
+  repository and a simulated Azure DevOps. Azure DevOps itself has not run them.
 - **A second plan without changes.** The service may return settings in a different form than the files, which would show up
   as a change in every plan. Check this for each part when you add it, and first of all for DLP policies and teams.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that

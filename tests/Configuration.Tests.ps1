@@ -79,6 +79,20 @@ Describe 'Test-Configuration.ps1' {
             Change = { Copy-Item environments/sandboxes/sbx-jdoe.yaml environments/sandboxes/dev.yaml }
         }
         @{
+            Name = 'the same key in a file and in the folder next to it'; Expected = "x configuration/security/groups: key 'pp-agents-dev' is used more than once*"
+            Change = {
+                $null = New-Item configuration/security/groups -ItemType Directory
+                Copy-Item configuration/security/groups.yaml configuration/security/groups/copy.yaml
+            }
+        }
+        @{
+            Name = 'a blueprint with an unknown part'; Expected = 'x configuration/blueprint.yaml*securtyGroups*'
+            Change = {
+                Copy-Item (Join-Path $script:root 'client-template/configuration/blueprint.yaml') configuration/
+                (Get-Content configuration/blueprint.yaml -Raw).Replace('securityGroups:', 'securtyGroups:') | Set-Content configuration/blueprint.yaml
+            }
+        }
+        @{
             Name = 'an unknown environment group'; Expected = "x environments/dev.yaml: environmentGroup 'other'*"
             Change = { Edit-File environments/dev.yaml 'agents-nonprod' 'other' }
         }
@@ -91,7 +105,7 @@ Describe 'Test-Configuration.ps1' {
             Change = { Remove-Item policies/managed-environment/standard.yaml }
         }
         @{
-            Name = 'a role in an unknown environment'; Expected = "x configuration/security/role-assignments.yaml: environment 'other'*"
+            Name = 'a role in an unknown environment'; Expected = "x configuration/security/role-assignments: environment 'other'*"
             Change = { Edit-File configuration/security/role-assignments.yaml 'environment: test' 'environment: other' }
         }
         @{
@@ -99,7 +113,7 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File configuration/security/role-assignments.yaml '@group:pp-agent-makers' '@group:pp-agents-dev' }
         }
         @{
-            Name = 'an application user in an unknown environment'; Expected = "x configuration/security/app-users.yaml: environment 'other'*"
+            Name = 'an application user in an unknown environment'; Expected = "x configuration/security/app-users: environment 'other'*"
             Change = { Edit-File configuration/security/app-users.yaml '[dev, test, acc, prod]' '[other]' }
         }
         @{
@@ -120,12 +134,20 @@ Describe 'Test-Configuration.ps1' {
             Name = 'an environment without a DLP policy'; Expected = 'x environments/dev.yaml: no DLP policy applies*'
             Change = {
                 Remove-Item dlp/policies/tenant-baseline.yaml
-                Edit-File dlp/policies/agents-nonprod.yaml '[dev, test' '[test'
+                Edit-File dlp/policies/agents-nonprod.yaml '[agents-nonprod, agents-acc]' '[agents-acc]'
             }
         }
         @{
             Name = 'a policy for an unknown environment'; Expected = "x dlp/policies/agents-prod.yaml: environment 'other' has no file*"
-            Change = { Edit-File dlp/policies/agents-prod.yaml '[prod]' '[prod, other]' }
+            Change = { Edit-File dlp/policies/agents-prod.yaml 'environmentGroups: [agents-prod]' 'environments: [prod, other]' }
+        }
+        @{
+            Name = 'a policy for an unknown environment group'; Expected = "x dlp/policies/agents-prod.yaml: environment group 'other'*"
+            Change = { Edit-File dlp/policies/agents-prod.yaml '[agents-prod]' '[agents-prod, other]' }
+        }
+        @{
+            Name = 'a policy for a group without environments'; Expected = 'x dlp/policies/agents-prod.yaml: the policy applies to no environment*'
+            Change = { Edit-File environments/prod.yaml 'environmentGroup: agents-prod' 'environmentGroup: agents-acc' }
         }
         @{
             Name = 'an unknown connector group'; Expected = "x dlp/policies/tenant-baseline.yaml: '@set:high-risk' has no file*"

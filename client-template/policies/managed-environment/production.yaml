@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/managed-environment.schema.json
+description: Managed Environment settings for ACC and PROD
+limitSharingMode: excludeSharingToSecurityGroups
+maxLimitUserSharing: 0
+solutionCheckerMode: block
+suppressValidationEmails: false
+includeInsights: true
+makerOnboardingUrl: https://contoso.sharepoint.com/sites/power-platform
+makerOnboardingMarkdown: 'This is a managed production environment. Changes are deployed only via Azure DevOps.'

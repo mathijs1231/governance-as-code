@@ -61,7 +61,7 @@ Apply stage would then run straight away.
 ## 5. Connect the product
 
 1. Create a **GitHub** service connection called `github`. The pipelines use it to read this repository.
-2. In both files in `pipelines/`, set `ref` to the product version you want.
+2. In every file in `pipelines/`, set `ref` to the product version you want.
 
 ## 6. Fill in the settings
 
@@ -69,7 +69,9 @@ Apply stage would then run straight away.
 2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules.
 3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox.
 4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
-5. Check the files with the product's script:
+5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that new
+   environments start with. You can do this later, but before you use the `new-environments` pipeline.
+6. Check the files with the product's script:
 
    ```powershell
    ./scripts/validation/Test-Configuration.ps1 -ConfigurationRoot <path to the client's repository>
@@ -81,6 +83,10 @@ Apply stage would then run straight away.
    connections and the environment when Azure DevOps asks.
 2. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
    [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation).
+3. Create `new-environments` too. It pushes a branch and opens a pull request, so give *&lt;project&gt; Build Service* these
+   permissions on the client's repository: **Contribute**, **Create branch** and **Contribute to pull requests**. Microsoft
+   explains [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
+   Do not give it permission to bypass policies.
 
 ## 8. Test the first change
 
@@ -93,7 +99,10 @@ If step 2 fails while creating the environment, read the first point in [Limitat
 
 ## 9. Add the rest
 
-Copy the files you need from [`examples/contoso/`](../../examples/contoso) and change the values. Add one part per pull
+For new environments, use the `new-environments` pipeline. Start with only DEV, and see
+[Create and change environments](environments.md).
+
+For everything else, copy the files you need from [`examples/contoso/`](../../examples/contoso) and change the values. Add one part per pull
 request, in this order, and repeat step 8.4 after each part:
 
 1. **Entra groups:** `configuration/security/groups.yaml`.

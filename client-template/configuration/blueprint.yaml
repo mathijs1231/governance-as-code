@@ -1,0 +1,216 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/blueprint.schema.json
+# What the new-environments pipeline creates. Change this file to change what new sets start with.
+# Existing environments, groups and policies do not change with it: edit their own files.
+#
+# The pipeline fills in __name__ (hr), __NAME__ (HR), __group__ (the set that owns the environment
+# groups, normally the same as the name), __GROUP__, __purpose__ and __owner__. Every part has the format of the
+# file it ends up in.
+stages:
+  dev:
+    environment:
+      displayName: CON-__NAME__-DEV
+      description: __purpose__ (development)
+      stage: dev
+      type: Sandbox
+      domain: contoso-__name__-dev
+      securityGroup: '@group:__name__-dev'
+      environmentGroup: __group__-nonprod
+      organizationSettings:
+        isauditenabled: true
+        isuseraccessauditenabled: true
+        auditretentionperiodv2: 90
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-dev
+        displayName: SG-PP-__NAME__-DEV
+        description: Makers in the DEV environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-dev
+    roleAssignments:
+      - environment: __name__-dev
+        group: '@group:__name__-dev'
+        membershipType: Members
+        roles: [Environment Maker, Basic User]
+  test:
+    environment:
+      displayName: CON-__NAME__-TEST
+      description: __purpose__ (test)
+      stage: test
+      type: Sandbox
+      domain: contoso-__name__-test
+      securityGroup: '@group:__name__-test'
+      environmentGroup: __group__-nonprod
+      organizationSettings:
+        isauditenabled: true
+        isuseraccessauditenabled: true
+        auditretentionperiodv2: 90
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-test
+        displayName: SG-PP-__NAME__-TEST
+        description: Testers in the TEST environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-test
+    roleAssignments:
+      - environment: __name__-test
+        group: '@group:__name__-test'
+        membershipType: Members
+        roles: [Basic User]
+  acc:
+    environment:
+      displayName: CON-__NAME__-ACC
+      description: __purpose__ (acceptance)
+      stage: acc
+      type: Sandbox
+      domain: contoso-__name__-acc
+      securityGroup: '@group:__name__-acc'
+      environmentGroup: __group__-acc
+      organizationSettings:
+        isauditenabled: true
+        isuseraccessauditenabled: true
+        auditretentionperiodv2: 180
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-acc
+        displayName: SG-PP-__NAME__-ACC
+        description: Business testers in the ACC environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-acc
+    roleAssignments:
+      - environment: __name__-acc
+        group: '@group:__name__-acc'
+        membershipType: Members
+        roles: [Basic User]
+  prod:
+    environment:
+      displayName: CON-__NAME__-PROD
+      description: __purpose__ (production)
+      stage: prod
+      type: Production
+      domain: contoso-__name__-prod
+      securityGroup: '@group:__name__-prod'
+      environmentGroup: __group__-prod
+      organizationSettings:
+        isauditenabled: true
+        isuseraccessauditenabled: true
+        auditretentionperiodv2: 365
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-prod
+        displayName: SG-PP-__NAME__-PROD
+        description: Users of the PROD environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-prod
+    roleAssignments:
+      - environment: __name__-prod
+        group: '@group:__name__-prod'
+        membershipType: Members
+        roles: [Basic User]
+
+# Only created when an environment above needs the group and it does not exist yet.
+# advancedConnectorPolicy is optional.
+environmentGroups:
+  - environmentGroup:
+      key: __group__-nonprod
+      displayName: GaC __GROUP__ Non-Production
+      description: DEV and TEST environments of __GROUP__
+      managedEnvironment:
+        profile: standard
+    dataPolicy:
+      name: GaC-__GROUP__-NonProd
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [__group__-nonprod]
+      connectorGroups:
+        business:
+          - shared_commondataserviceforapps # Microsoft Dataverse
+          - shared_office365 # Office 365 Outlook
+          - shared_office365users
+          - shared_sharepointonline
+          - shared_teams
+          - shared_approvals
+      customConnectorPatterns:
+        - pattern: 'https://*.contoso.com/*'
+          classification: business
+        - pattern: '*'
+          classification: blocked
+  - environmentGroup:
+      key: __group__-acc
+      displayName: GaC __GROUP__ Acceptance
+      description: ACC environments of __GROUP__
+      managedEnvironment:
+        profile: production
+        overrides:
+          solutionCheckerMode: warn
+      backupRetentionDays: 14
+    dataPolicy:
+      name: GaC-__GROUP__-Acc
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [__group__-acc]
+      connectorGroups:
+        business:
+          - shared_commondataserviceforapps
+          - shared_office365
+          - shared_office365users
+          - shared_sharepointonline
+          - shared_teams
+          - shared_approvals
+      customConnectorPatterns:
+        - pattern: 'https://*.contoso.com/*'
+          classification: business
+        - pattern: '*'
+          classification: blocked
+    # Also blocks the connectors that a DLP policy cannot block.
+    advancedConnectorPolicy:
+      environmentGroup: __group__-acc
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
+  - environmentGroup:
+      key: __group__-prod
+      displayName: GaC __GROUP__ Production
+      description: Production environments of __GROUP__
+      managedEnvironment:
+        profile: production
+      backupRetentionDays: 28
+    dataPolicy:
+      name: GaC-__GROUP__-Prod
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [__group__-prod]
+      connectorGroups:
+        business:
+          - shared_commondataserviceforapps
+          - shared_office365
+          - shared_office365users
+          - shared_sharepointonline
+          - shared_teams
+          - shared_approvals
+      customConnectorPatterns:
+        - pattern: 'https://*.contoso.com/*'
+          classification: business
+        - pattern: '*'
+          classification: blocked
+    advancedConnectorPolicy:
+      environmentGroup: __group__-prod
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
