@@ -1,0 +1,26 @@
+# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage. Uses the files of the Build stage, not the repository.
+parameters:
+  - name: stage
+    type: string
+    values: [test, acc, prod]
+  - name: azureServiceConnection
+    type: string
+
+steps:
+  - download: current
+    artifact: solutions
+  - checkout: product
+    path: s/product
+  - template: power-platform-cli.yml
+  - task: AzureCLI@2
+    displayName: Deploy to ${{ upper(parameters.stage) }}
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
+      arguments: -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

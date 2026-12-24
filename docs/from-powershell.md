@@ -15,6 +15,8 @@ YAML files kept their folders and most of their fields.
 | `Invoke-DriftDetection` and its work item | Daily run of `platform-provision`, which asks for approval |
 | `Test-Configuration` and the compliance rules | [`Test-Configuration.ps1`](../scripts/validation/Test-Configuration.ps1) and [Compliance rules](compliance-rules.md) |
 | Evidence as JSON | The plan and the log of each run |
+| `solution-build` (export) | `export-solutions` |
+| `solution-build` (build) and `solution-release` | `deploy-solutions` |
 
 ## What works differently
 
@@ -31,15 +33,19 @@ YAML files kept their folders and most of their fields.
 - **Extra roles stay.** Terraform removes a role that you delete from the file, but does not notice a role that somebody
   added by hand. The `prune` setting did.
 - **Names refer to files.** The file name replaces `key` and `name`, and a DLP exception names the policy file.
+- **Solutions use the Power Platform CLI**, with the service connection that Terraform uses. The Build Tools extension and
+  its service connections are not needed any more.
+- **Settings of a solution are plain values.** Tokens and Key Vault references in the deployment settings are gone. A
+  secret belongs in an environment variable of the type Secret.
+- **No backup and no separate solution check before an import.** Power Platform makes backups by itself, and the solution
+  checker of a Managed Environment runs during the import.
 - **Git keeps the history.** `version` and `changeReason` are gone. The pull request holds the reason for a change.
 
 ## Not carried over yet
 
-These parts have no Terraform resource or belong to releases of agents, so they stay in PowerShell and Power Platform Build
-Tools:
+These parts have no Terraform resource or belong to releases of agents:
 
-- Solution build and release from DEV to PROD, deployment settings and connection references
-- Agent manifests, publishing and conversation tests
+- Agent manifests, and tests after a deployment, such as conversation tests
 - Custom connectors
 - The form that requests a personal sandbox. `new-environments` creates DEV, TEST, ACC and PROD, not personal sandboxes
 - Restoring an environment from a backup

@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, three short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, five short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -46,6 +46,7 @@ Terraform rejects the plan and the pipeline has to run again.
 | `policies/advanced-connector-policies/` | Allowed connectors per environment group |
 | `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
 | `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
+| `solutions/<name>/` | Where a solution goes, its settings for each environment, and its source. Not used by Terraform |
 
 Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
 one sandbox and add the rest later.
@@ -57,6 +58,24 @@ so it never has to change an existing file.
 Files refer to each other by file name without `.yaml`, or by `key` where one file holds
 a list.
 
+## From DEV to production
+
+Solutions do not go through Terraform. The provider can import one, but it cannot export a solution or publish an agent.
+
+| Step | Where | Access to the tenant |
+|---|---|---|
+| Export, unpack and open a pull request | `Export-Solution.ps1` in `export-solutions` | Publishes customizations and reads, in DEV |
+| Pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
+| Approve | Check on the Azure DevOps environment of each stage | None |
+| Import and publish agents | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
+
+The scripts use the [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) and not
+the Power Platform Build Tools, Microsoft's tasks for Azure DevOps. The CLI can use the service connection that is already
+there. The Build Tools need an extension and a second kind of service connection.
+
+A stage only runs when the stages before it succeeded. [`deploy-solutions.yml`](../templates/stages/deploy-solutions.yml)
+checks that by name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
+
 ## Protection against deletion
 
 - **All resources:** a plan with a deletion fails, unless someone starts `platform-provision` with *Allow deletions*. A
@@ -67,7 +86,8 @@ a list.
 ## Sign-in
 
 The pipelines use one Azure service connection with workload identity federation, so there is no stored secret. The same
-identity signs in to Power Platform and Microsoft Entra, and to Azure Storage if the state is kept there.
+identity signs in to Power Platform and Microsoft Entra, imports the solutions, and signs in to Azure Storage if the state
+is kept there.
 
 ## State
 

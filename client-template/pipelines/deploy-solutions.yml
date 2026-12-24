@@ -1,0 +1,44 @@
+# Runs after a merge to main that changes a solution: check, build, then TEST, ACC and PROD with an approval
+# for each. Can also be started by hand, for one or more solutions.
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - solutions
+
+parameters:
+  - name: solutions
+    displayName: Solutions (unique names, separated by commas, or changed for the ones in the last merge)
+    type: string
+    default: changed
+  - name: lastStage
+    displayName: Deploy up to and including
+    type: string
+    values: [test, acc, prod]
+    default: prod
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/validate.yml@product
+  - template: templates/stages/build-solutions.yml@product
+    parameters:
+      solutions: ${{ parameters.solutions }}
+      lastStage: ${{ parameters.lastStage }}
+  - template: templates/stages/deploy-solutions.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      testApprovalEnvironment: ${{ variables.testApprovalEnvironment }}
+      accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
+      prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}

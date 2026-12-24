@@ -25,4 +25,4 @@ files as the only thing a client edits, so clients do not need to know Terraform
 - Every client needs a protected place for its state. See [Where Terraform keeps its state](../runbooks/state.md).
 - Existing environments and policies have to be imported before Terraform can manage them.
 - The provider's limits become ours. The main one to test is listed first in [Limitations](../limitations.md).
-- Agent releases stay in a separate pipeline with Power Platform Build Tools.
+- Agent releases stay in separate pipelines, outside Terraform. See [Export and deploy solutions](../runbooks/solutions.md).

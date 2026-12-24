@@ -67,11 +67,12 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate`, `platform-provision` and `new-environments` from the files in `pipelines/`. Allow each of them to use
-   the service connections and the environment when Azure DevOps asks.
+1. Create `pr-validate`, `platform-provision`, `new-environments`, `export-solutions` and `deploy-solutions` from the
+   files in `pipelines/`. Allow each of them to use the service connections and the environment when Azure DevOps asks. You
+   can leave the last two out until you have a solution to move.
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
-   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments` to open a pull
-   request. Microsoft explains
+   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments` and
+   `export-solutions` to open a pull request. Microsoft explains
    [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
 3. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
@@ -104,5 +105,6 @@ request, in this order, and repeat step 8.4 after each part:
    setting that cannot change, such as the region. Correct the file.
 4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
 5. **DLP policies for single environments:** `dlp/`, without the baseline.
-6. **The whole tenant:** `configuration/tenant-settings.yaml` and `dlp/policies/tenant-baseline.yaml`. These also affect
+6. **Solutions:** see [Export and deploy solutions](solutions.md).
+7. **The whole tenant:** `configuration/tenant-settings.yaml` and `dlp/policies/tenant-baseline.yaml`. These also affect
    environments that are not in the repository. First check which connectors are in use.

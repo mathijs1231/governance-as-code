@@ -173,6 +173,31 @@ Describe 'Test-Configuration.ps1' {
             Name = 'an exception to an unknown policy'; Expected = "x dlp/exceptions/*policy 'other' has no file*"
             Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml 'policy: agents-nonprod' 'policy: other' }
         }
+        # Solutions
+        @{
+            Name = 'a solution in a folder with another name'; Expected = "x solutions/Helpdesk/solution.yaml: the folder must have the unique name of the solution, 'HelpdeskAgent'*"
+            Change = { Rename-Item solutions/HelpdeskAgent Helpdesk }
+        }
+        @{
+            Name = 'a solution without source'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: there is no solution in src/*'
+            Change = { Remove-Item solutions/HelpdeskAgent/src -Recurse }
+        }
+        @{
+            Name = 'a solution that goes to an unknown environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: environment 'other' has no file*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'acc: acc' 'acc: other' }
+        }
+        @{
+            Name = 'a solution that goes to PROD in the TEST stage'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'prod' cannot be the test environment*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'test: test' 'test: prod' }
+        }
+        @{
+            Name = 'a solution that depends on an unknown one'; Expected = "x solutions/HelpdeskAgent/solution.yaml: dependsOn 'Shared'*"
+            Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`ndependsOn: [Shared]" }
+        }
+        @{
+            Name = 'solution settings that are not valid JSON'; Expected = 'x solutions/HelpdeskAgent/settings/prod.json: not valid JSON*'
+            Change = { Set-Content solutions/HelpdeskAgent/settings/prod.json '{ "EnvironmentVariables": [' }
+        }
         # Compliance rules
         @{
             Name = 'a name that breaks the naming rule (GAC001)'; Expected = "x GAC001 environments/dev.yaml: displayName 'Dev'*"
@@ -228,6 +253,14 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an environment that is open to everyone (GAC010)'; Expected = '! GAC010 environments/dev.yaml*'
             Change = { Edit-File environments/dev.yaml "securityGroup: '@group:pp-agents-dev'" '' }
+        }
+        @{
+            Name = 'an environment variable without a value'; Expected = '! solutions/HelpdeskAgent/settings/prod.json: environment variable con_ApiUrl has no value.*'
+            Change = { Edit-File solutions/HelpdeskAgent/settings/prod.json 'https://helpdesk-prod.contoso.com' '' }
+        }
+        @{
+            Name = 'an environment without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/acc.json: file is missing*'
+            Change = { Remove-Item solutions/HelpdeskAgent/settings/acc.json }
         }
         @{
             Name = 'a rule that the client has set to warning'; Expected = '! GAC002 environments/test.yaml*'

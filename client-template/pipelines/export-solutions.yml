@@ -1,0 +1,30 @@
+# Started by hand, with a form. Gets one or more solutions from their DEV environment, unpacks them in
+# solutions/ and opens a pull request with them. After the merge, deploy-solutions deploys them.
+trigger: none
+
+parameters:
+  - name: solutions
+    displayName: Solutions (unique names, separated by commas)
+    type: string
+  - name: environment
+    displayName: Environment to export from (only for a new solution, a file name in environments/ without .yaml)
+    type: string
+    default: from solution.yaml
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/export-solutions.yml@product
+    parameters:
+      solutions: ${{ parameters.solutions }}
+      environment: ${{ parameters.environment }}
+      azureServiceConnection: ${{ variables.azureServiceConnection }}

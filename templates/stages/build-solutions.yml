@@ -1,0 +1,40 @@
+# Packs solutions from the client's repository as managed solutions. Has no access to the tenant.
+parameters:
+  - name: solutions # unique names, or changed for the ones in the last commit
+    type: string
+  - name: lastStage
+    type: string
+    values: [test, acc, prod]
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            path: s/client
+            fetchDepth: 2 # to see what the last commit changed
+          - checkout: product
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: Install powershell-yaml
+          - template: ../steps/power-platform-cli.yml
+          - pwsh: |
+              $request = @{
+                  ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                  OutputDirectory   = '$(Agent.TempDirectory)/solutions'
+                  Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
+                  LastStage         = '${{ parameters.lastStage }}'
+              }
+              & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Build-Solution.ps1' @request
+            name: solutions
+            displayName: Build solutions
+            # Without the dollar signs, Azure Pipelines cannot replace $(...) in what people type with
+            # the value of a variable or secret.
+            env:
+              REQUEST_SOLUTIONS: ${{ replace(parameters.solutions, '$', '') }}
+          - publish: $(Agent.TempDirectory)/solutions
+            artifact: solutions
+            displayName: Publish solutions

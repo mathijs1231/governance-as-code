@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/solution.schema.json
+# Where the solution comes from (dev) and where it goes. The names are files in environments/.
+environments:
+  dev: dev
+  test: test
+  acc: acc
+  prod: prod
