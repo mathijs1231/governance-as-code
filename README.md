@@ -7,8 +7,8 @@ Azure DevOps pipelines show what would change, wait for approval and then apply 
 This repository is the product: the code that every client shares. Each client has a private repository with only its own
 settings, its own Terraform state and a pinned product version.
 
-> **Status:** all checks run offline. Nothing has been run against a tenant yet. [Limitations](docs/limitations.md) lists
-> what is unproven and what is not built.
+> **Status:** the pipelines have created a first environment with its group and DLP policy in a test tenant. Most other parts
+> were only tested offline. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
 
 ## What it manages
 

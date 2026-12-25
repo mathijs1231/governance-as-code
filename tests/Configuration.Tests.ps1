@@ -62,6 +62,10 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content environments/sandboxes/sbx-jdoe.yaml "`nsecurityGroup: '@group:pp-agents-dev'" }
         }
         @{
+            Name = 'a developer environment without an environment group'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml*environmentGroup*'
+            Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml 'environmentGroup: agents-nonprod' '' }
+        }
+        @{
             Name = 'an override that makes a profile invalid'; Expected = "x *group 'agents-acc' with overrides: *"
             Change = { Edit-File configuration/environment-groups.yaml 'solutionCheckerMode: warn' 'solutionCheckerMode: loud' }
         }

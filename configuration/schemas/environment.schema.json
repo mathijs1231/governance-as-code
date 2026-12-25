@@ -12,7 +12,7 @@
       "enum": ["dev", "test", "acc", "prod", "sandbox"]
     },
     "type": {
-      "description": "Terraform refuses to delete Production environments. A Developer environment belongs to lifecycle.owner.",
+      "description": "Terraform refuses to delete Production environments. A Developer environment belongs to lifecycle.owner and needs an environmentGroup, because Microsoft only allows managed ones.",
       "enum": ["Sandbox", "Production", "Developer"]
     },
     "domain": {
@@ -70,5 +70,5 @@
     }
   },
   "if": { "properties": { "type": { "const": "Developer" } } },
-  "then": { "required": ["lifecycle"], "properties": { "securityGroup": false } }
+  "then": { "required": ["lifecycle", "environmentGroup"], "properties": { "securityGroup": false } }
 }

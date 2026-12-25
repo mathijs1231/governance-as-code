@@ -2,19 +2,15 @@
 
 ## Not proven yet
 
-Everything in this repository was tested offline, with simulated providers or without a sign-in. These points need a test
-tenant:
+In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a DLP policy,
+with the state on the branch `terraform-state`. The provider's documentation says that a service principal cannot create
+environments, but this worked. Everything else was only tested offline, with simulated providers or without a sign-in:
 
-- **Creating environments from a pipeline.** The provider's
-  [documentation for environments](https://registry.terraform.io/providers/microsoft/power-platform/latest/docs/resources/environment)
-  says the resource is not supported with a service principal, which is what a pipeline uses. Microsoft's
-  [service principal page](https://learn.microsoft.com/en-us/power-platform/admin/powershell-create-service-principal)
-  says environment management does work. Test this first. If it fails, an administrator creates the environment and you put
-  its ID in `environmentId`, so that Terraform takes it over.
-- **Sign-in from Azure DevOps.** The scripts set the variables that the providers and Azure Storage read, but no real token
-  has been exchanged.
-- **The pipelines.** The tests check their structure, and run the scripts for `new-environments` and for the state against a
-  local Git repository and a simulated Azure DevOps. Azure DevOps itself has not run them.
+- **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
+- **Entra groups, roles, application users, audit settings and tenant settings.**
+- **The other pipelines.** The tests check their structure, and run the scripts for `new-environments` against a local Git
+  repository and a simulated Azure DevOps.
+- **State in Azure Storage.**
 - **A second plan without changes.** The service may return settings in a different form than the files, which would show up
   as a change in every plan. Check this for each part when you add it, and first of all for DLP policies and teams.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that

@@ -38,6 +38,17 @@ already there.
 **Share groups or not:** sets that share groups have the same settings and policies, and one change covers all of them.
 Give a set its own groups when it needs other connectors or settings.
 
+## Developer environments
+
+An environment with `type: Developer` is meant for one person and does not use the tenant's Dataverse storage. Microsoft
+[only allows managed ones](https://learn.microsoft.com/power-platform/important-changes-coming#deprecation-of-unmanaged-developer-environments-and-the-power-apps-developer-plan),
+and one for each person. So the file needs two things:
+
+- `lifecycle.owner`: the sign-in name of that person, who has no managed developer environment yet
+- `environmentGroup`: the group that makes the environment managed
+
+[The Contoso example](../../examples/contoso/environments/sandboxes/sbx-jdoe.yaml) shows a complete file.
+
 ## Change what exists
 
 Edit the file, on a branch or directly in Azure Repos, and open a pull request.
