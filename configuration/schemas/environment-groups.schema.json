@@ -32,9 +32,58 @@
               }
             }
           },
-          "backupRetentionDays": { "enum": [7, 14, 21, 28] }
+          "backupRetentionDays": { "enum": [7, 14, 21, 28] },
+          "aiGeneratedDescriptions": { "description": "Descriptions of canvas apps made by AI.", "type": "boolean" },
+          "generativeAi": {
+            "description": "Where AI features may send data.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["bingSearch", "moveDataAcrossRegions"],
+            "properties": {
+              "bingSearch": { "description": "Search the web with Bing. Needs moveDataAcrossRegions outside the United States.", "type": "boolean" },
+              "moveDataAcrossRegions": { "type": "boolean" }
+            }
+          },
+          "contentSecurityPolicy": {
+            "description": "Which other websites apps may use, for each kind of app.",
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "modelDrivenApps": { "$ref": "#/$defs/strictContentSecurityPolicy" },
+              "canvasApps": { "$ref": "#/$defs/strictContentSecurityPolicy" },
+              "codeApps": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["enabled"],
+                "properties": { "enabled": { "type": "boolean" }, "sources": { "$ref": "#/$defs/sources" } }
+              },
+              "reportUri": { "description": "Address that receives reports of what was blocked.", "type": "string", "pattern": "^https://" },
+              "reportingEndpoint": { "description": "The same, for the newer Reporting API.", "type": "string", "pattern": "^https://" }
+            }
+          }
         }
       }
+    }
+  },
+  "$defs": {
+    "strictContentSecurityPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "strict": { "description": "Strict mode. Only together with sources, because the provider does not see it otherwise.", "type": "boolean" },
+        "sources": { "$ref": "#/$defs/sources" }
+      },
+      "dependentRequired": { "strict": ["sources"] }
+    },
+    "sources": {
+      "description": "Allowed addresses for each part of the policy. A part that is not here keeps Microsoft's default.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "enum": ["connectSrc", "fontSrc", "formAction", "frameAncestor", "frameSrc", "imgSrc", "scriptSrc", "styleSrc"] },
+      "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
     }
   }
 }

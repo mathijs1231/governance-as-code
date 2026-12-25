@@ -16,6 +16,19 @@ locals {
     key => merge(local.managed_environment_profiles[group.managedEnvironment.profile], try(group.managedEnvironment.overrides, {}))
   }
 
+  # The sources per kind of app. Code apps have no strict mode.
+  content_security_policies = {
+    for key, group in local.environment_groups : key => {
+      for app in ["modelDrivenApps", "canvasApps", "codeApps"] : app => can(group.contentSecurityPolicy[app].sources) ? merge(
+        {
+          for directive, sources in group.contentSecurityPolicy[app].sources :
+          lower(replace(directive, "/([a-z])([A-Z])/", "$${1}_$${2}")) => sources
+        },
+        app == "codeApps" ? {} : { strict_csp = try(group.contentSecurityPolicy[app].strict, false) },
+      ) : null
+    }
+  }
+
   environment_arguments = {
     for name, environment in local.environments : name => {
       display_name         = environment.displayName
@@ -26,6 +39,13 @@ locals {
       environment_group_id = can(environment.environmentGroup) ? powerplatform_environment_group.this[environment.environmentGroup].id : null
       # A developer environment belongs to one person, so it has an owner instead of a security group.
       owner_id = environment.type == "Developer" ? data.azuread_user.owner[name].object_id : null
+      # Without a value in the file, the provider does not change the generative AI settings. The cadence, administration
+      # mode and background operations then get its default: Moderate, off and on.
+      cadence                          = try(environment.updateCadence, null)
+      allow_bing_search                = try(environment.generativeAi.bingSearch, null)
+      allow_flex_routing               = try(environment.generativeAi.flexRouting, null)
+      allow_microsoft_365_services     = try(environment.generativeAi.microsoft365Services, null)
+      allow_moving_data_across_regions = try(environment.generativeAi.moveDataAcrossRegions, null)
       dataverse = {
         domain        = environment.domain
         currency_code = try(environment.currency, local.tenant.tenant.defaultCurrency)
@@ -36,6 +56,8 @@ locals {
           try(environment.securityGroup, "00000000-0000-0000-0000-000000000000"),
           try(environment.securityGroup, "00000000-0000-0000-0000-000000000000"),
         )
+        administration_mode_enabled  = try(environment.administrationMode, null)
+        background_operation_enabled = try(environment.backgroundOperations, null)
       }
     }
   }
@@ -62,8 +84,9 @@ resource "powerplatform_environment_group_rule_set" "this" {
 
   rules = {
     sharing_controls = {
-      share_mode      = local.share_modes[local.group_profiles[each.key].limitSharingMode]
-      share_max_limit = local.group_profiles[each.key].maxLimitUserSharing
+      share_mode = local.share_modes[local.group_profiles[each.key].limitSharingMode]
+      # The provider wants no number at all when there is no limit.
+      share_max_limit = local.group_profiles[each.key].limitSharingMode == "noLimit" ? null : local.group_profiles[each.key].maxLimitUserSharing
     }
     solution_checker_enforcement = {
       solution_checker_mode = local.group_profiles[each.key].solutionCheckerMode
@@ -78,6 +101,23 @@ resource "powerplatform_environment_group_rule_set" "this" {
       maker_onboarding_markdown = local.group_profiles[each.key].makerOnboardingMarkdown
     }
     backup_retention = can(each.value.backupRetentionDays) ? { period_in_days = each.value.backupRetentionDays } : null
+    ai_generated_descriptions = can(each.value.aiGeneratedDescriptions) ? {
+      ai_description_enabled = each.value.aiGeneratedDescriptions
+    } : null
+    ai_generative_settings = can(each.value.generativeAi) ? {
+      bing_search_enabled              = each.value.generativeAi.bingSearch
+      move_data_across_regions_enabled = each.value.generativeAi.moveDataAcrossRegions
+    } : null
+    content_security_policy = can(each.value.contentSecurityPolicy) ? {
+      enabled                     = try(each.value.contentSecurityPolicy.modelDrivenApps.enabled, false)
+      enabled_for_canvas          = try(each.value.contentSecurityPolicy.canvasApps.enabled, false)
+      enabled_for_code_apps       = try(each.value.contentSecurityPolicy.codeApps.enabled, false)
+      configuration               = local.content_security_policies[each.key].modelDrivenApps
+      configuration_for_canvas    = local.content_security_policies[each.key].canvasApps
+      configuration_for_code_apps = local.content_security_policies[each.key].codeApps
+      report_uri                  = try(each.value.contentSecurityPolicy.reportUri, null)
+      reporting_endpoint          = try(each.value.contentSecurityPolicy.reportingEndpoint, null)
+    } : null
 
     advanced_connector_policies = can(local.advanced_connector_policies[each.key]) ? {
       allowed_connectors = [
@@ -111,6 +151,12 @@ resource "powerplatform_environment" "nonproduction" {
   environment_group_id = each.value.environment_group_id
   owner_id             = each.value.owner_id
   dataverse            = each.value.dataverse
+
+  cadence                          = each.value.cadence
+  allow_bing_search                = each.value.allow_bing_search
+  allow_flex_routing               = each.value.allow_flex_routing
+  allow_microsoft_365_services     = each.value.allow_microsoft_365_services
+  allow_moving_data_across_regions = each.value.allow_moving_data_across_regions
 }
 
 # The same as nonproduction, except that Terraform refuses to delete it. prevent_destroy cannot depend
@@ -125,6 +171,12 @@ resource "powerplatform_environment" "production" {
   macro_region         = each.value.macro_region
   environment_group_id = each.value.environment_group_id
   dataverse            = each.value.dataverse
+
+  cadence                          = each.value.cadence
+  allow_bing_search                = each.value.allow_bing_search
+  allow_flex_routing               = each.value.allow_flex_routing
+  allow_microsoft_365_services     = each.value.allow_microsoft_365_services
+  allow_moving_data_across_regions = each.value.allow_moving_data_across_regions
 
   lifecycle {
     prevent_destroy = true
@@ -155,18 +207,81 @@ resource "powerplatform_environment_application_admin" "pipeline" {
   application_id = data.azuread_client_config.current.client_id
 }
 
+locals {
+  organization_settings = { for name, environment in local.environments : name => environment.organizationSettings if can(environment.organizationSettings) }
+
+  # Dataverse stores these choices as a number, and the provider has a word for each.
+  plugin_trace_logs = ["Off", "Exception", "All"]
+  on_off_default    = ["Default", "Off", "On"]
+  on_off_auto       = ["Off", "Auto", "On"]
+  view_search_users = ["UserAsFeatureBecomesAvailable", "NoOne", "AllUsers"]
+
+  managed_environment_settings = [
+    "enableipbasedcookiebinding", "enableipbasedfirewallrule", "enableipbasedfirewallruleinauditmode", "allowapplicationuseraccess",
+    "allowmicrosofttrustedservicetags", "allowediprangeforfirewall", "allowedservicetagsforfirewall", "reverseproxyipaddresses",
+  ]
+}
+
+# The files use the names and values of Dataverse, which are also what the export-settings pipeline reads. A setting
+# that is not in the file is not managed.
 resource "powerplatform_environment_settings" "this" {
-  for_each = { for name, environment in local.environments : name => environment.organizationSettings if can(environment.organizationSettings) }
+  for_each = local.organization_settings
 
   environment_id = local.environment_ids[each.key]
 
   audit_and_logs = {
+    plugin_trace_log_setting = try(local.plugin_trace_logs[each.value.plugintracelogsetting], null)
     audit_settings = {
       is_audit_enabled             = try(each.value.isauditenabled, null)
       is_user_access_audit_enabled = try(each.value.isuseraccessauditenabled, null)
       is_read_audit_enabled        = try(each.value.isreadauditenabled, null)
       log_retention_period_in_days = try(each.value.auditretentionperiodv2, null)
     }
+  }
+
+  email = {
+    email_settings = {
+      max_upload_file_size_in_bytes = try(each.value.maxuploadfilesize, null)
+    }
+  }
+
+  privacy_and_security = {
+    blocked_attachment_extensions = try(compact([for extension in split(";", each.value.blockedattachments) : trimspace(extension)]), null)
+  }
+
+  product = {
+    behavior_settings = {
+      show_dashboard_cards_in_expanded_state = try(each.value.bounddashboarddefaultcardexpanded, null)
+    }
+    features = {
+      # Dataverse stores the first two as a block, the provider as a permission.
+      enable_access_to_session_transcripts_for_copilot_studio       = try(!each.value.blockaccesstosessiontranscriptsforcopilotstudio, null)
+      enable_transcript_recording_for_copilot_studio                = try(!each.value.blocktranscriptrecordingforcopilotstudio, null)
+      enable_copilot_studio_share_data_with_viva_insights           = try(each.value.enablecopilotstudiosharedatawithvivainsights, null)
+      enable_copilot_studio_cross_geo_share_data_with_viva_insights = try(each.value.enablecopilotstudiocrossgeosharedatawithvivainsights, null)
+      enable_preview_and_experimental_ai_models                     = try(each.value.paipreviewscenarioenabled, null)
+      enable_ai_prompts                                             = try(each.value.aipromptsenabled, null)
+      enable_powerapps_maker_bot                                    = try(each.value.powerappsmakerbotenabled, null)
+      power_apps_component_framework_for_canvas_apps                = try(each.value.iscustomcontrolsincanvasappsenabled, null)
+      enable_copilot_answer_control                                 = try(each.value.EnableCopilotAnswerControl, null)
+      enable_ai_powered_chat                                        = try(local.on_off_default[each.value.appcopilotenabled], null)
+      ai_form_fill_automatic_suggestions                            = try(local.on_off_default[each.value.FormPredictEnabled], null)
+      ai_form_fill_smart_paste_and_file_suggestions                 = try(local.on_off_default[each.value.FormPredictSmartPasteEnabledOnByDefault], null)
+      ai_form_fill_toolbar                                          = try(local.on_off_default[each.value.FormFillBarUXEnabled], null)
+      natural_language_grid_and_view_search                         = try(local.view_search_users[each.value.NLGridSearchSetting], null)
+      allow_ai_to_generate_charts                                   = try(local.on_off_auto[each.value.NLChartDataVisualizationSetting], null)
+    }
+    # The service refuses this block for an environment that is not managed, even when it is empty.
+    security = length(setintersection(keys(each.value), local.managed_environment_settings)) > 0 ? {
+      enable_ip_based_cookie_binding              = try(each.value.enableipbasedcookiebinding, null)
+      enable_ip_based_firewall_rule               = try(each.value.enableipbasedfirewallrule, null)
+      enable_ip_based_firewall_rule_in_audit_mode = try(each.value.enableipbasedfirewallruleinauditmode, null)
+      allow_application_user_access               = try(each.value.allowapplicationuseraccess, null)
+      allow_microsoft_trusted_service_tags        = try(each.value.allowmicrosofttrustedservicetags, null)
+      allowed_ip_range_for_firewall               = try(split(",", each.value.allowediprangeforfirewall), null)
+      allowed_service_tags_for_firewall           = try(split(",", each.value.allowedservicetagsforfirewall), null)
+      reverse_proxy_ip_addresses                  = try(split(",", each.value.reverseproxyipaddresses), null)
+    } : null
   }
 
   depends_on = [powerplatform_environment_application_admin.pipeline]

@@ -93,10 +93,10 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate`, `platform-provision` and `new-environments` from the files in `pipelines/`. Allow each of them to use
-   the service connections and the environment when Azure DevOps asks.
+1. Create `pr-validate`, `platform-provision`, `new-environments` and `export-settings` from the files in `pipelines/`. Allow
+   each of them to use the service connections and the environment when Azure DevOps asks.
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
-   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments` to open a pull
+   **Contribute to pull requests**. `platform-provision` needs them to save the state, and the last two to open a pull
    request. Microsoft explains
    [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
@@ -116,6 +116,8 @@ If step 2 fails while creating the environment, read the first point in [Limitat
 
 For new environments, use the `new-environments` pipeline. Start with only DEV, and see
 [Create and change environments](environments.md).
+
+To see which settings the tenant has now, run `export-settings`. See [Read and change settings](settings.md).
 
 For everything else, copy the files you need from [`examples/contoso/`](../../examples/contoso) and change the values. Add one part per pull
 request, in this order, and repeat step 8.4 after each part:
