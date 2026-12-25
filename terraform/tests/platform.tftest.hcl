@@ -216,10 +216,15 @@ run "special_cases" {
 
   assert {
     condition = (
-      powerplatform_environment.production["prod"].location == "unitedstates" &&
+      powerplatform_environment.production["prod"].macro_region == "north-america" &&
       powerplatform_environment.production["prod"].dataverse.currency_code == "USD"
     )
     error_message = "A value in an environment file must win over the default in _tenant.yaml."
+  }
+
+  assert {
+    condition     = powerplatform_environment.nonproduction["existing"].location == "europe"
+    error_message = "A datacenter region and a macro region must reach the provider under their own names."
   }
 
   assert {

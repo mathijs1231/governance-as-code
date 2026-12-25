@@ -3,6 +3,6 @@ description: Production environment used by the tests
 stage: prod
 type: Production
 domain: contoso-gac-prod
-region: unitedstates
+region: north-america
 currency: USD
 environmentGroup: folder
