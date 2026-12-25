@@ -7,14 +7,15 @@ Azure DevOps pipelines show what would change, wait for approval and then apply 
 This repository is the product: the code that every client shares. Each client has a private repository with only its own
 settings, its own Terraform state and a pinned product version.
 
-> **Status:** all checks run offline. Nothing has been run against a tenant yet. [Limitations](docs/limitations.md) lists
-> what is unproven and what is not built.
+> **Status:** the pipelines have created a first environment with its group and DLP policy in a test tenant. Most other parts
+> were only tested offline. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
 
 ## What it manages
 
 - Tenant settings
-- Environments, including existing ones, personal sandboxes and audit settings
-- Environment groups with Managed Environment settings, backup retention and advanced connector policies
+- Environments, including existing ones and personal sandboxes, with settings for auditing, AI, Copilot Studio and security
+- Environment groups with Managed Environment settings, backup retention, AI rules, content security policy and advanced
+  connector policies
 - DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
 - Entra security groups, Dataverse security roles and application users
 - Solutions with agents, flows and apps, from DEV to production
@@ -32,6 +33,12 @@ edit everything afterwards.
 Start the `export-solutions` pipeline with the names of one or more solutions. It gets them from DEV, unpacks them and opens a
 pull request. After the merge, `deploy-solutions` builds them and deploys them to TEST, ACC and PROD, with an approval before each.
 [Export and deploy solutions](docs/runbooks/solutions.md) explains the steps.
+
+## See and change all settings
+
+The `export-settings` pipeline reads the settings of every environment and environment group in the tenant. It opens a pull
+request with an overview, and adds the settings to the YAML files so that you can change them there.
+[Read and change settings](docs/runbooks/settings.md) lists what Terraform can change and what stays in the admin center.
 
 ## How a change reaches the tenant
 
@@ -54,7 +61,7 @@ production environments in all cases.
 | [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
 | [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |
-| [`scripts/`](scripts) | Configuration check, new environments, plan check and the scripts that run Terraform and move solutions |
+| [`scripts/`](scripts) | Configuration check, new environments, settings export, plan check and the scripts that run Terraform and move solutions |
 | [`templates/`](templates) | Azure Pipelines stages that the client's pipelines call |
 | [`tests/`](tests) | Pester tests for the scripts, pipelines and links |
 | [`docs/`](docs) | Architecture, limitations, decisions and setup |
@@ -92,4 +99,5 @@ To check a client's files, add `-ConfigurationRoot <path to the client's reposit
 * [What changed from the PowerShell version](docs/from-powershell.md)
 * Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
 * Runbooks: [Set up a client](docs/runbooks/bootstrap.md) · [Create and change environments](docs/runbooks/environments.md) ·
-  [Export and deploy solutions](docs/runbooks/solutions.md) · [Where Terraform keeps its state](docs/runbooks/state.md)
+  [Export and deploy solutions](docs/runbooks/solutions.md) · [Read and change settings](docs/runbooks/settings.md) ·
+  [Where Terraform keeps its state](docs/runbooks/state.md)

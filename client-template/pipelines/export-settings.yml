@@ -1,0 +1,26 @@
+# Started by hand. Reads the current settings of all environments and environment groups in the tenant,
+# and opens a pull request with an overview in inventory/. Does not change the tenant.
+trigger: none
+
+parameters:
+  - name: addToFiles
+    displayName: Also add the settings to the files in environments/, so that you can change them there
+    type: boolean
+    default: true
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/export-settings.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      addToFiles: ${{ parameters.addToFiles }}

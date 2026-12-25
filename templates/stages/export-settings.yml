@@ -1,0 +1,32 @@
+# Reads the settings of all environments and environment groups, and opens a pull request in the client's repository.
+# Does not change the tenant.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: addToFiles
+    type: boolean
+
+stages:
+  - stage: Export
+    jobs:
+      - job: Export
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            path: s/client
+            persistCredentials: true
+          - checkout: product
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: Install powershell-yaml
+          - task: AzureCLI@2
+            displayName: Export settings
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: scriptPath
+              scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Settings.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -AddToFiles:$${{ parameters.addToFiles }}
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)

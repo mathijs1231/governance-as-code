@@ -1,10 +1,10 @@
 # Set up a client
 
-Do this once per client, and in a test tenant first. The steps follow Microsoft's documentation but have not been run end to
-end yet, so correct them here when something differs.
+Do this once per client, and in a test tenant first. Most of this has been run in a test tenant with one developer
+environment, but not the GitHub connection of step 5 and the branch policies of step 7. Correct the steps when something differs.
 
-You need a Power Platform administrator, someone who can create app registrations in Microsoft Entra, an Azure subscription in
-the client's tenant and an Azure DevOps project.
+You need a Power Platform administrator, someone who can create app registrations in Microsoft Entra and give admin consent, and
+an Azure DevOps project. An Azure subscription is not needed, unless you keep the state in Azure Storage.
 
 ## 1. Create the client's repository
 
@@ -13,19 +13,38 @@ Never put a client's settings in the product repository, which is public.
 
 ## 2. Create the service connection
 
-1. In Azure DevOps, create an **Azure Resource Manager** service connection with
-   [workload identity federation](https://learn.microsoft.com/en-us/azure/devops/pipelines/library/connect-to-azure). Call it
-   `governance-as-code`. Choose a resource group, which can be a new and empty one, so that the identity gets no rights on the
-   rest of the subscription. Do not grant access to all pipelines.
-2. Give its app registration the
-   [API permissions the provider needs](https://registry.terraform.io/providers/microsoft/power-platform/latest/docs/guides/app_registration).
-3. For Entra groups and personal sandboxes, also give it the Microsoft Graph application permissions `Group.Create` and
-   `User.Read.All`. You can leave this out until you add those files.
-4. As a Power Platform administrator, register the app registration with Power Platform:
+The pipelines sign in as an app registration in the client's tenant, without a secret. The Azure DevOps organization may belong to
+another tenant.
+
+1. **In the client's tenant**, open the [Entra admin center](https://entra.microsoft.com) and create an app registration called
+   `governance-as-code`, for accounts in this directory only. Note its application (client) ID and the directory (tenant) ID.
+2. **In Azure DevOps**, create an **Azure Resource Manager** service connection of the type *App registration or managed
+   identity (manual)* with *Workload identity federation*. Call it `governance-as-code` and do not grant access to all pipelines.
+   - Scope level: **Management Group**, with the tenant ID as its ID. This way the client needs no Azure subscription.
+   - Choose **Keep as draft** and note the issuer and the subject identifier.
+3. **Back in the app registration**, open **Certificates & secrets > Federated credentials** and add a credential of the type
+   *Other issuer* with those two values.
+4. **In Azure DevOps**, open the draft and choose **Finish setup**, then **Save without verification**. The verification looks for
+   access to Azure, which this app does not have.
+5. For Entra groups and developer environments, give the app the Microsoft Graph permissions `Group.Create` and
+   `User.Read.All`. Choose **Application permissions**, not delegated ones, and grant admin consent. The provider's guide also lists
+   Power Platform permissions. Those are for [apps that act for a signed-in
+   user](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2), which the pipelines do not.
+6. As a Power Platform administrator of the client's tenant, register the app with Power Platform. Check that `pac auth who`
+   shows the right tenant before you continue.
 
    ```powershell
    pac auth create
+   pac auth who
    pac admin application register --application-id <application (client) ID>
+   ```
+
+7. For environment groups, also give it the role
+   [Power Platform contributor](https://learn.microsoft.com/power-platform/admin/programmability-tutorial-rbac-role-assignment).
+   The object ID is the one under **Enterprise applications**. The one under **App registrations** is refused with error 400.
+
+   ```powershell
+   pac authorization create-role-assignment --role-definition-id ff954d61-a89a-4fbe-ace9-01c367b89f87 --principal-type ApplicationUser --principal-object-id <object ID> --scope /tenants/<tenant ID>
    ```
 
 This gives the identity administrator rights in Power Platform. See [Limitations](../limitations.md).
@@ -54,8 +73,15 @@ Apply stage would then run straight away.
 ## 6. Fill in the settings
 
 1. In `variables.yml`, set the names from steps 2 to 4.
-2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules.
-3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox.
+2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules. Use the kind of region that the
+   tenant offers when you create an environment in the Power Platform admin center:
+   - **A macro region**, for a tenant without
+     [Advanced Data Residency](https://learn.microsoft.com/power-platform/admin/macro-regions#datacenter-region-selection-eligibility-criteria):
+     `eu-efta`, `europe-uk`, `emea`, `north-america`, `the-americas` or `asia-pacific`. Microsoft chooses the datacenter.
+     Only `eu-efta` stays inside the EU Data Boundary.
+   - **A datacenter region**, such as `europe`, for a tenant that has it.
+3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox. It needs 1 GB of free Dataverse
+   storage. A [developer environment](environments.md#developer-environments) does not.
 4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
 5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that new
    environments start with. You can do this later, but before you use the `new-environments` pipeline.
@@ -67,12 +93,12 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate`, `platform-provision`, `new-environments`, `export-solutions` and `deploy-solutions` from the
-   files in `pipelines/`. Allow each of them to use the service connections and the environment when Azure DevOps asks. You
-   can leave the last two out until you have a solution to move.
+1. Create `pr-validate`, `platform-provision`, `new-environments`, `export-settings`, `export-solutions` and
+   `deploy-solutions` from the files in `pipelines/`. Allow each of them to use the service connections and the environment
+   when Azure DevOps asks. You can leave the last two out until you have a solution to move.
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
-   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments` and
-   `export-solutions` to open a pull request. Microsoft explains
+   **Contribute to pull requests**. `platform-provision` needs them to save the state, and `new-environments`,
+   `export-settings` and `export-solutions` to open a pull request. Microsoft explains
    [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
 3. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
@@ -92,6 +118,8 @@ If step 2 fails while creating the environment, read the first point in [Limitat
 For new environments, use the `new-environments` pipeline. Start with only DEV, and see
 [Create and change environments](environments.md).
 
+To see which settings the tenant has now, run `export-settings`. See [Read and change settings](settings.md).
+
 For everything else, copy the files you need from [`examples/contoso/`](../../examples/contoso) and change the values. Add one part per pull
 request, in this order, and repeat step 8.4 after each part:
 
@@ -102,7 +130,8 @@ request, in this order, and repeat step 8.4 after each part:
    2027 Microsoft blocks users without one.
 3. **Environments:** one file each. For an environment that already exists, add its ID as `environmentId`. The plan must
    then say *import*, not *create*. If it wants to delete and recreate the environment, the file differs from the tenant in a
-   setting that cannot change, such as the region. Correct the file.
+   setting that cannot change, such as the region. Correct the file. In a tenant with macro regions, an environment that
+   already exists still needs its datacenter region, such as `region: europe`. Add that region to `allowedRegions` too.
 4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
 5. **DLP policies for single environments:** `dlp/`, without the baseline.
 6. **Solutions:** see [Export and deploy solutions](solutions.md).

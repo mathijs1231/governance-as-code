@@ -62,6 +62,29 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content environments/sandboxes/sbx-jdoe.yaml "`nsecurityGroup: '@group:pp-agents-dev'" }
         }
         @{
+            Name = 'a developer environment without an environment group'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml*environmentGroup*'
+            Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml 'environmentGroup: agents-nonprod' '' }
+        }
+        @{
+            Name = 'background operations that are off without administration mode'; Expected = 'x environments/dev.yaml*administrationMode*'
+            Change = { Add-Content environments/dev.yaml "`nbackgroundOperations: false" }
+        }
+        @{
+            Name = 'an unknown Dataverse setting'; Expected = 'x environments/dev.yaml*isauditenable*'
+            Change = { Edit-File environments/dev.yaml 'isauditenabled' 'isauditenable' }
+        }
+        @{
+            Name = 'an AI setting that the environment group already decides'; Expected = "x environments/dev.yaml: generativeAi.bingSearch belongs to environment group 'agents-nonprod'*"
+            Change = {
+                Add-Content environments/dev.yaml "`ngenerativeAi:`n  bingSearch: true`n  flexRouting: true"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    generativeAi: { bingSearch: false, moveDataAcrossRegions: false }"
+            }
+        }
+        @{
+            Name = 'a strict content security policy without sources'; Expected = 'x configuration/environment-groups.yaml*sources*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    contentSecurityPolicy: { canvasApps: { enabled: true, strict: true } }" }
+        }
+        @{
             Name = 'an override that makes a profile invalid'; Expected = "x *group 'agents-acc' with overrides: *"
             Change = { Edit-File configuration/environment-groups.yaml 'solutionCheckerMode: warn' 'solutionCheckerMode: loud' }
         }
@@ -261,6 +284,13 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an environment without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/acc.json: file is missing*'
             Change = { Remove-Item solutions/HelpdeskAgent/settings/acc.json }
+        }
+        @{
+            Name = 'an IP firewall in an environment that is not managed'; Expected = '! environments/dev.yaml: the settings for the IP firewall*'
+            Change = {
+                Edit-File environments/dev.yaml 'environmentGroup: agents-nonprod' ''
+                Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  enableipbasedfirewallruleinauditmode: true"
+            }
         }
         @{
             Name = 'a rule that the client has set to warning'; Expected = '! GAC002 environments/test.yaml*'

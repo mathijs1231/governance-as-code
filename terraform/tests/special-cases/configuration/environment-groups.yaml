@@ -4,3 +4,19 @@ groups:
     description: Group in the shared file, used by the tests
     managedEnvironment:
       profile: standard
+      overrides:
+        limitSharingMode: noLimit
+        maxLimitUserSharing: -1
+    aiGeneratedDescriptions: false
+    generativeAi:
+      bingSearch: false
+      moveDataAcrossRegions: true
+    contentSecurityPolicy:
+      modelDrivenApps:
+        enabled: true
+        strict: true
+        sources:
+          frameAncestor: ['https://teams.microsoft.com']
+      codeApps:
+        enabled: true
+      reportUri: https://contoso.com/csp

@@ -12,7 +12,7 @@
       "enum": ["dev", "test", "acc", "prod", "sandbox"]
     },
     "type": {
-      "description": "Terraform refuses to delete Production environments. A Developer environment belongs to lifecycle.owner.",
+      "description": "Terraform refuses to delete Production environments. A Developer environment belongs to lifecycle.owner and needs an environmentGroup, because Microsoft only allows managed ones.",
       "enum": ["Sandbox", "Production", "Developer"]
     },
     "domain": {
@@ -25,7 +25,11 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
     },
-    "region": { "type": "string", "pattern": "^[a-z]+$" },
+    "region": {
+      "description": "Only if it differs from defaultRegion in _tenant.yaml. An environment that already exists keeps the datacenter region it has, such as europe.",
+      "type": "string",
+      "pattern": "^[a-z]+(-[a-z]+)*$"
+    },
     "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
     "language": { "type": "integer", "minimum": 1025 },
     "securityGroup": {
@@ -38,20 +42,62 @@
       "type": "string",
       "pattern": "^[a-z0-9-]+$"
     },
-    "organizationSettings": {
-      "description": "Dataverse audit settings.",
+    "administrationMode": { "description": "Only administrators can open the environment. Default: false.", "type": "boolean" },
+    "backgroundOperations": { "description": "Run workflows and synchronization. Can only be false together with administrationMode: true. Default: true.", "type": "boolean" },
+    "updateCadence": { "description": "How often the editor for canvas apps gets updates. Default: Moderate.", "enum": ["Frequent", "Moderate"] },
+    "generativeAi": {
+      "description": "Where AI features may send data. bingSearch and moveDataAcrossRegions belong in the environment group when its generativeAi is set.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
       "properties": {
-        "isauditenabled": { "type": "boolean" },
-        "isuseraccessauditenabled": { "type": "boolean" },
-        "isreadauditenabled": { "type": "boolean" },
+        "moveDataAcrossRegions": { "description": "Outside the United States, the other three need this to be on.", "type": "boolean" },
+        "bingSearch": { "description": "Search the web with Bing.", "type": "boolean" },
+        "microsoft365Services": { "description": "Features powered by Microsoft 365 services.", "type": "boolean" },
+        "flexRouting": { "description": "Only inside the EU Data Boundary: let AI models run outside it when it is busy.", "type": "boolean" }
+      }
+    },
+    "organizationSettings": {
+      "description": "Settings that Dataverse stores, with its own names and values. Only the settings in the file are managed.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "isauditenabled": { "description": "Audit changes.", "type": "boolean" },
+        "isuseraccessauditenabled": { "description": "Audit who opens the environment.", "type": "boolean" },
+        "isreadauditenabled": { "description": "Audit who reads which row.", "type": "boolean" },
         "auditretentionperiodv2": {
           "description": "Days to keep audit logs. -1 keeps them forever.",
           "type": "integer",
           "anyOf": [{ "const": -1 }, { "minimum": 31, "maximum": 24855 }]
-        }
+        },
+        "plugintracelogsetting": { "description": "Log of plug-ins. 0: off, 1: only errors, 2: everything.", "enum": [0, 1, 2] },
+        "maxuploadfilesize": { "description": "Largest file that people can upload, in bytes.", "type": "integer", "minimum": 1, "maximum": 131072000 },
+        "blockedattachments": { "description": "File extensions that people cannot upload, separated by semicolons.", "type": "string", "pattern": "^\\s*[^;\\s]+(\\s*;\\s*[^;\\s]+)*\\s*;?\\s*$" },
+        "bounddashboarddefaultcardexpanded": { "description": "Show dashboard cards in expanded state.", "type": "boolean" },
+        "aipromptsenabled": { "description": "AI prompts in Power Platform and Copilot Studio.", "type": "boolean" },
+        "paipreviewscenarioenabled": { "description": "Preview and experimental AI models.", "type": "boolean" },
+        "powerappsmakerbotenabled": { "description": "AI-powered Copilot features for people who make apps.", "type": "boolean" },
+        "iscustomcontrolsincanvasappsenabled": { "description": "Power Apps component framework for canvas apps.", "type": "boolean" },
+        "blocktranscriptrecordingforcopilotstudio": { "description": "true: Copilot Studio does not save conversation transcripts.", "type": "boolean" },
+        "blockaccesstosessiontranscriptsforcopilotstudio": { "description": "true: owners and editors of an agent cannot see its transcripts.", "type": "boolean" },
+        "enablecopilotstudiosharedatawithvivainsights": { "description": "Share data of Copilot Studio with Viva Insights.", "type": "boolean" },
+        "enablecopilotstudiocrossgeosharedatawithvivainsights": { "description": "Also share it when Viva Insights keeps its data in another region.", "type": "boolean" },
+        "EnableCopilotAnswerControl": { "description": "Copilot answer control in canvas apps.", "type": "boolean" },
+        "appcopilotenabled": { "description": "Copilot chat for app users. 0: Microsoft decides, 1: off, 2: on.", "enum": [0, 1, 2] },
+        "FormPredictEnabled": { "description": "AI suggestions while filling in a form. 0: Microsoft decides, 1: off, 2: on.", "enum": [0, 1, 2] },
+        "FormPredictSmartPasteEnabledOnByDefault": { "description": "Smart paste and suggestions from files in a form. 0: Microsoft decides, 1: off, 2: on.", "enum": [0, 1, 2] },
+        "FormFillBarUXEnabled": { "description": "Toolbar for AI form filling. 0: Microsoft decides, 1: off, 2: on.", "enum": [0, 1, 2] },
+        "NLGridSearchSetting": { "description": "Search in views with natural language. 0: when Microsoft makes it available, 1: nobody, 2: everybody.", "enum": [0, 1, 2] },
+        "NLChartDataVisualizationSetting": { "description": "Charts made by AI. 0: off, 1: automatic, 2: on.", "enum": [0, 1, 2] },
+        "enableipbasedcookiebinding": { "description": "Tie a session to the IP address it started from. Needs environmentGroup, like the settings below.", "type": "boolean" },
+        "enableipbasedfirewallrule": { "description": "Block access from IP addresses that are not allowed below. First try it with enableipbasedfirewallruleinauditmode.", "type": "boolean" },
+        "enableipbasedfirewallruleinauditmode": { "description": "Only record what the firewall would block.", "type": "boolean" },
+        "allowediprangeforfirewall": { "description": "Allowed IP ranges, such as 192.0.2.0/24, separated by commas.", "type": "string", "pattern": "^[0-9a-fA-F.:/]+(,[0-9a-fA-F.:/]+)*$" },
+        "allowedservicetagsforfirewall": { "description": "Allowed Azure service tags, separated by commas.", "type": "string", "pattern": "^[^,\\s]+(,[^,\\s]+)*$" },
+        "allowmicrosofttrustedservicetags": { "description": "Let trusted Microsoft services through the firewall.", "type": "boolean" },
+        "allowapplicationuseraccess": { "description": "Let application users through the firewall.", "type": "boolean" },
+        "reverseproxyipaddresses": { "description": "IP addresses of reverse proxies, separated by commas.", "type": "string", "pattern": "^[0-9a-fA-F.:/]+(,[0-9a-fA-F.:/]+)*$" }
       }
     },
     "lifecycle": {
@@ -65,6 +111,14 @@
       }
     }
   },
-  "if": { "properties": { "type": { "const": "Developer" } } },
-  "then": { "required": ["lifecycle"], "properties": { "securityGroup": false } }
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "Developer" } } },
+      "then": { "required": ["lifecycle", "environmentGroup"], "properties": { "securityGroup": false } }
+    },
+    {
+      "if": { "required": ["backgroundOperations"], "properties": { "backgroundOperations": { "const": false } } },
+      "then": { "required": ["administrationMode"], "properties": { "administrationMode": { "const": true } } }
+    }
+  ]
 }

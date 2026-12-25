@@ -35,6 +35,8 @@ $unblockableConnectors = @(
     'shared_todo', 'shared_yammer'
 )
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
+# https://learn.microsoft.com/power-platform/admin/managed-environment-overview
+$managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
 $deployedStages = 'test', 'acc', 'prod'
 
 function Test-Schema {
@@ -174,6 +176,13 @@ foreach ($name in $environments.Keys) {
     }
     if ($environment.stage -in $deployedStages -and -not $environment.environmentGroup) {
         Add-RuleFinding GAC002 "${file}: a $($environment.stage) environment must be a Managed Environment, so it needs an environmentGroup."
+    }
+    $group = $environmentGroups | Where-Object { $environment.environmentGroup -and $_.key -eq $environment.environmentGroup } | Select-Object -First 1
+    foreach ($setting in 'bingSearch', 'moveDataAcrossRegions' | Where-Object { $group.generativeAi -and $environment.generativeAi -and $environment.generativeAi.Contains($_) }) {
+        $problems.Add("${file}: generativeAi.$setting belongs to environment group '$($group.key)', which sets it for all its environments.")
+    }
+    if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {
+        $warnings.Add("${file}: the settings for the IP firewall and cookies only work in a Managed Environment, and there is no environmentGroup.")
     }
     $groupProfile = $groupProfiles["$($environment.environmentGroup)"]
     if ($environment.stage -eq 'prod' -and $groupProfile -and $groupProfile.solutionCheckerMode -ne 'block') {

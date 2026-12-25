@@ -216,10 +216,15 @@ run "special_cases" {
 
   assert {
     condition = (
-      powerplatform_environment.production["prod"].location == "unitedstates" &&
+      powerplatform_environment.production["prod"].macro_region == "north-america" &&
       powerplatform_environment.production["prod"].dataverse.currency_code == "USD"
     )
     error_message = "A value in an environment file must win over the default in _tenant.yaml."
+  }
+
+  assert {
+    condition     = powerplatform_environment.nonproduction["existing"].location == "europe"
+    error_message = "A datacenter region and a macro region must reach the provider under their own names."
   }
 
   assert {
@@ -246,5 +251,69 @@ run "special_cases" {
   assert {
     condition     = keys(powerplatform_environment_group.this) == ["folder", "one-file"]
     error_message = "A list must be read from its file and from the folder with the same name."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment_group_rule_set.this["one-file"].rules.sharing_controls.share_max_limit == null &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.ai_generated_descriptions.ai_description_enabled == false &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.ai_generative_settings == { bing_search_enabled = false, move_data_across_regions_enabled = true } &&
+      powerplatform_environment_group_rule_set.this["folder"].rules.sharing_controls.share_max_limit == 20 &&
+      powerplatform_environment_group_rule_set.this["folder"].rules.ai_generated_descriptions == null &&
+      powerplatform_environment_group_rule_set.this["folder"].rules.ai_generative_settings == null &&
+      powerplatform_environment_group_rule_set.this["folder"].rules.content_security_policy == null
+    )
+    error_message = "A rule must reach its own group, and a rule that is not in the file must stay out."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.enabled &&
+      !powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.enabled_for_canvas &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.enabled_for_code_apps &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.configuration.strict_csp &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.configuration.frame_ancestor == tolist(["https://teams.microsoft.com"]) &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.configuration_for_canvas == null &&
+      powerplatform_environment_group_rule_set.this["one-file"].rules.content_security_policy.report_uri == "https://contoso.com/csp"
+    )
+    error_message = "The content security policy must keep the kinds of apps apart."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment.production["prod"].cadence == "Frequent" &&
+      powerplatform_environment.production["prod"].allow_moving_data_across_regions &&
+      powerplatform_environment.production["prod"].allow_microsoft_365_services
+    )
+    error_message = "The update cadence and generative AI settings must reach the environment."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment_settings.this["prod"].audit_and_logs.plugin_trace_log_setting == "Exception" &&
+      powerplatform_environment_settings.this["prod"].email.email_settings.max_upload_file_size_in_bytes == 32768000 &&
+      powerplatform_environment_settings.this["prod"].privacy_and_security.blocked_attachment_extensions == toset(["exe", "dll", "ps1"])
+    )
+    error_message = "The values of Dataverse must become the values of the provider."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment_settings.this["prod"].product.features.enable_ai_prompts == false &&
+      powerplatform_environment_settings.this["prod"].product.features.enable_transcript_recording_for_copilot_studio == false &&
+      powerplatform_environment_settings.this["prod"].product.features.enable_copilot_answer_control == false &&
+      powerplatform_environment_settings.this["prod"].product.features.enable_ai_powered_chat == "Off" &&
+      powerplatform_environment_settings.this["prod"].product.features.natural_language_grid_and_view_search == "AllUsers" &&
+      powerplatform_environment_settings.this["prod"].product.features.allow_ai_to_generate_charts == "Auto"
+    )
+    error_message = "Each choice for a feature must keep its meaning."
+  }
+
+  assert {
+    condition = (
+      powerplatform_environment_settings.this["prod"].product.security.enable_ip_based_firewall_rule_in_audit_mode &&
+      powerplatform_environment_settings.this["prod"].product.security.allowed_ip_range_for_firewall == toset(["192.0.2.0/24", "198.51.100.0/24"])
+    )
+    error_message = "The firewall settings must reach the environment."
   }
 }

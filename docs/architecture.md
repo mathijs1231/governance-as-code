@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, five short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, six short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -47,6 +47,9 @@ Terraform rejects the plan and the pipeline has to run again.
 | `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
 | `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
 | `solutions/<name>/` | Where a solution goes, its settings for each environment, and its source. Not used by Terraform |
+
+`export-settings` reads the tenant and writes what it finds in `inventory/`. Nothing reads that folder: it is an overview for
+people. The pipeline can also add settings to `environments/*.yaml`, and always through a pull request.
 
 Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
 one sandbox and add the rest later.
