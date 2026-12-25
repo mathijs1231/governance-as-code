@@ -6,3 +6,19 @@ domain: contoso-gac-prod
 region: north-america
 currency: USD
 environmentGroup: folder
+updateCadence: Frequent
+generativeAi:
+  moveDataAcrossRegions: true
+  microsoft365Services: true
+organizationSettings:
+  plugintracelogsetting: 1
+  maxuploadfilesize: 32768000
+  blockedattachments: exe;dll; ps1;
+  aipromptsenabled: false
+  blocktranscriptrecordingforcopilotstudio: true
+  EnableCopilotAnswerControl: false
+  appcopilotenabled: 1
+  NLGridSearchSetting: 2
+  NLChartDataVisualizationSetting: 1
+  enableipbasedfirewallruleinauditmode: true
+  allowediprangeforfirewall: 192.0.2.0/24,198.51.100.0/24

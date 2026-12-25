@@ -2,21 +2,17 @@
 
 ## Not proven yet
 
-Everything in this repository was tested offline, with simulated providers or without a sign-in. These points need a test
-tenant:
+In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a DLP policy,
+with the state on the branch `terraform-state`. The provider's documentation says that a service principal cannot create
+environments, but this worked. Everything else was only tested offline, with simulated providers or without a sign-in:
 
-- **Creating environments from a pipeline.** The provider's
-  [documentation for environments](https://registry.terraform.io/providers/microsoft/power-platform/latest/docs/resources/environment)
-  says the resource is not supported with a service principal, which is what a pipeline uses. Microsoft's
-  [service principal page](https://learn.microsoft.com/en-us/power-platform/admin/powershell-create-service-principal)
-  says environment management does work. Test this first. If it fails, an administrator creates the environment and you put
-  its ID in `environmentId`, so that Terraform takes it over.
-- **Sign-in from Azure DevOps.** The scripts set the variables that the providers and Azure Storage read, but no real token
-  has been exchanged.
-- **The pipelines.** The tests check their structure, and run the scripts for `new-environments` and for the state against a
-  local Git repository and a simulated Azure DevOps. Azure DevOps itself has not run them.
-- **A second plan without changes.** The service may return settings in a different form than the files, which would show up
-  as a change in every plan. Check this for each part when you add it, and first of all for DLP policies and teams.
+- **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
+- **Entra groups, roles, application users, audit settings and tenant settings.**
+- **The other pipelines.** The tests check their structure, and run the scripts for `new-environments` and
+  `export-settings` against a local Git repository, a simulated Azure DevOps and a simulated tenant.
+- **State in Azure Storage.**
+- **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
+  different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
 
@@ -33,14 +29,16 @@ tenant:
 - **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
   lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not
   have this problem.
-- **AI and data settings follow the service.** Settings such as moving data across regions are not in the YAML files yet, so
-  the service decides their value for a new environment.
+- **The service decides about settings that are not in the files.** For a new environment that includes the AI settings, such
+  as moving data across regions.
 - **Four tenant settings get a new name in version 5 of the provider.** The code stays on version 4 until that is handled.
 
 ## Limits
 
 - **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
+- **Rules of environment groups.** Microsoft's provider supports 10 of the 28 rules. [The others](runbooks/settings.md#rules-that-stay-in-the-admin-center)
+  stay in the admin center.
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove
