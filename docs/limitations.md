@@ -11,8 +11,8 @@ environments, but this worked. Everything else was only tested offline, with sim
 - **The other pipelines.** The tests check their structure, and run the scripts for `new-environments` against a local Git
   repository and a simulated Azure DevOps.
 - **State in Azure Storage.**
-- **A second plan without changes.** The service may return settings in a different form than the files, which would show up
-  as a change in every plan. Check this for each part when you add it, and first of all for DLP policies and teams.
+- **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
+  different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
 
