@@ -25,7 +25,11 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
     },
-    "region": { "type": "string", "pattern": "^[a-z]+$" },
+    "region": {
+      "description": "Only if it differs from defaultRegion in _tenant.yaml. An environment that already exists keeps the datacenter region it has, such as europe.",
+      "type": "string",
+      "pattern": "^[a-z]+(-[a-z]+)*$"
+    },
     "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
     "language": { "type": "integer", "minimum": 1025 },
     "securityGroup": {

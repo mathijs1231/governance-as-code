@@ -4,6 +4,12 @@ locals {
     excludeSharingToSecurityGroups = "exclude sharing with security groups"
   }
 
+  # A region in the settings is a datacenter region, such as europe, or one of these larger areas. Microsoft decides per
+  # tenant which of the two is allowed: https://learn.microsoft.com/power-platform/admin/macro-regions
+  macro_regions = ["asia-pacific", "emea", "eu-efta", "europe-uk", "north-america", "the-americas"]
+
+  regions = { for name, environment in local.environments : name => try(environment.region, local.tenant.tenant.defaultRegion) }
+
   # The settings of a group: its profile, with the overrides on top.
   group_profiles = {
     for key, group in local.environment_groups :
@@ -15,7 +21,8 @@ locals {
       display_name         = environment.displayName
       description          = environment.description
       type                 = environment.type
-      location             = try(environment.region, local.tenant.tenant.defaultRegion)
+      location             = contains(local.macro_regions, local.regions[name]) ? null : local.regions[name]
+      macro_region         = contains(local.macro_regions, local.regions[name]) ? local.regions[name] : null
       environment_group_id = can(environment.environmentGroup) ? powerplatform_environment_group.this[environment.environmentGroup].id : null
       # A developer environment belongs to one person, so it has an owner instead of a security group.
       owner_id = environment.type == "Developer" ? data.azuread_user.owner[name].object_id : null
@@ -100,6 +107,7 @@ resource "powerplatform_environment" "nonproduction" {
   description          = each.value.description
   environment_type     = each.value.type
   location             = each.value.location
+  macro_region         = each.value.macro_region
   environment_group_id = each.value.environment_group_id
   owner_id             = each.value.owner_id
   dataverse            = each.value.dataverse
@@ -114,6 +122,7 @@ resource "powerplatform_environment" "production" {
   description          = each.value.description
   environment_type     = each.value.type
   location             = each.value.location
+  macro_region         = each.value.macro_region
   environment_group_id = each.value.environment_group_id
   dataverse            = each.value.dataverse
 

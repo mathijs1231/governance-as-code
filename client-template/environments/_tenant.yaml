@@ -2,6 +2,7 @@
 # Rules and defaults for the whole tenant. All values in this template are examples.
 tenant:
   name: contoso
+  # A datacenter region. A tenant without Advanced Data Residency needs a macro region instead, such as eu-efta.
   defaultRegion: europe
   defaultCurrency: EUR
   defaultLanguage: 1033

@@ -54,7 +54,13 @@ Apply stage would then run straight away.
 ## 6. Fill in the settings
 
 1. In `variables.yml`, set the names from steps 2 to 4.
-2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules.
+2. In `environments/_tenant.yaml`, set the defaults, the allowed regions and the naming rules. Use the kind of region that the
+   tenant offers when you create an environment in the Power Platform admin center:
+   - **A macro region**, for a tenant without
+     [Advanced Data Residency](https://learn.microsoft.com/power-platform/admin/macro-regions#datacenter-region-selection-eligibility-criteria):
+     `eu-efta`, `europe-uk`, `emea`, `north-america`, `the-americas` or `asia-pacific`. Microsoft chooses the datacenter.
+     Only `eu-efta` stays inside the EU Data Boundary.
+   - **A datacenter region**, such as `europe`, for a tenant that has it.
 3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox.
 4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
 5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that new
@@ -101,7 +107,8 @@ request, in this order, and repeat step 8.4 after each part:
    2027 Microsoft blocks users without one.
 3. **Environments:** one file each. For an environment that already exists, add its ID as `environmentId`. The plan must
    then say *import*, not *create*. If it wants to delete and recreate the environment, the file differs from the tenant in a
-   setting that cannot change, such as the region. Correct the file.
+   setting that cannot change, such as the region. Correct the file. In a tenant with macro regions, an environment that
+   already exists still needs its datacenter region, such as `region: europe`. Add that region to `allowedRegions` too.
 4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
 5. **DLP policies for single environments:** `dlp/`, without the baseline.
 6. **The whole tenant:** `configuration/tenant-settings.yaml` and `dlp/policies/tenant-baseline.yaml`. These also affect
