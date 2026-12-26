@@ -10,6 +10,10 @@ environments, but this worked. Everything else was only tested offline, with sim
 - **Entra groups, roles, application users, audit settings and tenant settings.**
 - **The other pipelines.** The tests check their structure, and run the scripts for `new-environments` and
   `export-settings` against a local Git repository, a simulated Azure DevOps and a simulated tenant.
+- **Group rules in `otherRules`.** The requests follow Microsoft's documentation, and the tests run them against a simulated
+  tenant. Microsoft does not document the names of the rules. They come from
+  [a request for the Terraform provider](https://github.com/microsoft/terraform-provider-power-platform/issues/1360) and
+  [a blog post about the sharing rules](https://www.mattcollinsjones.co.uk/single-post/power-platform-admin-v2-create-rule-set-explained).
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
@@ -37,8 +41,8 @@ environments, but this worked. Everything else was only tested offline, with sim
 
 - **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
-- **Rules of environment groups.** Microsoft's provider supports 10 of the 28 rules. [The others](runbooks/settings.md#rules-that-stay-in-the-admin-center)
-  stay in the admin center.
+- **Some group rules have to be set by hand once.** For [nine of them](runbooks/settings.md#the-other-rules-of-an-environment-group)
+  the names of the settings are not known yet, so `export-settings` has to read them first.
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove

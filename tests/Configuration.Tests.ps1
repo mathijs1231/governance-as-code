@@ -74,11 +74,26 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File environments/dev.yaml 'isauditenabled' 'isauditenable' }
         }
         @{
-            Name = 'an AI setting that the environment group already decides'; Expected = "x environments/dev.yaml: generativeAi.bingSearch belongs to environment group 'agents-nonprod'*"
+            Name = 'an AI setting that the environment group already decides'; Expected = "x environments/dev.yaml: generativeAi.bingSearch belongs to environment group 'agents-nonprod'*different.*"
             Change = {
                 Add-Content environments/dev.yaml "`ngenerativeAi:`n  bingSearch: true`n  flexRouting: true"
                 Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    generativeAi: { bingSearch: false, moveDataAcrossRegions: false }"
             }
+        }
+        @{
+            Name = 'a Dataverse setting that the environment group decides differently'; Expected = "x environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group 'agents-nonprod'*different.*"
+            Change = {
+                Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: false } }"
+            }
+        }
+        @{
+            Name = 'text where a group rule needs true or false'; Expected = 'x configuration/environment-groups.yaml*AiPromptsEnabled*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: 'true' } }" }
+        }
+        @{
+            Name = 'a rule in otherRules that has its own place'; Expected = 'x configuration/environment-groups.yaml*otherRules*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { Lifecycle: { RetentionPeriod: 7.00:00:00 } }" }
         }
         @{
             Name = 'a strict content security policy without sources'; Expected = 'x configuration/environment-groups.yaml*sources*'
@@ -257,6 +272,13 @@ Describe 'Test-Configuration.ps1' {
             Change = {
                 Edit-File environments/dev.yaml 'environmentGroup: agents-nonprod' ''
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  enableipbasedfirewallruleinauditmode: true"
+            }
+        }
+        @{
+            Name = 'a setting that the environment group decides in the same way'; Expected = "! environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group*Remove it here.*"
+            Change = {
+                Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
             }
         }
         @{

@@ -11,11 +11,12 @@ In Azure DevOps, open the `export-settings` pipeline and choose **Run pipeline**
 |---|---|
 | `inventory/environments/` | One file per environment in the tenant, also for environments that Terraform does not manage |
 | `inventory/environment-groups/` | One file per environment group, with its rules |
-| `environments/` | The settings that were missing in the files you already have. Values and comments that are there stay the same |
+| `environments/` and `configuration/environment-groups` | The settings that were missing in the files you already have. Values and comments that are there stay the same |
 
 `inventory/` is an overview. A change there does not reach the tenant. In these files:
 
-- `otherSettings` and `otherRules` hold what Terraform cannot manage. Change that in the admin center.
+- `otherSettings` holds what the files of an environment cannot contain. Change that in the admin center.
+- `otherRules` holds the rules of a group that Terraform does not support. They go in the file of the group with the same name.
 - `notRead` names what the pipeline could not read. For *settings in Dataverse*, check that the enterprise application is an
   [application user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System
   Administrator in that environment.
@@ -93,23 +94,53 @@ A rule of a group applies to every environment in it, and locks that setting the
 | Sharing of canvas apps, solution checker, usage insights, maker welcome content | The profile in `policies/managed-environment/`, or `overrides` for one group |
 | Backup retention, AI-generated descriptions, generative AI, content security policy | The group itself |
 | Advanced connector policies | `policies/advanced-connector-policies/<group>.yaml` |
+| All other rules | `otherRules` of the group itself, see below |
 
-The pipeline does not change the files of a group. If the overview shows something under `rules` that you want to keep and
-that is not in your file, add it there.
+When a group sets a rule, remove the same setting from the files of its environments, such as `bingSearch` or
+`aipromptsenabled`. The check of the pull request names them.
 
-When a group sets `generativeAi`, remove `bingSearch` and `moveDataAcrossRegions` from the files of its environments. The
-check of the pull request names them.
+## The other rules of an environment group
 
-## Rules that stay in the admin center
+Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) supports 10 of
+the [28 rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the other 18
+through Microsoft's API, in a step of its own after Terraform:
 
-Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) does not
-support these rules of an environment group. You find their values under `otherRules`, and you change them by hand:
+```yaml
+    otherRules:
+      CopilotTranscripts:
+        BlockTranscriptRecordingForCopilotStudio: true
+      BlockUnmanagedCustomization:
+        IsLockdownOfUnmanagedCustomizationEnabled: true
+      Sharing (AuthoringBot):
+        CanShareWithSecurityGroups: excludeSharingToSecurityGroups
+```
 
-- **Copilot Studio:** access to transcripts, sharing of agents with editors and with viewers, knowledge sources, external
-  models, preview and experimental models, skills, sharing data with Viva Insights
-- **AI and cost:** AI prompts, AI-powered Copilot features, cost controls
-- **Apps and flows:** sharing of cloud flows, code apps, Power Apps component framework for canvas apps, release channel
-- **Solutions and makers:** unmanaged customizations, default deployment pipeline, maker guidelines
+The names are the ones that the API uses. Microsoft has no complete list of them, so there are two kinds:
 
-Some of these also exist as a setting of a single environment, such as AI prompts and transcripts. Those can be in the file of
-that environment, as long as its group has no rule for them.
+| Rule in the admin center | Name in `otherRules` | Settings |
+|---|---|---|
+| Accessing transcripts of agents | `CopilotTranscripts` | `BlockTranscriptRecordingForCopilotStudio`, `BlockAccessToSessionTranscriptsForCopilotStudio` |
+| AI prompts | `CopilotEnablePrompts` | `AiPromptsEnabled` |
+| AI-powered Copilot features | `CopilotFeaturesForMakers` | `PowerAppsMakerBotEnabled` |
+| Preview and experimental AI models | `AIBuilder` | `PaiPreviewScenarioEnabled` |
+| Power Apps component framework | `CanvasAppsCodeComponents` | `IsCustomControlsInCanvasAppsEnabled` |
+| Unmanaged customizations | `BlockUnmanagedCustomization` | `IsLockdownOfUnmanagedCustomizationEnabled` |
+| Sharing agents, Editor permissions | `Sharing (AuthoringBot)` | `CanShareWithSecurityGroups` |
+| Sharing agents, Viewer permissions | `Sharing (UsersBot)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
+| Sharing cloud flows | `Sharing (Flow)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
+| External models | `CopilotStudioExternalModels` | Read them first |
+| Power Apps code apps | `CodeAppsFeature` | Read them first |
+| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | Read them first |
+| Cost controls, default deployment pipeline, knowledge sources, maker guidelines, release channel, skills | Read them first | Read them first |
+
+**Read them first** means: set the rule once in the admin center, publish it, and run `export-settings`. The pull request then
+adds the rule to the file of the group, with the right names and values. After that you change it in the file. This also works
+for rules that Microsoft adds later.
+
+`CanShareWithSecurityGroups` is `noLimit`, `excludeSharingToSecurityGroups` or `disableSharing`. A `MaximumShareLimit` of -1
+means no limit.
+
+**The plan is in two parts.** Next to the Terraform plan, the run shows *Other group rules to change*, with the current and the
+new value. One approval covers both. If somebody changes a rule between the plan and the approval, the pipeline stops.
+
+**Removing a rule** from `otherRules` leaves it in the tenant as it is. Remove it in the admin center too.
