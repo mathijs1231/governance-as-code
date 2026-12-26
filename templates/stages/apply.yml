@@ -18,7 +18,10 @@ parameters:
 stages:
   - stage: Apply
     dependsOn: Plan
-    condition: and(succeeded(), eq(dependencies.Plan.outputs['Plan.terraform.hasChanges'], 'true'))
+    condition: >-
+      and(succeeded(), or(
+      eq(dependencies.Plan.outputs['Plan.terraform.hasChanges'], 'true'),
+      eq(dependencies.Plan.outputs['Plan.groupRules.hasChanges'], 'true')))
     jobs:
       - deployment: Apply
         environment: ${{ parameters.approvalEnvironment }}

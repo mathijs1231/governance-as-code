@@ -57,6 +57,7 @@ Edit the file, on a branch or directly in Azure Repos, and open a pull request.
 |---|---|
 | Name, description, group or [settings](settings.md) of an environment | `environments/<name>.yaml` |
 | Managed Environment settings of one group | `overrides` in `configuration/environment-groups/<group>.yaml` |
+| [Other rules](settings.md#the-other-rules-of-an-environment-group) of one group | `otherRules` in the same file |
 | Managed Environment settings of every group with a profile | `policies/managed-environment/<profile>.yaml` |
 | Connectors in a data policy | `dlp/policies/<group>.yaml` |
 | Connectors in an advanced connector policy | `policies/advanced-connector-policies/<group>.yaml` |

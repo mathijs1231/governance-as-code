@@ -16,8 +16,8 @@
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository, with persistCredentials.
 .PARAMETER AddToFiles
-    Also adds the settings to the files in environments/, so that Terraform manages them from then on. A setting that is
-    already in a file keeps the value of the file.
+    Also adds the settings to the files of the environments and environment groups, so that platform-provision manages them
+    from then on. A setting that is already in a file keeps the value of the file.
 #>
 [CmdletBinding()]
 param(
@@ -32,12 +32,14 @@ $root = (Resolve-Path $ConfigurationRoot).Path
 $powerApps = 'https://service.powerapps.com'
 $powerPlatform = 'https://api.powerplatform.com'
 $environmentsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments'
-$groupsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/environmentGroups'
+. (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 
 # The schema of the files decides which settings Terraform can manage.
 $schemaFile = Join-Path $PSScriptRoot '../../configuration/schemas/environment.schema.json'
 $organizationSettings = (Get-Content $schemaFile -Raw | ConvertFrom-Json -AsHashtable).properties.organizationSettings
 $organizationSchema = ConvertTo-Json $organizationSettings -Depth 20
+$groupDefinitions = (Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/environment-groups.schema.json') -Raw | ConvertFrom-Json -AsHashtable).'$defs'
+$otherRulesSchema = ConvertTo-Json @{ '$ref' = '#/$defs/otherRules'; '$defs' = $groupDefinitions } -Depth 20
 
 # Dataverse keeps these outside the organization table.
 $settingListNames = @(
@@ -49,7 +51,7 @@ $managedEnvironmentNames = @(
     'enableipbasedcookiebinding', 'enableipbasedfirewallrule', 'enableipbasedfirewallruleinauditmode', 'allowapplicationuseraccess'
     'allowmicrosofttrustedservicetags', 'allowediprangeforfirewall', 'allowedservicetagsforfirewall', 'reverseproxyipaddresses'
 )
-# The rules that configuration/environment-groups.yaml, its profiles and the advanced connector policies cover.
+# The rules that have their own place in the files. The others go in otherRules.
 $managedRules = @(
     'Sharing (App)', 'AdminDigest', 'SolutionChecker', 'MakerOnboarding', 'Lifecycle', 'Copilot (App)', 'GenerativeAISettings'
     'MakerOnboardingContent', 'ConnectorManagement', 'AdvancedConnectorPoliciesOnly', 'PowerAppsContentSecurityPolicy'
@@ -60,40 +62,6 @@ $noSetting = '^_|@|xml$|themedata$|^versionnumber$|^(current|next)\w*number$'
 $guid = '^\{?[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\}?$'
 
 # --- Reading ---------------------------------------------------------------------------------------------------------
-$tokens = @{}
-function Get-Header {
-    param([string] $Resource)
-
-    if (-not $tokens[$Resource]) {
-        $tokens[$Resource] = az account get-access-token --resource $Resource --query accessToken --output tsv
-    }
-    @{ Authorization = "Bearer $($tokens[$Resource])" }
-}
-
-function Read-Api {
-    param([string] $Uri, [string] $Resource)
-
-    $headers = Get-Header $Resource
-    for ($attempt = 1; ; $attempt++) {
-        try { return Invoke-RestMethod $Uri -Headers $headers } catch {
-            # Trying again only helps when the service is busy or cannot be reached, not when it refuses.
-            $status = [int]$_.Exception.Response.StatusCode
-            if ($attempt -eq 4 -or $status -in 400..428 -or $status -in 430..499) { throw }
-            Start-Sleep -Seconds (5 * $attempt)
-        }
-    }
-}
-
-function Read-List {
-    param([string] $Uri, [string] $Resource)
-
-    while ($Uri) {
-        $page = Read-Api $Uri $Resource
-        $page.value | Where-Object { $_ }
-        $Uri = $page.nextLink ?? $page.'@odata.nextLink'
-    }
-}
-
 # Runs a part of the export that may fail, for example because the pipeline identity has no access to one environment.
 function Read-Part {
     param([string] $Name, [System.Collections.Generic.List[string]] $NotRead, [scriptblock] $Script)
@@ -173,36 +141,83 @@ function Format-Value {
     "$Value"
 }
 
-# Adds the settings that a YAML file does not have yet, and returns their names. Works on the text, so that comments stay.
-function Add-Setting {
-    param([string] $Path, [System.Collections.IDictionary] $Settings)
+# Returns the lines of one setting. A list or a deeper object takes more than one line.
+function Format-Setting {
+    param([string] $Name, $Value, [string] $Indent)
 
-    $current = Get-Content $Path -Raw | ConvertFrom-Yaml
-    $lines = [System.Collections.Generic.List[string]]@(Get-Content $Path)
+    if ($Value -is [string] -or $Value -is [ValueType]) { return "$Indent${Name}: $(Format-Value $Value)" }
+    (ConvertTo-Yaml ([ordered]@{ $Name = $Value })).TrimEnd() -split "`r?`n" | ForEach-Object { "$Indent$_" }
+}
+
+# Adds the settings that a part of a YAML file does not have yet, and returns their names. Works on the lines, so that
+# comments stay. Current is what the part contains now, from line Start to End. Its settings start with Indent.
+function Add-Setting {
+    param(
+        [System.Collections.Generic.List[string]] $Lines, [int] $Start, [int] $End, [string] $Indent,
+        [System.Collections.IDictionary] $Current, [System.Collections.IDictionary] $Settings
+    )
+
     foreach ($name in $Settings.Keys) {
         $value = $Settings[$name]
+        $count = $Lines.Count
         if ($value -isnot [System.Collections.IDictionary]) {
-            if (-not $current.Contains($name)) { $lines.Add("${name}: $(Format-Value $value)"); $name }
+            if (-not $Current.Contains($name)) { $Lines.InsertRange($End, [string[]]@(Format-Setting $name $value $Indent)); $name }
+            $End += $Lines.Count - $count
             continue
         }
-        $missing = @($value.Keys | Where-Object { -not $current.Contains($name) -or $_ -notin $current[$name].Keys })
+        $missing = @($value.Keys | Where-Object { -not $Current.Contains($name) -or $_ -notin $Current[$name].Keys })
         if (-not $missing) { continue }
 
-        $indent = '  '
-        if ($current.Contains($name)) {
-            $header = $lines | Select-String "^${name}:\s*(#.*)?$" -CaseSensitive | Select-Object -First 1
-            if (-not $header) { Write-Host "  ! $name is on one line in $Path. Give each setting its own line to add the others."; continue }
-            # The block ends after its last indented line. LineNumber starts at 1, so it is the index of the next line.
-            $end = $header.LineNumber
-            for ($i = $end; $i -lt $lines.Count -and $lines[$i] -match '^(\s|#|$)'; $i++) {
-                if ($lines[$i] -match '^(\s+)[^\s#]') { $indent = $Matches[1]; $end = $i + 1 }
+        $deeper = "$Indent  "
+        $position = $End
+        if ($Current.Contains($name)) {
+            for ($header = $Start; $header -lt $End -and $Lines[$header] -cnotmatch "^$Indent${name}:\s*(#.*)?$"; $header++) { }
+            if ($header -eq $End) { Write-Host "  ! $name is on one line in the file. Give each setting its own line to add the others."; continue }
+            # The block ends after its last indented line.
+            $position = $header + 1
+            for ($i = $position; $i -lt $End -and $Lines[$i] -match "^($Indent\s|\s*#|\s*$)"; $i++) {
+                if ($Lines[$i] -match '^\s+[^\s#]') {
+                    if ($position -eq $header + 1) { $deeper = $Lines[$i] -replace '\S.*$' }
+                    $position = $i + 1
+                }
             }
         } else {
-            $lines.Add("${name}:")
-            $end = $lines.Count
+            $Lines.Insert($End, "$Indent${name}:")
+            $position = $End + 1
         }
-        $lines.InsertRange($end, [string[]]@($missing | ForEach-Object { "$indent${_}: $(Format-Value $value[$_])" }))
+        $Lines.InsertRange($position, [string[]]@($missing | ForEach-Object { Format-Setting $_ $value[$_] $deeper }))
         $missing | ForEach-Object { "$name.$_" }
+        $End += $Lines.Count - $count
+    }
+}
+
+function Add-EnvironmentSetting {
+    param([string] $Path, [System.Collections.IDictionary] $Settings)
+
+    $lines = [System.Collections.Generic.List[string]]@(Get-Content $Path)
+    Add-Setting $lines 0 $lines.Count '' (Get-Content $Path -Raw | ConvertFrom-Yaml) $Settings
+    Set-Content $Path $lines
+}
+
+# The same for one group in a list of groups.
+function Add-GroupSetting {
+    param([string] $Path, [string] $Key, [System.Collections.IDictionary] $Settings)
+
+    $lines = [System.Collections.Generic.List[string]]@(Get-Content $Path)
+    $current = (Get-Content $Path -Raw | ConvertFrom-Yaml)['groups'] | Where-Object { $_['key'] -eq $Key }
+    $first = $lines | Select-String '^(\s*)-(\s+)\S' | Select-Object -First 1
+    if (-not $first) { Write-Host "  ! The groups in $Path are on one line, so nothing was added to $Key."; return }
+    $dash = $first.Matches[0].Groups[1].Value
+    $indent = "$dash $($first.Matches[0].Groups[2].Value)"
+    for ($start = $first.LineNumber - 1; $start -lt $lines.Count; $start = $end) {
+        # A group ends before the next dash, without the comments and empty lines in between.
+        for ($end = $start + 1; $end -lt $lines.Count -and $lines[$end] -match "^($indent|\s*#|\s*$)"; $end++) { }
+        $last = $end
+        while ($lines[$last - 1] -match '^\s*(#.*)?$') { $last-- }
+        if ($lines[$start..($last - 1)] -match "^($dash-\s+|$indent)key:\s*['`"]?$Key['`"]?\s*(#.*)?$") {
+            Add-Setting $lines $start $last $indent $current $Settings
+            break
+        }
     }
     Set-Content $Path $lines
 }
@@ -216,14 +231,16 @@ $environmentFiles = foreach ($file in Get-ChildItem (Join-Path $root 'environmen
         Relative = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
     }
 }
-$groupKeys = @{}
+$groupFiles = @{}
 foreach ($file in Get-ChildItem (Join-Path $root 'configuration/environment-groups.yaml'), (Join-Path $root 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
-    foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml)['groups']) { $groupKeys[$group['displayName']] = $group['key'] }
+    foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml)['groups']) {
+        $groupFiles[$group['displayName']] = [pscustomobject]@{ Key = $group['key']; Path = $file.FullName; Data = $group }
+    }
 }
 
 # --- Read the tenant -------------------------------------------------------------------------------------------------
-$groups = @(Read-List "${groupsUri}?api-version=2021-04-01" $powerApps | Sort-Object displayName, id)
-$environments = @(Read-List "${environmentsUri}?api-version=2023-06-01" $powerApps | Sort-Object { $_.properties.displayName }, name)
+$groups = @(Get-EnvironmentGroup)
+$environments = @(Read-ApiList "${environmentsUri}?api-version=2023-06-01" $powerApps | Sort-Object { $_.properties.displayName }, name)
 Write-Host "Found $($environments.Count) environment(s) and $($groups.Count) environment group(s)."
 
 # The sign-in of the task is only good for new tokens during the first minutes, so all of them come first.
@@ -235,30 +252,24 @@ foreach ($resource in @($powerPlatform) + @($environments.properties.linkedEnvir
 # Everything is read before the first file changes. The overview is new every time, so what is gone also disappears there.
 $notReadAnywhere = [System.Collections.Generic.List[string]]::new()
 $overviews = [ordered]@{}
-# Groups that decide about Bing and moving data for their environments, or whose rules are unknown.
-$groupsWithAiRule = @()
-$taken = @($groupKeys.Values)
+$groupsToAdd = [ordered]@{}
+$notAdded = [System.Collections.Generic.List[string]]::new()
+# The settings that each group decides for its environments, so they cannot be in the file of one environment.
+$lockedByGroup = @{}
+$taken = @($groupFiles.Values.Key)
 foreach ($group in $groups) {
     Write-Host "Environment group $($group.displayName)"
     $notRead = [System.Collections.Generic.List[string]]::new()
-    $rules = [ordered]@{}
-    Read-Part 'rules' $notRead {
-        foreach ($parameter in (Read-List "$powerPlatform/governance/environmentGroups/$($group.id)/ruleSets?api-version=2024-10-01" $powerPlatform).parameters) {
-            $name = $parameter.resourceType -in $null, 'NotSpecified' ? $parameter.type : "$($parameter.type) ($($parameter.resourceType))"
-            $values = [ordered]@{}
-            foreach ($value in $parameter.value) { $values[$value.id] = $value.value }
-            $rules[$name] = $values
-        }
-    }
-    Read-Part 'rule-based policies' $notRead {
-        $policies = "$powerPlatform/governance/ruleBasedPolicies"
-        foreach ($assignment in Read-List "$policies/environmentGroups/$($group.id)/assignments?includeRuleSetCounts=true&api-version=2024-10-01" $powerPlatform) {
-            foreach ($rule in (Read-Api "$policies/$($assignment.policyId)?api-version=2024-10-01" $powerPlatform).ruleSets) { $rules[$rule.id] = $rule.inputs }
-        }
-    }
-    if ($notRead.Count -or $rules.Contains('GenerativeAISettings')) { $groupsWithAiRule += $group.id }
+    $ruleSet = Read-Part 'rules' $notRead { Get-GroupRuleSet $group.id }
+    $policy = Read-Part 'rule-based policies' $notRead { Get-GroupPolicy $group.id }
+    $rules = Get-RuleValue $ruleSet $policy
+    $lockedByGroup[$group.id] = @(
+        foreach ($values in $rules.Values) { $values.Keys }
+        if ($notRead.Count -or $rules.Contains('GenerativeAISettings')) { 'moveDataAcrossRegions', 'bingSearch' }
+    )
 
-    $key = $groupKeys[$group.displayName]
+    $file = $groupFiles[$group.displayName]
+    $key = $file.Key
     $name = $key ?? (ConvertTo-FileName $group.displayName $group.id $taken)
     $taken += $name
     $managed = [ordered]@{}
@@ -275,6 +286,30 @@ foreach ($group in $groups) {
         notRead            = $notRead
     }
     $notRead | ForEach-Object { $notReadAnywhere.Add("$($group.displayName): $_") }
+
+    if ($file) {
+        $settings = [ordered]@{}
+        if ($rules['Lifecycle'].RetentionPeriod -match '^(7|14|21|28)\.') { $settings.backupRetentionDays = [int]$Matches[1] }
+        if ($rules['Copilot (App)'].Count) { $settings.aiGeneratedDescriptions = $rules['Copilot (App)'].DisableAiGeneratedDescriptions -ne 'true' }
+        if ($rules['GenerativeAISettings'].Count -eq 2) {
+            $settings.generativeAi = [ordered]@{
+                bingSearch            = $rules['GenerativeAISettings'].bingChatEnabled -eq 'true'
+                moveDataAcrossRegions = $rules['GenerativeAISettings'].crossGeoCopilotDataMovementEnabled -eq 'true'
+            }
+        }
+        $settings.otherRules = [ordered]@{}
+        foreach ($rule in $other.Keys) {
+            $values = [ordered]@{}
+            foreach ($setting in $other[$rule].Keys | Where-Object { $null -ne $other[$rule][$_] }) { $values[$setting] = $other[$rule][$setting] }
+            if (-not $values.Count) { continue }
+            if (Test-Json -Json (ConvertTo-Json @{ $rule = $values } -Depth 20) -Schema $otherRulesSchema -ErrorAction Ignore) { $settings.otherRules[$rule] = $values }
+            else { $notAdded.Add("$($group.displayName): the rule $rule. Its values have a form that the files do not accept.") }
+        }
+        $groupsToAdd[$group.displayName] = $settings
+        if ($rules.Contains('PowerAppsContentSecurityPolicy') -and -not $file.Data.Contains('contentSecurityPolicy')) {
+            $notAdded.Add("$($group.displayName): the content security policy. Add ``contentSecurityPolicy`` yourself, with the values in ``inventory/environment-groups/$name.yaml``.")
+        }
+    }
 }
 
 $toAdd = [ordered]@{}
@@ -284,7 +319,7 @@ foreach ($listed in $environments) {
     $notRead = [System.Collections.Generic.List[string]]::new()
     # The list leaves out some settings.
     $details = Read-Part 'details' $notRead {
-        Read-Api "$environmentsUri/$($listed.name)?`$expand=properties/billingPolicy,properties/copilotPolicies&api-version=2023-06-01" $powerApps
+        Invoke-Api "$environmentsUri/$($listed.name)?`$expand=properties/billingPolicy,properties/copilotPolicies&api-version=2023-06-01" $powerApps
     }
     $environment = $details ?? $listed
     $properties = $environment.properties
@@ -310,15 +345,15 @@ foreach ($listed in $environments) {
 
     $other = [ordered]@{ managedEnvironment = Select-Setting $properties.governanceConfiguration.settings.extendedSettings }
     Read-Part 'settings in the Power Platform API' $notRead {
-        $response = Read-Api "$powerPlatform/environmentmanagement/environments/$($environment.name)/settings?api-version=2024-10-01" $powerPlatform
+        $response = Invoke-Api "$powerPlatform/environmentmanagement/environments/$($environment.name)/settings?api-version=2024-10-01" $powerPlatform
         $other.powerPlatform = Select-Setting ($response.objectResult | Select-Object -First 1) -Except 'id', 'tenantId'
     }
     if ($dataverse.instanceUrl) {
         Read-Part 'settings in Dataverse' $notRead {
             $url = $dataverse.instanceUrl.TrimEnd('/')
-            $organization = (Read-Api "$url/api/data/v9.2/organizations" $url).value | Select-Object -First 1
+            $organization = (Invoke-Api "$url/api/data/v9.2/organizations" $url).value | Select-Object -First 1
             $settingList = @{}
-            foreach ($setting in (Read-Api "$url/api/data/v9.2/RetrieveSettingList()" $url).SettingDetailCollection) { $settingList[$setting.Name] = $setting.Value }
+            foreach ($setting in (Invoke-Api "$url/api/data/v9.2/RetrieveSettingList()" $url).SettingDetailCollection) { $settingList[$setting.Name] = $setting.Value }
             $supported = Select-OrganizationSetting $organization $settingList $isManaged
             if ($supported.Count) { $settings.organizationSettings = $supported }
             $other.dataverse = Select-Setting $organization -Except @($supported.Keys)
@@ -340,7 +375,7 @@ foreach ($listed in $environments) {
         domain           = $dataverse.domainName
         language         = $dataverse.baseLanguage
         securityGroup    = $dataverse.securityGroupId
-        environmentGroup = $group ? ($groupKeys[$group.displayName] ?? $group.displayName) : $null
+        environmentGroup = $group ? ($groupFiles[$group.displayName].Key ?? $group.displayName) : $null
     }
     foreach ($setting in $settings.Keys) { $overview[$setting] = $settings[$setting] }
     foreach ($part in @($other.Keys)) { if (-not $other[$part].Count) { $other.Remove($part) } }
@@ -350,12 +385,10 @@ foreach ($listed in $environments) {
     $notRead | ForEach-Object { $notReadAnywhere.Add("$($properties.displayName): $_") }
 
     if ($file) {
-        # A rule of the group locks these two for its environments, so they cannot be in the file of one environment.
-        if ($settings.generativeAi -and $group.id -in $groupsWithAiRule) {
-            $settings.generativeAi = [ordered]@{}
-            foreach ($name in $generativeAi.Keys) {
-                if ($name -notin 'moveDataAcrossRegions', 'bingSearch') { $settings.generativeAi[$name] = $generativeAi[$name] }
-            }
+        foreach ($part in 'generativeAi', 'organizationSettings' | Where-Object { $group -and $settings[$_] }) {
+            $free = [ordered]@{}
+            foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] }) { $free[$name] = $settings[$part][$name] }
+            $settings[$part] = $free
         }
         $toAdd[$file.Path] = $settings
     }
@@ -369,8 +402,13 @@ foreach ($path in $overviews.Keys) { Write-Overview $path $overviews[$path] }
 $added = [ordered]@{}
 if ($AddToFiles) {
     foreach ($path in $toAdd.Keys) {
-        $names = @(Add-Setting $path $toAdd[$path])
-        if ($names) { $added[[System.IO.Path]::GetRelativePath($root, $path).Replace('\', '/')] = $names }
+        $names = @(Add-EnvironmentSetting $path $toAdd[$path])
+        if ($names) { $added[[System.IO.Path]::GetRelativePath($root, $path).Replace('\', '/')] += $names }
+    }
+    foreach ($name in $groupsToAdd.Keys) {
+        $file = $groupFiles[$name]
+        $names = @(Add-GroupSetting $file.Path $file.Key $groupsToAdd[$name])
+        if ($names) { $added[[System.IO.Path]::GetRelativePath($root, $file.Path).Replace('\', '/')] += $names }
     }
     if ($added.Count) { & (Join-Path $PSScriptRoot '../validation/Test-Configuration.ps1') -ConfigurationRoot $root }
 }
@@ -387,10 +425,16 @@ $description = @(
     '`inventory/` is an overview. A change there does not reach the tenant.'
     if ($added.Count) {
         ''
-        'These files now also contain the current settings, so Terraform manages them after the merge:'
+        'These files now also contain the current settings, so platform-provision manages them after the merge:'
         ''
         $added.Keys | Select-Object -First 20 | ForEach-Object { "- ``$_``: $($added[$_].Count) setting(s)" }
         if ($added.Count -gt 20) { "- and $($added.Count - 20) more" }
+    }
+    if ($AddToFiles -and $notAdded.Count) {
+        ''
+        'These are in the tenant, but not in the files. The next apply can remove a content security policy that is not in the files:'
+        ''
+        $notAdded | ForEach-Object { "- $_" }
     }
     if ($notReadAnywhere.Count) {
         ''
