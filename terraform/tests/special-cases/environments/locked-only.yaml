@@ -1,0 +1,9 @@
+displayName: Contoso Locked Only
+description: Environment without a setting that can be sent, used by the tests
+stage: dev
+type: Sandbox
+domain: contoso-locked-only
+environmentGroup: locked
+securityGroup: 11111111-1111-1111-1111-111111111111
+organizationSettings:
+  EnableCopilotAnswerControl: true

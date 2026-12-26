@@ -282,6 +282,14 @@ Describe 'Test-Configuration.ps1' {
             }
         }
         @{
+            Name = 'a setting that Terraform can only send together with one that the group locks'
+            Expected = "! environments/dev.yaml: Terraform leaves out EnableCopilotAnswerControl, appcopilotenabled.*AiPromptsEnabled*'agents-nonprod' locks.*"
+            Change = {
+                Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  EnableCopilotAnswerControl: true`n  appcopilotenabled: 0"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
+            }
+        }
+        @{
             Name = 'a rule that the client has set to warning'; Expected = '! GAC002 environments/test.yaml*'
             Change = {
                 Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' ''
