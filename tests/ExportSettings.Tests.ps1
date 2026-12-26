@@ -125,7 +125,13 @@ Describe 'Export-Settings.ps1' {
             "$api/governance/ruleBasedPolicies/environmentGroups/$handMadeGroup/assignments" = @{ value = @() }
             "$api/governance/ruleBasedPolicies/p1"                                         = @{
                 ruleSets = @(
-                    @{ id = 'ConnectorManagement'; version = '1.0'; inputs = @{ AllowedConnectorList = @(@{ AllowedConnector = 'shared_teams' }) } }
+                    @{ id = 'ConnectorManagement'; version = '1.0'; inputs = @{
+                            AllowedConnectorList = @(
+                                @{ AllowedConnector = '/providers/Microsoft.PowerApps/apis/shared_teams'; AllowedActionsMode = 'AllAllowed'; AllowedConnectionTypesMode = 'AllAllowed' }
+                                @{ AllowedConnector = '/providers/Microsoft.PowerApps/apis/shared_sharepointonline'; AllowedActionsMode = 'SomeAllowed'; AllowedActions = @('GetItems', 'GetItem') }
+                            )
+                        }
+                    }
                     @{ id = 'CopilotEnablePrompts'; version = '1.0'; inputs = @{ AiPromptsEnabled = $true } }
                     @{ id = 'BlockUnmanagedCustomization'; version = '1.0'; inputs = @{ IsLockdownOfUnmanagedCustomizationEnabled = 'yes' } }
                     @{ id = 'NothingInHere'; version = '1.0'; inputs = @{ Value = $null } }
@@ -236,15 +242,59 @@ Describe 'Export-Settings.ps1' {
 
     It 'adds rules to a group in the middle of a list, and names what it leaves out' {
         $tenant['https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/environmentGroups'].value[0].displayName = 'GaC Agents Acceptance'
-        $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets += @{ id = 'PowerAppsContentSecurityPolicy'; version = '1.0'; inputs = @{ IsContentSecurityPolicyEnabled = $true } }
+        # Strict mode without sources is something that the provider does not see.
+        $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets += @{ id = 'PowerAppsContentSecurityPolicy'; version = '1.0'; inputs = @{ IsContentSecurityPolicyEnabled = $true; ContentSecurityPolicyOptions = 1 } }
+        $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets[0].inputs.AllowedConnectorList = @()
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
         $groups = (Get-Exported 'configuration/environment-groups.yaml')['groups']
         $groups.Count | Should -Be 3
         $groups[1]['otherRules'].Count | Should -Be 3
         $groups[2]['otherRules'].Count | Should -Be 2 -Because 'only the group in the middle changes'
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
-            $Method -eq 'Post' -and $Body -like '*GaC Agents Acceptance: the content security policy*' -and $Body -like '*GaC Agents Acceptance: the rule BlockUnmanagedCustomization*' -and $Body -like '*configuration/environment-groups.yaml*'
+            $Method -eq 'Post' -and $Body -like '*GaC Agents Acceptance: the content security policy*' -and $Body -like '*GaC Agents Acceptance: the advanced connector policy*' -and
+             $Body -like '*GaC Agents Acceptance: the rule BlockUnmanagedCustomization*' -and $Body -like '*configuration/environment-groups.yaml*'
         }
+    }
+
+    It 'adds the connector policy and the content security policy that Terraform would remove otherwise' {
+        $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets += @(
+            @{ id = 'AdvancedConnectorPoliciesOnly'; version = '1.0'; inputs = @{ EnableAdvancedConnectorPoliciesOnly = $true } }
+            @{ id = 'PowerAppsContentSecurityPolicy'; version = '1.0'; inputs = @{
+                    IsContentSecurityPolicyEnabled = $false; IsContentSecurityPolicyEnabledForCanvas = $true; IsContentSecurityPolicyEnabledForCodeApps = $true
+                    ContentSecurityPolicyConfiguration = '{}'; ContentSecurityPolicyConfigurationForCodeApps = ''; ContentSecurityPolicyOptions = 8
+                    ContentSecurityPolicyConfigurationForCanvas = '{"Img-Src":{"sources":[{"source":"https://contoso.com"}]},"Frame-Ancestor":{"sources":[{"source":"''self''"},{"source":"https://*.contoso.com"}]}}'
+                    ContentSecurityPolicyReportUri = 'https://contoso.com/csp'; ContentSecurityPolicyReportingEndpoint = $null
+                }
+            }
+        )
+        git -C $client rm --quiet policies/advanced-connector-policies/agents-prod.yaml
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'No connector policy'
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+
+        $policy = Get-Exported 'policies/advanced-connector-policies/agents-prod.yaml'
+        $policy['environmentGroup'] | Should -Be 'agents-prod'
+        $policy['enforceAdvancedConnectorPoliciesOnly'] | Should -BeTrue
+        $policy['allowedConnectors'].connector | Should -Be 'shared_teams', 'shared_sharepointonline' -Because 'Terraform compares the order too'
+        $policy['allowedConnectors'][0].Keys | Should -Not -Contain 'actions'
+        $policy['allowedConnectors'][1].actions | Should -Be 'GetItems', 'GetItem'
+
+        $security = (Get-Exported 'configuration/environment-groups.yaml')['groups'][2]['contentSecurityPolicy']
+        ConvertTo-Json $security -Depth 5 -Compress | ConvertFrom-Json -AsHashtable | ForEach-Object {
+            $_.modelDrivenApps.Keys | Should -Be 'enabled'
+            $_.modelDrivenApps.enabled | Should -BeFalse
+            $_.canvasApps.strict | Should -BeTrue
+            $_.canvasApps.sources.imgSrc | Should -Be 'https://contoso.com'
+            $_.canvasApps.sources.frameAncestor | Should -Be "'self'", 'https://*.contoso.com'
+            $_.codeApps.Keys | Should -Be 'enabled'
+            $_.codeApps.enabled | Should -BeTrue
+            $_.reportUri | Should -Be 'https://contoso.com/csp'
+            $_.Keys | Should -Not -Contain 'reportingEndpoint'
+        }
+    }
+
+    It 'keeps the connector policy that is already in the files' {
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        git -C $remote diff --name-only main export-settings/7 | Should -Not -Contain 'policies/advanced-connector-policies/agents-prod.yaml'
     }
 
     It 'never writes keys, IDs of rows or dates' {

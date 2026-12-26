@@ -17,7 +17,8 @@
     Checkout of the client's repository, with persistCredentials.
 .PARAMETER AddToFiles
     Also adds the settings to the files of the environments and environment groups, so that platform-provision manages them
-    from then on. A setting that is already in a file keeps the value of the file.
+    from then on. A setting that is already in a file keeps the value of the file. The advanced connector policy of a group
+    gets a file of its own when it has none yet.
 #>
 [CmdletBinding()]
 param(
@@ -38,8 +39,11 @@ $environmentsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAp
 $schemaFile = Join-Path $PSScriptRoot '../../configuration/schemas/environment.schema.json'
 $organizationSettings = (Get-Content $schemaFile -Raw | ConvertFrom-Json -AsHashtable).properties.organizationSettings
 $organizationSchema = ConvertTo-Json $organizationSettings -Depth 20
-$groupDefinitions = (Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/environment-groups.schema.json') -Raw | ConvertFrom-Json -AsHashtable).'$defs'
-$otherRulesSchema = ConvertTo-Json @{ '$ref' = '#/$defs/otherRules'; '$defs' = $groupDefinitions } -Depth 20
+$groupSchema = Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/environment-groups.schema.json') -Raw | ConvertFrom-Json -AsHashtable
+$definitions = @{ '$defs' = $groupSchema.'$defs' }
+$otherRulesSchema = ConvertTo-Json ($definitions + @{ '$ref' = '#/$defs/otherRules' }) -Depth 20
+$securityPolicySchema = ConvertTo-Json ($definitions + $groupSchema.properties.groups.items.properties.contentSecurityPolicy) -Depth 20
+$connectorPolicySchema = Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/acp.schema.json') -Raw
 
 # Dataverse keeps these outside the organization table.
 $settingListNames = @(
@@ -105,6 +109,50 @@ function Select-OrganizationSetting {
         if (Test-Json -Json $json -Schema $organizationSchema -ErrorAction Ignore) { $result[$name] = $value }
         else { Write-Host "  ! $name is '$value', which Terraform does not accept. It stays out of the files." }
     }
+    $result
+}
+
+# Returns the connector policy of a group in the format of policies/advanced-connector-policies/.
+function ConvertTo-ConnectorPolicy {
+    param([string] $GroupKey, [System.Collections.IDictionary] $Rules)
+
+    [ordered]@{
+        environmentGroup                     = $GroupKey
+        enforceAdvancedConnectorPoliciesOnly = [bool]$Rules['AdvancedConnectorPoliciesOnly'].EnableAdvancedConnectorPoliciesOnly
+        # In the order of the service, because Terraform sees another order as a change.
+        allowedConnectors                    = @(
+            foreach ($allowed in $Rules['ConnectorManagement'].AllowedConnectorList) {
+                $connector = [ordered]@{ connector = $allowed.AllowedConnector -replace '^.*/' }
+                if ($allowed.AllowedActionsMode -eq 'SomeAllowed') { $connector.actions = @($allowed.AllowedActions) }
+                $connector
+            }
+        )
+    }
+}
+
+# Returns the content security policy of a group in the format of contentSecurityPolicy.
+function ConvertTo-ContentSecurityPolicy {
+    param([System.Collections.IDictionary] $Rule)
+
+    $result = [ordered]@{}
+    # The number is the bit for strict mode. Code apps do not have that.
+    foreach ($app in @('modelDrivenApps', '', 1), @('canvasApps', 'ForCanvas', 8), @('codeApps', 'ForCodeApps', 0)) {
+        $name, $suffix, $strictBit = $app
+        $result[$name] = [ordered]@{ enabled = [bool]$Rule["IsContentSecurityPolicyEnabled$suffix"] }
+        if ([int]$Rule.ContentSecurityPolicyOptions -band $strictBit) { $result[$name].strict = $true }
+        $json = $Rule["ContentSecurityPolicyConfiguration$suffix"]
+        $directives = $json ? (ConvertFrom-Json $json -AsHashtable) : @{}
+        if (-not $directives.Count) { continue }
+        $result[$name].sources = [ordered]@{}
+        foreach ($directive in $directives.Keys | Sort-Object) {
+            # Img-Src becomes imgSrc.
+            $first, $second = $directive.ToLowerInvariant() -split '-', 2
+            $key = $first + [cultureinfo]::InvariantCulture.TextInfo.ToTitleCase("$second")
+            $result[$name].sources[$key] = @($directives[$directive].sources | ForEach-Object source)
+        }
+    }
+    if ($Rule.ContentSecurityPolicyReportUri) { $result.reportUri = $Rule.ContentSecurityPolicyReportUri }
+    if ($Rule.ContentSecurityPolicyReportingEndpoint) { $result.reportingEndpoint = $Rule.ContentSecurityPolicyReportingEndpoint }
     $result
 }
 
@@ -238,6 +286,14 @@ foreach ($file in Get-ChildItem (Join-Path $root 'configuration/environment-grou
     }
 }
 
+$connectorPolicyFolder = 'policies/advanced-connector-policies'
+$groupsWithConnectorPolicy = @(
+    foreach ($file in Get-ChildItem (Join-Path $root "$connectorPolicyFolder/*.yaml") -ErrorAction Ignore) {
+        $file.BaseName
+        (Get-Content $file -Raw | ConvertFrom-Yaml)['environmentGroup']
+    }
+)
+
 # --- Read the tenant -------------------------------------------------------------------------------------------------
 $groups = @(Get-EnvironmentGroup)
 $environments = @(Read-ApiList "${environmentsUri}?api-version=2023-06-01" $powerApps | Sort-Object { $_.properties.displayName }, name)
@@ -253,6 +309,7 @@ foreach ($resource in @($powerPlatform) + @($environments.properties.linkedEnvir
 $notReadAnywhere = [System.Collections.Generic.List[string]]::new()
 $overviews = [ordered]@{}
 $groupsToAdd = [ordered]@{}
+$connectorPoliciesToAdd = [ordered]@{}
 $notAdded = [System.Collections.Generic.List[string]]::new()
 # The settings that each group decides for its environments, so they cannot be in the file of one environment.
 $lockedByGroup = @{}
@@ -305,9 +362,21 @@ foreach ($group in $groups) {
             if (Test-Json -Json (ConvertTo-Json @{ $rule = $values } -Depth 20) -Schema $otherRulesSchema -ErrorAction Ignore) { $settings.otherRules[$rule] = $values }
             else { $notAdded.Add("$($group.displayName): the rule $rule. Its values have a form that the files do not accept.") }
         }
+        if ($rules.Contains('PowerAppsContentSecurityPolicy')) {
+            $securityPolicy = ConvertTo-ContentSecurityPolicy $rules['PowerAppsContentSecurityPolicy']
+            if (Test-Json -Json (ConvertTo-Json $securityPolicy -Depth 20) -Schema $securityPolicySchema -ErrorAction Ignore) { $settings.contentSecurityPolicy = $securityPolicy }
+            elseif (-not $file.Data.Contains('contentSecurityPolicy')) {
+                $notAdded.Add("$($group.displayName): the content security policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
+            }
+        }
         $groupsToAdd[$group.displayName] = $settings
-        if ($rules.Contains('PowerAppsContentSecurityPolicy') -and -not $file.Data.Contains('contentSecurityPolicy')) {
-            $notAdded.Add("$($group.displayName): the content security policy. Add ``contentSecurityPolicy`` yourself, with the values in ``inventory/environment-groups/$name.yaml``.")
+        $connectorPolicy = ConvertTo-ConnectorPolicy $key $rules
+        if ($key -notin $groupsWithConnectorPolicy -and ($rules.Contains('ConnectorManagement') -or $connectorPolicy.enforceAdvancedConnectorPoliciesOnly)) {
+            if (Test-Json -Json (ConvertTo-Json $connectorPolicy -Depth 20) -Schema $connectorPolicySchema -ErrorAction Ignore) {
+                $connectorPoliciesToAdd["$connectorPolicyFolder/$key.yaml"] = $connectorPolicy
+            } else {
+                $notAdded.Add("$($group.displayName): the advanced connector policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
+            }
         }
     }
 }
@@ -410,6 +479,12 @@ if ($AddToFiles) {
         $names = @(Add-GroupSetting $file.Path $file.Key $groupsToAdd[$name])
         if ($names) { $added[[System.IO.Path]::GetRelativePath($root, $file.Path).Replace('\', '/')] += $names }
     }
+    foreach ($path in $connectorPoliciesToAdd.Keys) {
+        $null = New-Item (Join-Path $root $connectorPolicyFolder) -ItemType Directory -Force
+        '# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/acp.schema.json',
+        (ConvertTo-Yaml $connectorPoliciesToAdd[$path] -Options WithIndentedSequences).TrimEnd() | Set-Content (Join-Path $root $path)
+        $added[$path] = @($connectorPoliciesToAdd[$path].Keys)
+    }
     if ($added.Count) { & (Join-Path $PSScriptRoot '../validation/Test-Configuration.ps1') -ConfigurationRoot $root }
 }
 
@@ -432,7 +507,7 @@ $description = @(
     }
     if ($AddToFiles -and $notAdded.Count) {
         ''
-        'These are in the tenant, but not in the files. The next apply can remove a content security policy that is not in the files:'
+        'These are in the tenant, but not in the files. The next apply can remove a connector policy or content security policy that is not in the files:'
         ''
         $notAdded | ForEach-Object { "- $_" }
     }
