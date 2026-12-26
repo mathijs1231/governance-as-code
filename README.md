@@ -37,8 +37,8 @@ request with an overview, and adds the settings to the YAML files so that you ca
 
 1. You change a YAML file, or let `new-environments` create the files, and open a pull request in the client's repository.
 2. `pr-validate` checks the files and adds the Terraform plan to the run, so reviewers see what would change.
-3. After the merge, `platform-provision` makes a new plan and waits for approval. The plan also covers the group rules that
-   Terraform does not support.
+3. After the merge, `platform-provision` makes a new plan and waits for approval. The plan also covers the group rules and
+   environment settings that Terraform cannot set.
 4. After approval it applies exactly that plan, and keeps the plan and the log as evidence.
 
 `platform-provision` also runs every day. If somebody changed the tenant by hand, or an exception expired, it asks for

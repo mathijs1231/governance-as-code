@@ -39,6 +39,40 @@ function Read-ApiList {
     }
 }
 
+# --- Environments and their settings ---------------------------------------------------------------------------------
+$environmentsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments'
+
+# Dataverse keeps these outside the organization table.
+$settingListNames = @(
+    'EnableCopilotAnswerControl', 'appcopilotenabled', 'FormPredictEnabled', 'FormPredictSmartPasteEnabledOnByDefault'
+    'FormFillBarUXEnabled', 'NLGridSearchSetting', 'NLChartDataVisualizationSetting'
+)
+# Microsoft's Terraform provider sends the settings of each of these lists together, see setting_blocks in
+# terraform/environments.tf. The service refuses the second list for an environment that is not managed.
+$featureNames = $settingListNames + @(
+    'blockaccesstosessiontranscriptsforcopilotstudio', 'blocktranscriptrecordingforcopilotstudio'
+    'enablecopilotstudiosharedatawithvivainsights', 'enablecopilotstudiocrossgeosharedatawithvivainsights'
+    'paipreviewscenarioenabled', 'aipromptsenabled', 'powerappsmakerbotenabled', 'iscustomcontrolsincanvasappsenabled'
+)
+$managedEnvironmentNames = @(
+    'enableipbasedcookiebinding', 'enableipbasedfirewallrule', 'enableipbasedfirewallruleinauditmode', 'allowapplicationuseraccess'
+    'allowmicrosofttrustedservicetags', 'allowediprangeforfirewall', 'allowedservicetagsforfirewall', 'reverseproxyipaddresses'
+)
+
+function Get-Environment {
+    Read-ApiList "${environmentsUri}?api-version=2023-06-01" 'https://service.powerapps.com' | Sort-Object { $_.properties.displayName }, name
+}
+
+# Returns the row of the organization table and the settings that Dataverse keeps outside it, by name.
+function Get-DataverseSetting {
+    param([string] $Url)
+
+    $organization = (Invoke-Api "$Url/api/data/v9.2/organizations" $Url).value | Select-Object -First 1
+    $settingList = @{}
+    foreach ($setting in (Invoke-Api "$Url/api/data/v9.2/RetrieveSettingList()" $Url).SettingDetailCollection) { $settingList[$setting.Name] = $setting.Value }
+    [pscustomobject]@{ Organization = $organization; SettingList = $settingList }
+}
+
 # --- Environment groups and their rules ------------------------------------------------------------------------------
 # Microsoft keeps the rules of a group in two places: the older ones in a rule set and the newer ones in a policy.
 # In the files, a rule of a rule set is called "Type" or "Type (ResourceType)", and a rule of a policy has its own ID.

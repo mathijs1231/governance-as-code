@@ -42,10 +42,10 @@ Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settin
 without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
 
 **In an environment group**, Microsoft refuses a change to a setting that a rule of the group locks, even when the value is the
-same. Terraform then leaves out all settings that go together with it. When the group decides about AI prompts, for example,
-`appcopilotenabled` in the file of the environment is not applied either. The check of the pull request names these settings, and
-they stay as they are in the tenant. When something else changes in that environment, the plan shows them as *(known after
-apply)*. That means that Terraform does not send them.
+same. Terraform then has to leave out all settings that go together with it. When the group decides about AI prompts, for
+example, that also goes for `appcopilotenabled`. `platform-provision` sets those in a step of its own after Terraform, and the
+run shows them as *Other environment settings to change*. You do not have to do anything for this. When something else changes in
+that environment, the Terraform plan shows them as *(known after apply)*, which means that Terraform does not send them.
 
 ```yaml
 updateCadence: Moderate
@@ -156,7 +156,8 @@ for rules that Microsoft adds later.
 `CanShareWithSecurityGroups` is `noLimit`, `excludeSharingToSecurityGroups` or `disableSharing`. A `MaximumShareLimit` of -1
 means no limit.
 
-**The plan is in two parts.** Next to the Terraform plan, the run shows *Other group rules to change*, with the current and the
-new value. One approval covers both. If somebody changes a rule between the plan and the approval, the pipeline stops.
+**The plan has more than one part.** Next to the Terraform plan, the run shows *Other group rules to change*, with the current
+and the new value. One approval covers everything. If somebody changes a rule between the plan and the approval, the pipeline
+stops.
 
 **Removing a rule** from `otherRules` leaves it in the tenant as it is. Remove it in the admin center too.

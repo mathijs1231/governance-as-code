@@ -27,15 +27,19 @@ same:
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
+| Compare the environment settings that Terraform leaves out | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
 | Approve | Check on the Azure DevOps environment | None |
 | Apply the saved plan | `Invoke-Terraform.ps1` in the Apply stage | Writes |
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
+| Set those environment settings | `Invoke-EnvironmentSetting.ps1` in the Apply stage | Writes |
 
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
 Terraform rejects the plan and the pipeline has to run again.
 
-The group rules in `otherRules` have no Terraform state. The script compares the files with the tenant itself, saves the
-differences next to the Terraform plan, and stops in the Apply stage if a value is no longer what the plan showed.
+The group rules in `otherRules` have no Terraform state, and neither have the settings of an environment that Terraform leaves
+out because its group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
+compare the files with the tenant themselves, save the differences next to the Terraform plan, and stop in the Apply stage if a
+value is no longer what the plan showed.
 
 ## The YAML files
 

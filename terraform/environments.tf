@@ -220,7 +220,7 @@ locals {
 
   # The provider sends the settings of each of these lists together. An environment only gets the ones that its file uses.
   # The service refuses all of them when a rule of the group locks one, even when the value is the same. It also refuses
-  # the security settings for an environment that is not managed.
+  # the security settings for an environment that is not managed. Invoke-EnvironmentSetting.ps1 sets what is left out.
   setting_blocks = {
     features = [
       "blockaccesstosessiontranscriptsforcopilotstudio", "blocktranscriptrecordingforcopilotstudio",

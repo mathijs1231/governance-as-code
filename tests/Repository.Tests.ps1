@@ -98,13 +98,13 @@ Describe 'Terraform code' {
         [regex]::Matches($code, '(?<!\w)settings\.([a-z0-9]+)\b') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique | Should -Be $settings
     }
 
-    It 'has the same settings in the block <Block> as the check of the configuration' -ForEach @(
-        @{ Block = 'features'; Variable = 'featureSettings' }
-        @{ Block = 'security'; Variable = 'managedEnvironmentSettings' }
+    It 'has the same settings in the block <Block> as the script for what Terraform leaves out' -ForEach @(
+        @{ Block = 'features'; Variable = 'featureNames' }
+        @{ Block = 'security'; Variable = 'managedEnvironmentNames' }
     ) {
-        $check = Get-Content (Join-Path $PSScriptRoot '../scripts/validation/Test-Configuration.ps1') -Raw
-        $pattern = [regex]::Match($check, "(?m)^\`$$Variable = '(.+)'").Groups[1].Value
+        . (Join-Path $PSScriptRoot '../scripts/pipeline/PowerPlatformApi.ps1')
         $list = [regex]::Match($code, "(?s)$Block\s+= \[.*?\]").Value
-        [regex]::Matches($list, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object | Should -Be @($settings -match $pattern)
+        [regex]::Matches($list, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object |
+            Should -Be ((Get-Variable $Variable -ValueOnly).ToLowerInvariant() | Sort-Object)
     }
 }
