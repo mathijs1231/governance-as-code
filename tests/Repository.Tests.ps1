@@ -88,19 +88,23 @@ Describe 'Pipeline files' {
 }
 
 Describe 'Terraform code' {
-    It 'has a block for every setting of an environment that the schema allows' {
+    BeforeAll {
         $schema = Get-Content (Join-Path $PSScriptRoot '../configuration/schemas/environment.schema.json') -Raw | ConvertFrom-Json -AsHashtable
+        $settings = $schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() | Sort-Object
         $code = Get-Content (Join-Path $PSScriptRoot '../terraform/environments.tf') -Raw
-        $blocks = [regex]::Match($code, '(?s)setting_blocks = \{.*?settings_of_group').Value
-        [regex]::Matches($blocks, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object |
-            Should -Be @($schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() | Sort-Object)
+    }
 
+    It 'sends every setting of an environment that the schema allows' {
+        [regex]::Matches($code, '(?<!\w)settings\.([a-z0-9]+)\b') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique | Should -Be $settings
+    }
+
+    It 'has the same settings in the block <Block> as the check of the configuration' -ForEach @(
+        @{ Block = 'features'; Variable = 'featureSettings' }
+        @{ Block = 'security'; Variable = 'managedEnvironmentSettings' }
+    ) {
         $check = Get-Content (Join-Path $PSScriptRoot '../scripts/validation/Test-Configuration.ps1') -Raw
-        foreach ($block in @{ features = 'featureSettings'; security = 'managedEnvironmentSettings' }.GetEnumerator()) {
-            $pattern = [regex]::Match($check, "(?m)^\`$$($block.Value) = '(.+)'").Groups[1].Value
-            $names = [regex]::Matches([regex]::Match($blocks, "(?s)$($block.Key)\s+= \[.*?\]").Value, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value }
-            $schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() -match $pattern | Sort-Object |
-                Should -Be @($names | Sort-Object) -Because "the check must know the settings of the block $($block.Key)"
-        }
+        $pattern = [regex]::Match($check, "(?m)^\`$$Variable = '(.+)'").Groups[1].Value
+        $list = [regex]::Match($code, "(?s)$Block\s+= \[.*?\]").Value
+        [regex]::Matches($list, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object | Should -Be @($settings -match $pattern)
     }
 }

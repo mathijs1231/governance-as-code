@@ -318,17 +318,19 @@ run "special_cases" {
   }
 
   assert {
-    condition     = local.sent_setting_blocks["existing"] == ["audit"]
-    error_message = "A block that the file does not use must stay out, because the provider fills it with its defaults."
+    condition = (
+      local.sent_setting_blocks["prod"] == ["features", "security"] &&
+      length(local.sent_setting_blocks["existing"]) == 0 &&
+      powerplatform_environment_settings.this["existing"].audit_and_logs.audit_settings.is_audit_enabled
+    )
+    error_message = "Features and security settings must stay out when the file does not use them."
   }
 
   assert {
-    condition     = local.sent_setting_blocks["locked"] == ["email"]
-    error_message = "A block with a setting that a rule of the group locks must stay out, because the service refuses it."
-  }
-
-  assert {
-    condition     = !contains(keys(powerplatform_environment_settings.this), "locked-only")
-    error_message = "An environment without anything to send must not get settings."
+    condition = (
+      length(local.sent_setting_blocks["locked"]) == 0 &&
+      powerplatform_environment_settings.this["locked"].email.email_settings.max_upload_file_size_in_bytes == 32768000
+    )
+    error_message = "Settings that go together with one that a rule of the group locks must stay out, because the service refuses them."
   }
 }
