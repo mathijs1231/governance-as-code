@@ -38,19 +38,14 @@ settings to the files* when you only want the overview.
 
 ## Change a setting of one environment
 
-Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, with two
-exceptions:
-
-- Without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
-- Some settings under `organizationSettings` belong together: auditing with the plug-in log, the features of AI and Copilot, and
-  the IP firewall with cookie binding. With one of them in the file, Microsoft's provider sets the others to its own defaults.
-  The plan shows those values. Put a setting in the file when the default is not what you want, or let `export-settings` add
-  them all.
+Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, except that
+without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
 
 **In an environment group**, Microsoft refuses a change to a setting that a rule of the group locks, even when the value is the
 same. Terraform then leaves out all settings that go together with it. When the group decides about AI prompts, for example,
 `appcopilotenabled` in the file of the environment is not applied either. The check of the pull request names these settings, and
-they stay as they are in the tenant.
+they stay as they are in the tenant. When something else changes in that environment, the plan shows them as *(known after
+apply)*. That means that Terraform does not send them.
 
 ```yaml
 updateCadence: Moderate
