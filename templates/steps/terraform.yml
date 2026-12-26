@@ -1,5 +1,6 @@
 # Checks out both repositories, installs Terraform and runs scripts/pipeline/Invoke-Terraform.ps1. After that,
-# Invoke-GroupRule.ps1 does the same for the group rules that Microsoft's Terraform provider does not support.
+# Invoke-GroupRule.ps1 does the same for the group rules that Microsoft's Terraform provider does not support, and
+# Invoke-EnvironmentSetting.ps1 for the settings of environments that Terraform has to leave out.
 # The calling pipeline must declare this repository as the resource "product".
 parameters:
   - name: command # Plan or Apply
@@ -65,6 +66,18 @@ steps:
       scriptType: pscore
       scriptLocation: scriptPath
       scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-GroupRule.ps1
+      arguments: >-
+        -Command ${{ parameters.command }}
+        -ConfigurationRoot $(Pipeline.Workspace)/s/client
+        -PlanDirectory ${{ parameters.planDirectory }}
+  - task: AzureCLI@2
+    name: environmentSettings
+    displayName: Other environment settings ${{ lower(parameters.command) }}
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-EnvironmentSetting.ps1
       arguments: >-
         -Command ${{ parameters.command }}
         -ConfigurationRoot $(Pipeline.Workspace)/s/client

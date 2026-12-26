@@ -110,10 +110,47 @@ stages:
         group: '@group:__name__-prod'
         membershipType: Members
         roles: [Basic User]
+  # For one person, and without Dataverse storage. The owner is the sign-in name of that person.
+  developer:
+    environment:
+      displayName: CON-__NAME__-DEVELOPER
+      description: __purpose__ (developer environment)
+      stage: dev
+      type: Developer
+      domain: contoso-__name__-developer
+      environmentGroup: developers
+      lifecycle:
+        owner: __owner__
 
 # Only created when an environment above needs the group and it does not exist yet.
 # advancedConnectorPolicy is optional.
 environmentGroups:
+  # All developer environments share this group and its policy.
+  - environmentGroup:
+      key: developers
+      displayName: GaC Developers
+      description: Developer environments
+      managedEnvironment:
+        profile: standard
+    dataPolicy:
+      name: GaC-Developers
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [developers]
+      connectorGroups:
+        business:
+          - shared_commondataserviceforapps # Microsoft Dataverse
+          - shared_office365 # Office 365 Outlook
+          - shared_office365users
+          - shared_sharepointonline
+          - shared_teams
+          - shared_approvals
+      customConnectorPatterns:
+        - pattern: 'https://*.contoso.com/*'
+          classification: business
+        - pattern: '*'
+          classification: blocked
   - environmentGroup:
       key: __group__-nonprod
       displayName: GaC __GROUP__ Non-Production

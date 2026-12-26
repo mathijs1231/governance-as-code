@@ -41,5 +41,6 @@ Tools:
 - Solution build and release from DEV to PROD, deployment settings and connection references
 - Agent manifests, publishing and conversation tests
 - Custom connectors
-- The form that requests a personal sandbox. `new-environments` creates DEV, TEST, ACC and PROD, not personal sandboxes
+- The form that requests a personal sandbox with an end date. `new-environments` can create a developer environment for one
+  person, but does not ask for a date
 - Restoring an environment from a backup

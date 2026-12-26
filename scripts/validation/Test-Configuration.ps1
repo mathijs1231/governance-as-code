@@ -37,8 +37,6 @@ $unblockableConnectors = @(
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 # https://learn.microsoft.com/power-platform/admin/managed-environment-overview
 $managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
-# The settings for AI and Copilot. Microsoft's Terraform provider sends these together, and also the ones above.
-$featureSettings = 'copilot|^paipreview|^aiprompts|makerbot|^iscustomcontrols|^formpredict|^formfill|^nl'
 $deployedStages = 'test', 'acc', 'prod'
 
 function Test-Schema {
@@ -189,13 +187,6 @@ foreach ($name in $environments.Keys) {
             else { $problems.Add("$message The values are different.") }
         }
     }
-    foreach ($block in $featureSettings, $managedEnvironmentSettings) {
-        $locked = @($group.otherRules.Values.Keys) -match $block | Select-Object -First 1
-        $skipped = @($environment.organizationSettings.Keys) -match $block | Where-Object { -not $lockedByGroup.ContainsKey($_) }
-        if ($locked -and $skipped) {
-            $warnings.Add("${file}: Terraform leaves out $($skipped -join ', '). It can only send these together with $locked, which environment group '$($group.key)' locks.")
-        }
-    }
     if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {
         $warnings.Add("${file}: the settings for the IP firewall and cookies only work in a Managed Environment, and there is no environmentGroup.")
     }
@@ -213,6 +204,9 @@ foreach ($name in $environments.Keys) {
 Add-DuplicateProblem $environments.Values.displayName "environments/: displayName '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.domain "environments/: domain '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.environmentId "environments/: environmentId '{0}' is used by more than one environment."
+# Somebody who had more of them before November 2026 keeps them. Those have an environmentId.
+Add-DuplicateProblem ($environments.Values | Where-Object { $_.type -eq 'Developer' -and -not $_.environmentId } | ForEach-Object { $_.lifecycle.owner }) `
+    "environments/: '{0}' owns more than one developer environment. Microsoft allows one for each person."
 
 # --- Access ----------------------------------------------------------------------------------------------------------
 $file = 'configuration/security/role-assignments'

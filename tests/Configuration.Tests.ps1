@@ -62,6 +62,13 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content environments/sandboxes/sbx-jdoe.yaml "`nsecurityGroup: '@group:pp-agents-dev'" }
         }
         @{
+            Name = 'two developer environments for one person'; Expected = "x environments/: 'jdoe@contoso.com' owns more than one developer environment*"
+            Change = {
+                (Get-Content environments/sandboxes/sbx-jdoe.yaml -Raw).Replace('SBX-jdoe', 'SBX-two').Replace('sbx-jdoe', 'sbx-two') |
+                    Set-Content environments/sandboxes/sbx-two.yaml
+            }
+        }
+        @{
             Name = 'a developer environment without an environment group'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml*environmentGroup*'
             Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml 'environmentGroup: agents-nonprod' '' }
         }
@@ -278,14 +285,6 @@ Describe 'Test-Configuration.ps1' {
             Name = 'a setting that the environment group decides in the same way'; Expected = "! environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group*Remove it here.*"
             Change = {
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"
-                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
-            }
-        }
-        @{
-            Name = 'a setting that Terraform can only send together with one that the group locks'
-            Expected = "! environments/dev.yaml: Terraform leaves out EnableCopilotAnswerControl, appcopilotenabled.*AiPromptsEnabled*'agents-nonprod' locks.*"
-            Change = {
-                Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  EnableCopilotAnswerControl: true`n  appcopilotenabled: 0"
                 Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
             }
         }

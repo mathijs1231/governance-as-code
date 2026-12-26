@@ -3,18 +3,22 @@
 ## Not proven yet
 
 In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a DLP policy,
-with the state on the branch `terraform-state`. The provider's documentation says that a service principal cannot create
-environments, but this worked. `export-settings` has read the environments and environment groups of that tenant. Everything
-else was only tested offline, with simulated providers or without a sign-in:
+with the state on the branch `terraform-state`. It has also set the settings of that environment, and a second plan showed no
+changes. The provider's documentation says that a service principal cannot create environments, but this worked.
+`export-settings` has read the environments and environment groups of that tenant. Everything else was only tested offline, with
+simulated providers or without a sign-in:
 
 - **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
 - **Entra groups, roles, application users, audit settings and tenant settings.**
 - **`new-environments`.** The tests check the structure of the pipeline, and run its scripts against a local Git repository
   and a simulated Azure DevOps.
-- **Group rules in `otherRules`.** The requests follow Microsoft's documentation, and the tests run them against a simulated
+- **Changing group rules in `otherRules`.** Comparing them with the tenant works. The requests for a change follow Microsoft's documentation, and the tests run them against a simulated
   tenant. Microsoft does not document the names of the rules. They come from a test tenant,
   [a request for the Terraform provider](https://github.com/microsoft/terraform-provider-power-platform/issues/1360) and
   [a blog post about the sharing rules](https://www.mattcollinsjones.co.uk/single-post/power-platform-admin-v2-create-rule-set-explained).
+- **Environment settings that Terraform leaves out.** The requests follow
+  [Microsoft's documentation](https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/savesettingvalue),
+  and the tests run them against a simulated tenant.
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
@@ -44,9 +48,6 @@ else was only tested offline, with simulated providers or without a sign-in:
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
 - **Some group rules have to be set by hand once.** Microsoft has no list of the names, so for
   [a few of them](runbooks/settings.md#the-other-rules-of-an-environment-group) `export-settings` has to read them first.
-- **Settings next to a locked one.** When a rule of the group locks one of the settings for AI and Copilot, Terraform cannot
-  change the others in the environments of that group. See [Read and change
-  settings](runbooks/settings.md#change-a-setting-of-one-environment).
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove
