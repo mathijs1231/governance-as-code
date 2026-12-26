@@ -91,8 +91,16 @@ Describe 'Terraform code' {
     It 'has a block for every setting of an environment that the schema allows' {
         $schema = Get-Content (Join-Path $PSScriptRoot '../configuration/schemas/environment.schema.json') -Raw | ConvertFrom-Json -AsHashtable
         $code = Get-Content (Join-Path $PSScriptRoot '../terraform/environments.tf') -Raw
-        $blocks = [regex]::Match($code, '(?s)setting_blocks = \{.*?used_setting_blocks').Value
+        $blocks = [regex]::Match($code, '(?s)setting_blocks = \{.*?settings_of_group').Value
         [regex]::Matches($blocks, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object |
             Should -Be @($schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() | Sort-Object)
+
+        $check = Get-Content (Join-Path $PSScriptRoot '../scripts/validation/Test-Configuration.ps1') -Raw
+        foreach ($block in @{ features = 'featureSettings'; security = 'managedEnvironmentSettings' }.GetEnumerator()) {
+            $pattern = [regex]::Match($check, "(?m)^\`$$($block.Value) = '(.+)'").Groups[1].Value
+            $names = [regex]::Matches([regex]::Match($blocks, "(?s)$($block.Key)\s+= \[.*?\]").Value, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value }
+            $schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() -match $pattern | Sort-Object |
+                Should -Be @($names | Sort-Object) -Because "the check must know the settings of the block $($block.Key)"
+        }
     }
 }

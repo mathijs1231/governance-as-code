@@ -213,8 +213,9 @@ locals {
     name => { for setting, value in environment.organizationSettings : lower(setting) => value } if can(environment.organizationSettings)
   }
 
-  # As soon as the provider gets one setting of a block, it sets the others in that block to its own defaults. So an
-  # environment only gets the blocks that its file uses.
+  # As soon as the provider gets one setting of a block, it also sends the others in that block, with its own defaults. So
+  # an environment only gets the blocks that its file uses. A block with a setting that a rule of the group locks stays out
+  # too, because the service refuses the whole request, even when the value is the same.
   setting_blocks = {
     audit       = ["isauditenabled", "isuseraccessauditenabled", "isreadauditenabled", "auditretentionperiodv2"]
     trace_log   = ["plugintracelogsetting"]
@@ -234,21 +235,16 @@ locals {
       "allowmicrosofttrustedservicetags", "allowediprangeforfirewall", "allowedservicetagsforfirewall", "reverseproxyipaddresses",
     ]
   }
-  used_setting_blocks = {
-    for name, settings in local.organization_settings :
-    name => [for block, names in local.setting_blocks : block if length(setintersection(keys(settings), names)) > 0]
+  settings_of_group = {
+    for name, environment in local.environments : name => flatten([
+      for values in values(try(local.environment_groups[environment.environmentGroup].otherRules, {})) : [for setting in keys(values) : lower(setting)]
+    ])
   }
-
-  # A rule of the group locks the same setting in its environments. Its value goes in here, because the provider would
-  # otherwise plan its default for a setting that is not in the file.
-  settings_with_group = {
-    for name, settings in local.organization_settings : name => merge(concat(
-      [
-        for values in values(try(local.environment_groups[local.environments[name].environmentGroup].otherRules, {})) :
-        { for setting, value in values : lower(setting) => value if value != "" }
-      ],
-      [settings],
-    )...)
+  sent_setting_blocks = {
+    for name, settings in local.organization_settings : name => [
+      for block, names in local.setting_blocks : block
+      if length(setintersection(keys(settings), names)) > 0 && length(setintersection(local.settings_of_group[name], names)) == 0
+    ]
   }
 
   # Dataverse stores these choices as a number, and the provider has a word for each.
@@ -260,13 +256,13 @@ locals {
 
 # The files use the names and values of Dataverse, which are also what the export-settings pipeline reads.
 resource "powerplatform_environment_settings" "this" {
-  for_each = local.settings_with_group
+  for_each = { for name, settings in local.organization_settings : name => settings if length(local.sent_setting_blocks[name]) > 0 }
 
   environment_id = local.environment_ids[each.key]
 
-  audit_and_logs = length(setintersection(local.used_setting_blocks[each.key], ["audit", "trace_log"])) > 0 ? {
+  audit_and_logs = length(setintersection(local.sent_setting_blocks[each.key], ["audit", "trace_log"])) > 0 ? {
     plugin_trace_log_setting = try(local.plugin_trace_logs[each.value.plugintracelogsetting], null)
-    audit_settings = contains(local.used_setting_blocks[each.key], "audit") ? {
+    audit_settings = contains(local.sent_setting_blocks[each.key], "audit") ? {
       is_audit_enabled             = try(each.value.isauditenabled, null)
       is_user_access_audit_enabled = try(each.value.isuseraccessauditenabled, null)
       is_read_audit_enabled        = try(each.value.isreadauditenabled, null)
@@ -274,21 +270,21 @@ resource "powerplatform_environment_settings" "this" {
     } : null
   } : null
 
-  email = contains(local.used_setting_blocks[each.key], "email") ? {
+  email = contains(local.sent_setting_blocks[each.key], "email") ? {
     email_settings = {
       max_upload_file_size_in_bytes = each.value.maxuploadfilesize
     }
   } : null
 
-  privacy_and_security = contains(local.used_setting_blocks[each.key], "attachments") ? {
+  privacy_and_security = contains(local.sent_setting_blocks[each.key], "attachments") ? {
     blocked_attachment_extensions = compact([for extension in split(";", each.value.blockedattachments) : trimspace(extension)])
   } : null
 
-  product = length(setintersection(local.used_setting_blocks[each.key], ["behavior", "features", "security"])) > 0 ? {
-    behavior_settings = contains(local.used_setting_blocks[each.key], "behavior") ? {
+  product = length(setintersection(local.sent_setting_blocks[each.key], ["behavior", "features", "security"])) > 0 ? {
+    behavior_settings = contains(local.sent_setting_blocks[each.key], "behavior") ? {
       show_dashboard_cards_in_expanded_state = each.value.bounddashboarddefaultcardexpanded
     } : null
-    features = contains(local.used_setting_blocks[each.key], "features") ? {
+    features = contains(local.sent_setting_blocks[each.key], "features") ? {
       # Dataverse stores the first two as a block, the provider as a permission.
       enable_access_to_session_transcripts_for_copilot_studio       = try(!each.value.blockaccesstosessiontranscriptsforcopilotstudio, null)
       enable_transcript_recording_for_copilot_studio                = try(!each.value.blocktranscriptrecordingforcopilotstudio, null)
@@ -306,7 +302,7 @@ resource "powerplatform_environment_settings" "this" {
       natural_language_grid_and_view_search                         = try(local.view_search_users[each.value.nlgridsearchsetting], null)
       allow_ai_to_generate_charts                                   = try(local.on_off_auto[each.value.nlchartdatavisualizationsetting], null)
     } : null
-    security = contains(local.used_setting_blocks[each.key], "security") ? {
+    security = contains(local.sent_setting_blocks[each.key], "security") ? {
       enable_ip_based_cookie_binding              = try(each.value.enableipbasedcookiebinding, null)
       enable_ip_based_firewall_rule               = try(each.value.enableipbasedfirewallrule, null)
       enable_ip_based_firewall_rule_in_audit_mode = try(each.value.enableipbasedfirewallruleinauditmode, null)

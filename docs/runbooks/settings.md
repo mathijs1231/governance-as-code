@@ -45,7 +45,12 @@ exceptions:
 - Some settings under `organizationSettings` belong together: auditing with the plug-in log, the features of AI and Copilot, and
   the IP firewall with cookie binding. With one of them in the file, Microsoft's provider sets the others to its own defaults.
   The plan shows those values. Put a setting in the file when the default is not what you want, or let `export-settings` add
-  them all. A setting that a rule of the group decides gets the value of that rule.
+  them all.
+
+**In an environment group**, Microsoft refuses a change to a setting that a rule of the group locks, even when the value is the
+same. Terraform then leaves out all settings that go together with it. When the group decides about AI prompts, for example,
+`appcopilotenabled` in the file of the environment is not applied either. The check of the pull request names these settings, and
+they stay as they are in the tenant.
 
 ```yaml
 updateCadence: Moderate
@@ -107,6 +112,9 @@ A rule of a group applies to every environment in it, and locks that setting the
 
 When a group sets a rule, remove the same setting from the files of its environments, such as `bingSearch` or
 `aipromptsenabled`. The check of the pull request names them.
+
+If the apply stops with *You can't change these settings because this environment is part of a group*, the group has a rule in the
+tenant that is not in your files. Run `export-settings` to add it.
 
 ## The other rules of an environment group
 

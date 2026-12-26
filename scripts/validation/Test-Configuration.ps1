@@ -37,6 +37,8 @@ $unblockableConnectors = @(
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 # https://learn.microsoft.com/power-platform/admin/managed-environment-overview
 $managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
+# The settings for AI and Copilot. Microsoft's Terraform provider sends these together, and also the ones above.
+$featureSettings = 'copilot|^paipreview|^aiprompts|makerbot|^iscustomcontrols|^formpredict|^formfill|^nl'
 $deployedStages = 'test', 'acc', 'prod'
 
 function Test-Schema {
@@ -185,6 +187,13 @@ foreach ($name in $environments.Keys) {
             $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
             if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
             else { $problems.Add("$message The values are different.") }
+        }
+    }
+    foreach ($block in $featureSettings, $managedEnvironmentSettings) {
+        $locked = @($group.otherRules.Values.Keys) -match $block | Select-Object -First 1
+        $skipped = @($environment.organizationSettings.Keys) -match $block | Where-Object { -not $lockedByGroup.ContainsKey($_) }
+        if ($locked -and $skipped) {
+            $warnings.Add("${file}: Terraform leaves out $($skipped -join ', '). It can only send these together with $locked, which environment group '$($group.key)' locks.")
         }
     }
     if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {

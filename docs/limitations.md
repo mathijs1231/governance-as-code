@@ -44,6 +44,9 @@ else was only tested offline, with simulated providers or without a sign-in:
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
 - **Some group rules have to be set by hand once.** Microsoft has no list of the names, so for
   [a few of them](runbooks/settings.md#the-other-rules-of-an-environment-group) `export-settings` has to read them first.
+- **Settings next to a locked one.** When a rule of the group locks one of the settings for AI and Copilot, Terraform cannot
+  change the others in the environments of that group. See [Read and change
+  settings](runbooks/settings.md#change-a-setting-of-one-environment).
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove

@@ -249,7 +249,7 @@ run "special_cases" {
   }
 
   assert {
-    condition     = keys(powerplatform_environment_group.this) == ["folder", "one-file"]
+    condition     = keys(powerplatform_environment_group.this) == ["folder", "locked", "one-file"]
     error_message = "A list must be read from its file and from the folder with the same name."
   }
 
@@ -318,17 +318,17 @@ run "special_cases" {
   }
 
   assert {
-    condition = (
-      powerplatform_environment_settings.this["prod"].product.features.enable_powerapps_maker_bot == false &&
-      powerplatform_environment_settings.this["prod"].product.features.enable_access_to_session_transcripts_for_copilot_studio == false &&
-      powerplatform_environment_settings.this["prod"].product.security.allow_application_user_access &&
-      !can(local.settings_with_group["prod"].reverseproxyipaddresses)
-    )
-    error_message = "The settings that the group decides must have the value of its rule, not the default of the provider."
+    condition     = local.sent_setting_blocks["existing"] == ["audit"]
+    error_message = "A block that the file does not use must stay out, because the provider fills it with its defaults."
   }
 
   assert {
-    condition     = local.used_setting_blocks["existing"] == ["audit"]
-    error_message = "A block that the file does not use must stay out, because the provider fills it with its defaults."
+    condition     = local.sent_setting_blocks["locked"] == ["email"]
+    error_message = "A block with a setting that a rule of the group locks must stay out, because the service refuses it."
+  }
+
+  assert {
+    condition     = !contains(keys(powerplatform_environment_settings.this), "locked-only")
+    error_message = "An environment without anything to send must not get settings."
   }
 }
