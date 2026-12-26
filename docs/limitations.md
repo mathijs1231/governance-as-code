@@ -12,7 +12,7 @@ else was only tested offline, with simulated providers or without a sign-in:
 - **`new-environments`.** The tests check the structure of the pipeline, and run its scripts against a local Git repository
   and a simulated Azure DevOps.
 - **Group rules in `otherRules`.** The requests follow Microsoft's documentation, and the tests run them against a simulated
-  tenant. Microsoft does not document the names of the rules. They come from
+  tenant. Microsoft does not document the names of the rules. They come from a test tenant,
   [a request for the Terraform provider](https://github.com/microsoft/terraform-provider-power-platform/issues/1360) and
   [a blog post about the sharing rules](https://www.mattcollinsjones.co.uk/single-post/power-platform-admin-v2-create-rule-set-explained).
 - **State in Azure Storage.**
@@ -42,8 +42,8 @@ else was only tested offline, with simulated providers or without a sign-in:
 
 - **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
-- **Some group rules have to be set by hand once.** For [nine of them](runbooks/settings.md#the-other-rules-of-an-environment-group)
-  the names of the settings are not known yet, so `export-settings` has to read them first.
+- **Some group rules have to be set by hand once.** Microsoft has no list of the names, so for
+  [a few of them](runbooks/settings.md#the-other-rules-of-an-environment-group) `export-settings` has to read them first.
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove
