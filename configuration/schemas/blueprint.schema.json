@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Blueprint for new environments",
+  "title": "Blueprint: the standard for business lines and new environments",
   "description": "Checks the structure only. The files made from a blueprint are checked against their own schemas.",
   "type": "object",
   "additionalProperties": false,
@@ -17,6 +17,13 @@
         "prod": { "$ref": "#/$defs/stage" },
         "developer": { "$ref": "#/$defs/stage" }
       }
+    },
+    "neverAllowConnectors": {
+      "description": "Connectors that no business line may add. Connector names, or @set:<file> for a file in dlp/connector-groups.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|@set:[a-z0-9-]+)$" }
     },
     "environmentGroups": {
       "description": "Environment groups with their policies. Created when an environment needs a group that does not exist yet.",

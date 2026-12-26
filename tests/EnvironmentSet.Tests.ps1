@@ -124,6 +124,11 @@ Describe 'New-EnvironmentSet.ps1' {
         { New-Set $client $Set $With } | Should -Throw $Expected
         Get-FileList $client | Should -Be $before
     }
+
+    It 'refuses an environment of a business line, and says which file to edit' {
+        & (Join-Path $root 'scripts/configuration/New-BusinessLine.ps1') -ConfigurationRoot $client -Name hr -Purpose 'HR apps' -Owner 'jdoe@contoso.com' 6>$null
+        { New-Set $client hr @{ Stage = 'dev' } } | Should -Throw '*environments/hr-dev.yaml*Edit business-lines/hr.yaml*'
+    }
 }
 
 Describe 'Invoke-EnvironmentRequest.ps1' {
@@ -157,17 +162,32 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
         $script:set = @{ ConfigurationRoot = $client; Name = 'hr'; Purpose = 'HR apps'; Owner = 'jdoe@contoso.com' }
     }
 
-    It 'opens a pull request with the new files and leaves main alone' {
+    It 'opens a pull request with a business line and leaves main alone' {
         $main = git -C $remote rev-parse main
         & $request @set -Stage dev, prod 6>$null 2>$null
         git -C $remote rev-parse main | Should -Be $main
-        git -C $remote diff --name-only main new-environments/hr-7 | Should -Contain 'environments/hr-prod.yaml'
+        git -C $remote diff --name-only main new-environments/hr-7 | Should -Be 'business-lines/hr.yaml'
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
             $sent = $Body | ConvertFrom-Json
             $Uri -eq 'https://dev.azure.com/contoso/project/_apis/git/repositories/repository/pullrequests?api-version=7.1' -and
             $sent.sourceRefName -eq 'refs/heads/new-environments/hr-7' -and $sent.targetRefName -eq 'refs/heads/main' -and
             $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe*'
         }
+    }
+
+    It 'gives <Name> their own files' -ForEach @(
+        @{ Name = 'a developer environment'; Stage = 'DEVELOPER'; SharedGroup = 'new'; Expected = 'environments/hr-developer.yaml' }
+        @{ Name = 'environments that join a business line'; Stage = 'DEV', 'PROD'; SharedGroup = 'finance'; Expected = 'environments/hr-prod.yaml' }
+    ) {
+        $line = Join-Path $root 'scripts/configuration/New-BusinessLine.ps1'
+        & $line -ConfigurationRoot $client -Name finance -Purpose 'Finance apps' -Owner 'jdoe@contoso.com' 6>$null
+        git -C $client add --all
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'Finance'
+        git -C $client push --quiet origin main 2>$null
+        & $request @set -Stage $Stage -SharedGroup $SharedGroup 6>$null 2>$null
+        $changed = git -C $remote diff --name-only main new-environments/hr-7
+        $changed | Should -Contain $Expected
+        $changed -like 'business-lines/*' | Should -BeNullOrEmpty
     }
 
     It 'pushes nothing when <Name>' -ForEach @(

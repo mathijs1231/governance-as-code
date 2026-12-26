@@ -1,0 +1,109 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/blueprint.schema.json
+# The standard for business lines. A file in business-lines/ gets its environments, groups and policies from here.
+# This example has two stages. The blueprint in client-template/ also has test, acc and developer environments.
+neverAllowConnectors:
+  - '@set:high-risk'
+
+stages:
+  dev:
+    environment:
+      displayName: CON-__NAME__-DEV
+      description: __purpose__ (development)
+      stage: dev
+      type: Sandbox
+      domain: contoso-__name__-dev
+      securityGroup: '@group:__name__-dev'
+      environmentGroup: __group__-nonprod
+      organizationSettings:
+        isauditenabled: true
+        auditretentionperiodv2: 90
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-dev
+        displayName: SG-PP-__NAME__-DEV
+        description: Makers in the DEV environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-dev
+    roleAssignments:
+      - environment: __name__-dev
+        group: '@group:__name__-dev'
+        membershipType: Members
+        roles: [Environment Maker, Basic User]
+  prod:
+    environment:
+      displayName: CON-__NAME__-PROD
+      description: __purpose__ (production)
+      stage: prod
+      type: Production
+      domain: contoso-__name__-prod
+      securityGroup: '@group:__name__-prod'
+      environmentGroup: __group__-prod
+      organizationSettings:
+        isauditenabled: true
+        auditretentionperiodv2: 365
+      lifecycle:
+        owner: __owner__
+    securityGroups:
+      - key: __name__-prod
+        displayName: SG-PP-__NAME__-PROD
+        description: Users of the PROD environment of __NAME__
+        mode: create
+        mailNickname: sg-pp-__name__-prod
+    roleAssignments:
+      - environment: __name__-prod
+        group: '@group:__name__-prod'
+        membershipType: Members
+        roles: [Basic User]
+
+environmentGroups:
+  - environmentGroup:
+      key: __group__-nonprod
+      displayName: GaC __GROUP__ Non-Production
+      description: Development environments of __GROUP__
+      managedEnvironment:
+        profile: standard
+    dataPolicy:
+      name: GaC-__GROUP__-NonProd
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [__group__-nonprod]
+      connectorGroups:
+        business:
+          - '@set:m365-core'
+          - '@set:dataverse'
+      customConnectorPatterns:
+        - pattern: '*'
+          classification: blocked
+  - environmentGroup:
+      key: __group__-prod
+      displayName: GaC __GROUP__ Production
+      description: Production environments of __GROUP__
+      managedEnvironment:
+        profile: production
+      backupRetentionDays: 28
+    dataPolicy:
+      name: GaC-__GROUP__-Prod
+      defaultClassification: blocked
+      scope:
+        type: OnlyEnvironments
+        environmentGroups: [__group__-prod]
+      connectorGroups:
+        business:
+          - '@set:m365-core'
+          - '@set:dataverse'
+      customConnectorPatterns:
+        - pattern: '*'
+          classification: blocked
+    # Also blocks the connectors that a DLP policy cannot block.
+    advancedConnectorPolicy:
+      environmentGroup: __group__-prod
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals

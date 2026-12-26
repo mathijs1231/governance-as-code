@@ -1,11 +1,13 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
-# Applies to EVERY environment in the tenant, including the ones that are not in this repository.
+# Applies to EVERY environment in the tenant, including the ones that are not in this repository. Only the business lines
+# are left out: the strictest policy wins, so with this one they could not allow any other connector.
 # Connectors that are not listed are blocked, so check what is in use before the first apply.
 name: GaC-Tenant-Baseline
 baseline: true
 defaultClassification: blocked
 scope:
   type: AllEnvironments
+  exceptBusinessLines: true
 # '@set:' refers to a file in dlp/connector-groups.
 connectorGroups:
   business:

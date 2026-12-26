@@ -14,6 +14,9 @@ In Azure DevOps, open the `export-settings` pipeline and choose **Run pipeline**
 | `environments/` and `configuration/environment-groups` | The settings that were missing in the files you already have. Values and comments that are there stay the same |
 | `policies/advanced-connector-policies/` | The connector policy of a group that is in your files, when it has none there yet |
 
+For an environment of a [business line](business-lines.md), `file` in the overview names the file of the business line. The pipeline
+adds nothing to that file, because it only holds what is different from the standard.
+
 `inventory/` is an overview. A change there does not reach the tenant. In these files:
 
 - `otherSettings` holds what the files of an environment cannot contain. Change that in the admin center.
@@ -38,7 +41,8 @@ settings to the files* when you only want the overview.
 
 ## Change a setting of one environment
 
-Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, except that
+Edit `environments/<name>.yaml` and open a pull request. For an environment of a business line, put the setting under
+`environmentSettings` in [its file](business-lines.md#say-what-is-different). Terraform leaves settings alone that are not in the file, except that
 without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
 
 **In an environment group**, Microsoft refuses a change to a setting that a rule of the group locks, even when the value is the
@@ -80,7 +84,8 @@ pipeline if application users are not allowed through.
 ## Change a setting of an environment group
 
 A rule of a group applies to every environment in it, and locks that setting there. Edit the group in
-`configuration/environment-groups.yaml` or `configuration/environment-groups/<group>.yaml`:
+`configuration/environment-groups.yaml` or `configuration/environment-groups/<group>.yaml`. For a group of a business line, put the
+rule under `groupRules` in [its file](business-lines.md#say-what-is-different).
 
 ```yaml
     managedEnvironment:

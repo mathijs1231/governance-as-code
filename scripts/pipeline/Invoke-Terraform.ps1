@@ -15,7 +15,10 @@
     Repository    keeps the state on the branch terraform-state of the client's repository, through Sync-TerraformState.ps1.
     AzureStorage  keeps it in the storage account of the three parameters that start with State.
 .PARAMETER ConfigurationRoot
-    Folder of the client repository that contains environments/, configuration/, policies/ and dlp/.
+    Folder that Expand-BusinessLine.ps1 made, with environments/, configuration/, policies/ and dlp/. Apply needs it in the
+    same place as Plan, because a saved plan refers to the files.
+.PARAMETER RepositoryRoot
+    Checkout of the client's repository, for the state. Not needed with AzureStorage.
 .PARAMETER LockTimeoutSeconds
     How long to wait while another run uses the state.
 .PARAMETER AllowDelete
@@ -25,6 +28,7 @@
 param(
     [Parameter(Mandatory)] [ValidateSet('Plan', 'Apply')] [string] $Command,
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
+    [string] $RepositoryRoot,
     [Parameter(Mandatory)] [string] $PlanDirectory,
     [Parameter(Mandatory)] [ValidateSet('Repository', 'AzureStorage')] [string] $StateStore,
     [string] $StateStorageAccount,
@@ -76,7 +80,7 @@ if ($StateStore -eq 'AzureStorage') {
     terraform $terraform init
     $sync = Join-Path $PSScriptRoot 'Sync-TerraformState.ps1'
     $state = @{
-        RepositoryRoot = $ConfigurationRoot
+        RepositoryRoot = $RepositoryRoot
         StatePath      = Join-Path $terraformRoot 'terraform.tfstate'
         TimeoutSeconds = $LockTimeoutSeconds
     }

@@ -3,41 +3,38 @@
 Everything here ends in a pull request in the client's repository. After the merge, `platform-provision` makes a plan,
 waits for approval and applies it.
 
-## Create one environment or a complete set
+## Create environments with the form
 
 In Azure DevOps, open the `new-environments` pipeline, choose **Run pipeline** and fill in the form:
 
 | Field | Meaning |
 |---|---|
-| Short name | For example `hr`. The environments are then called `hr-dev`, `hr-test`, `hr-acc` and `hr-prod` in the files |
+| Short name | The [business line](business-lines.md), for example `hr`. The environments are then called `hr-dev`, `hr-test`, `hr-acc` and `hr-prod` in the files |
 | What the environments are for | Goes into the description of the environments |
 | Owner | Email address of the person or team that is responsible |
 | DEV, TEST, ACC, PROD | Leave all four on for a complete set (DTAP, in Dutch OTAP), or choose one or more |
 | Developer environment for the owner | For one person, see [Developer environments](#developer-environments). Turn the other four off if you only want this one |
-| Environment groups and policies | `new` gives the set its own. The name of an existing set, such as `hr`, shares that set's groups |
+| Groups and policies | `new` for a business line with its own. The name of a business line, such as `hr`, lets the environments join its groups |
 
-The pull request contains:
+The pull request contains one of these:
 
-| Part | One for each |
+| You asked for | Files |
 |---|---|
-| Environment with audit settings | Stage |
-| Entra group that gives access, with its Dataverse roles | Stage |
-| Environment group with Managed Environment settings | DEV and TEST together, ACC, PROD |
-| Data policy (DLP) | Environment group |
-| Advanced connector policy | Environment group of ACC and PROD |
+| A new business line | One file, `business-lines/<name>.yaml` |
+| More stages for a business line that exists | The same file, with the new stages |
+| Environments that join another business line | A file for each environment, its Entra group and its roles |
+| A developer environment | A file for the environment, and the first time also its group and data policy |
 
-Change the files in the pull request if this set needs something else. To change what every new set starts with, edit
-`configuration/blueprint.yaml`.
+[Business lines](business-lines.md) explains what a business line gets, and how to give it other rules and connectors.
 
 After the environments exist, add the members to the new groups in Microsoft Entra. Until then only administrators can
 open them. Everyone who uses an environment in a group needs a [premium
 licence](https://learn.microsoft.com/power-platform/admin/managed-environment-licensing).
 
-**Add a stage later:** run the pipeline again with the same name and only the new stage. It uses the groups that are
-already there.
+**Add a stage later:** run the pipeline again with the same name and only the new stage.
 
-**Share groups or not:** sets that share groups have the same settings and policies, and one change covers all of them.
-Give a set its own groups when it needs other connectors or settings.
+**Join a business line or not:** environments in the same groups have the same rules and connectors. Make a new business line
+when it needs its own.
 
 ## Developer environments
 
@@ -60,6 +57,8 @@ Edit the file, on a branch or directly in Azure Repos, and open a pull request.
 
 | To change | Edit |
 |---|---|
+| Something for all business lines | `configuration/blueprint.yaml` |
+| Something for one business line | `business-lines/<name>.yaml`, see [Business lines](business-lines.md) |
 | Name, description, group or [settings](settings.md) of an environment | `environments/<name>.yaml` |
 | Managed Environment settings of one group | `overrides` in `configuration/environment-groups/<group>.yaml` |
 | [Other rules](settings.md#the-other-rules-of-an-environment-group) of one group | `otherRules` in the same file |
@@ -86,6 +85,9 @@ Add the file yourself. [`examples/contoso/`](../../examples/contoso) has one of 
   environment in a group, also the ones that join later
 
 ## Remove an environment
+
+For an environment of a business line, see [Remove a stage or a business
+line](business-lines.md#remove-a-stage-or-a-business-line). For the others:
 
 1. Delete every file with the name of the environment, such as `hr-test.yaml`.
 2. If it was the last one in its environment group, also delete the files with the name of that group. The check fails

@@ -297,6 +297,18 @@ Describe 'Export-Settings.ps1' {
         git -C $remote diff --name-only main export-settings/7 | Should -Not -Contain 'policies/advanced-connector-policies/agents-prod.yaml'
     }
 
+    It 'recognises the environments and groups of a business line, and adds nothing to its file' {
+        $bap = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform'
+        $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE Production'
+        $tenant["$bap/scopes/admin/environments"].value[1].properties.linkedEnvironmentMetadata.domainName = 'contoso-finance-prod'
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        (Get-Exported 'inventory/environments/finance-prod.yaml')['file'] | Should -Be 'business-lines/finance.yaml'
+        (Get-Exported 'inventory/environments/finance-prod.yaml')['environmentGroup'] | Should -Be 'finance-prod'
+        (Get-Exported 'inventory/environment-groups/finance-prod.yaml')['key'] | Should -Be 'finance-prod'
+        git -C $remote diff --name-only main export-settings/7 | Where-Object { $_ -notlike 'inventory/*' } | Should -Be 'environments/dev.yaml'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' -and $Body -like '*Nothing was added to*business-lines/*' }
+    }
+
     It 'never writes keys, IDs of rows or dates' {
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
         git -C $remote grep -E 'not for the files|modifiedon|versionnumber|organizationid|Bearer|token for' export-settings/7 -- inventory environments | Should -BeNullOrEmpty

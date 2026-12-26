@@ -51,7 +51,7 @@ resource "terraform_data" "bad" {
         Remove-Item $configuration -Recurse -Force
         Move-Item (Join-Path $job 'client') $configuration
         if ($Names) { Set-Content (Join-Path $configuration 'names.txt') $Names }
-        $arguments = @{ Command = $Command; ConfigurationRoot = $configuration; PlanDirectory = $PlanDirectory; StateStore = 'Repository'; LockTimeoutSeconds = 0 }
+        $arguments = @{ Command = $Command; ConfigurationRoot = $configuration; RepositoryRoot = $configuration; PlanDirectory = $PlanDirectory; StateStore = 'Repository'; LockTimeoutSeconds = 0 }
         $output = & (Join-Path $job 'product/scripts/pipeline/Invoke-Terraform.ps1') @arguments *>&1 | Out-String
         [pscustomobject]@{ PlanDirectory = $PlanDirectory; Output = $output }
     }

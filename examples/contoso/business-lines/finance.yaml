@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/business-line.schema.json
+# What this business line needs on top of the standard in configuration/blueprint.yaml.
+# This file stands for finance-dev and finance-prod, with their Entra groups, roles, environment groups and policies.
+purpose: Apps and agents for Finance
+owner: finance-lead@contoso.com
+stages: [dev, prod]
+
+# For all environments of this business line.
+connectors:
+  allow:
+    - shared_sql # the ledger database
+
+# Rules of its environment groups. The names are the ones in the blueprint, without __group__-.
+groupRules:
+  nonprod:
+    managedEnvironment:
+      overrides:
+        maxLimitUserSharing: 5
+
+# Settings of one environment, in the format of a file in environments/.
+environmentSettings:
+  prod:
+    organizationSettings:
+      auditretentionperiodv2: 2555 # seven years
