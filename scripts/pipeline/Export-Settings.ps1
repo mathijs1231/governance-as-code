@@ -38,7 +38,6 @@ $environmentsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAp
 $schemaFile = Join-Path $PSScriptRoot '../../configuration/schemas/environment.schema.json'
 $organizationSettings = (Get-Content $schemaFile -Raw | ConvertFrom-Json -AsHashtable).properties.organizationSettings
 $organizationSchema = ConvertTo-Json $organizationSettings -Depth 20
-$groupDefinitions = (Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/environment-groups.schema.json') -Raw | ConvertFrom-Json -AsHashtable).'$defs'
 $otherRulesSchema = ConvertTo-Json @{ '$ref' = '#/$defs/otherRules'; '$defs' = $groupDefinitions } -Depth 20
 
 # Dataverse keeps these outside the organization table.
@@ -51,10 +50,10 @@ $managedEnvironmentNames = @(
     'enableipbasedcookiebinding', 'enableipbasedfirewallrule', 'enableipbasedfirewallruleinauditmode', 'allowapplicationuseraccess'
     'allowmicrosofttrustedservicetags', 'allowediprangeforfirewall', 'allowedservicetagsforfirewall', 'reverseproxyipaddresses'
 )
-# The rules that have their own place in the files. The others go in otherRules.
-$managedRules = @(
-    'Sharing (App)', 'AdminDigest', 'SolutionChecker', 'MakerOnboarding', 'Lifecycle', 'Copilot (App)', 'GenerativeAISettings'
-    'MakerOnboardingContent', 'ConnectorManagement', 'AdvancedConnectorPoliciesOnly', 'PowerAppsContentSecurityPolicy'
+# Terraform cannot set these for a group, only for each environment.
+$environmentRules = @(
+    'CopilotTranscripts', 'CopilotEnablePrompts', 'CopilotFeaturesForMakers', 'CopilotVivaInsightsIntegration', 'AIBuilder'
+    'CanvasAppsCodeComponents'
 )
 # Never written: text that may be a secret, IDs, and columns that are not a setting or that change by themselves.
 $secret = 'key|token|secret|password|credential|certificate'
@@ -274,7 +273,7 @@ foreach ($group in $groups) {
     $taken += $name
     $managed = [ordered]@{}
     $other = [ordered]@{}
-    foreach ($rule in $rules.Keys | Sort-Object) { ($rule -in $managedRules ? $managed : $other)[$rule] = $rules[$rule] }
+    foreach ($rule in $rules.Keys | Sort-Object) { ($rule -in $terraformRules ? $managed : $other)[$rule] = $rules[$rule] }
     $overviews["inventory/environment-groups/$name.yaml"] = [ordered]@{
         displayName        = $group.displayName
         description        = $group.description
@@ -306,6 +305,9 @@ foreach ($group in $groups) {
             else { $notAdded.Add("$($group.displayName): the rule $rule. Its values have a form that the files do not accept.") }
         }
         $groupsToAdd[$group.displayName] = $settings
+        foreach ($rule in $managed.Keys | Where-Object { $_ -in $environmentRules }) {
+            $notAdded.Add("$($group.displayName): the rule $rule. Terraform sets this for each environment, but the rule locks it. Remove the rule in the admin center and run this pipeline again.")
+        }
         if ($rules.Contains('PowerAppsContentSecurityPolicy') -and -not $file.Data.Contains('contentSecurityPolicy')) {
             $notAdded.Add("$($group.displayName): the content security policy. Add ``contentSecurityPolicy`` yourself, with the values in ``inventory/environment-groups/$name.yaml``.")
         }

@@ -69,12 +69,12 @@
   },
   "$defs": {
     "otherRules": {
-      "description": "Rules that Microsoft's Terraform provider does not support, with the names that Microsoft's API uses. The export-settings pipeline adds the ones that the tenant has, also when they are not listed here.",
+      "description": "Rules that Terraform cannot manage, with the names that Microsoft's API uses. The export-settings pipeline adds the ones that the tenant has, also when they are not listed here.",
       "type": "object",
       "minProperties": 1,
       "propertyNames": { "pattern": "^[\\w.-]+( \\((App|Flow|AuthoringBot|UsersBot|MicrosoftApp)\\))?$" },
       "additionalProperties": { "type": "object", "minProperties": 1 },
-      "$comment": "The rules that are false have their own place: managedEnvironment, the settings above, or policies/advanced-connector-policies.",
+      "$comment": "Terraform manages the rules that are false. The scripts read this list too. The first part has a place in the file of a group or in policies/, and the second part is in organizationSettings of each environment.",
       "properties": {
         "Sharing (App)": false,
         "AdminDigest": false,
@@ -83,10 +83,17 @@
         "Lifecycle": false,
         "Copilot (App)": false,
         "GenerativeAISettings": false,
+        "CrossGeoCopilotDataMovement": false,
         "MakerOnboardingContent": false,
         "ConnectorManagement": false,
         "AdvancedConnectorPoliciesOnly": false,
         "PowerAppsContentSecurityPolicy": false,
+        "CopilotTranscripts": false,
+        "CopilotEnablePrompts": false,
+        "CopilotFeaturesForMakers": false,
+        "CopilotVivaInsightsIntegration": false,
+        "AIBuilder": false,
+        "CanvasAppsCodeComponents": false,
         "Sharing (AuthoringBot)": {
           "description": "Sharing agents with Editor permissions.",
           "$ref": "#/$defs/sharingRule"
@@ -98,39 +105,6 @@
         "Sharing (Flow)": {
           "description": "Sharing solution-aware cloud flows.",
           "$ref": "#/$defs/sharingRule"
-        },
-        "CopilotTranscripts": {
-          "description": "Transcripts of conversations with agents.",
-          "type": "object",
-          "minProperties": 1,
-          "properties": {
-            "BlockTranscriptRecordingForCopilotStudio": { "description": "true: Copilot Studio does not save transcripts.", "type": "boolean" },
-            "BlockAccessToSessionTranscriptsForCopilotStudio": { "description": "true: owners and editors cannot see them.", "type": "boolean" }
-          }
-        },
-        "CopilotEnablePrompts": {
-          "description": "AI prompts.",
-          "type": "object",
-          "minProperties": 1,
-          "properties": { "AiPromptsEnabled": { "type": "boolean" } }
-        },
-        "CopilotFeaturesForMakers": {
-          "description": "AI-powered Copilot features for people who make apps.",
-          "type": "object",
-          "minProperties": 1,
-          "properties": { "PowerAppsMakerBotEnabled": { "type": "boolean" } }
-        },
-        "AIBuilder": {
-          "description": "Preview and experimental AI models.",
-          "type": "object",
-          "minProperties": 1,
-          "properties": { "PaiPreviewScenarioEnabled": { "type": "boolean" } }
-        },
-        "CanvasAppsCodeComponents": {
-          "description": "Power Apps component framework for canvas apps.",
-          "type": "object",
-          "minProperties": 1,
-          "properties": { "IsCustomControlsInCanvasAppsEnabled": { "type": "boolean" } }
         },
         "BlockUnmanagedCustomization": {
           "description": "Unmanaged customizations.",

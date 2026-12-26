@@ -16,7 +16,7 @@ In Azure DevOps, open the `export-settings` pipeline and choose **Run pipeline**
 `inventory/` is an overview. A change there does not reach the tenant. In these files:
 
 - `otherSettings` holds what the files of an environment cannot contain. Change that in the admin center.
-- `otherRules` holds the rules of a group that Terraform does not support. They go in the file of the group with the same name.
+- `rules` holds the rules of a group that Terraform manages, and `otherRules` the ones that it cannot manage.
 - `notRead` names what the pipeline could not read. For *settings in Dataverse*, check that the enterprise application is an
   [application user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System
   Administrator in that environment.
@@ -94,21 +94,37 @@ A rule of a group applies to every environment in it, and locks that setting the
 | Sharing of canvas apps, solution checker, usage insights, maker welcome content | The profile in `policies/managed-environment/`, or `overrides` for one group |
 | Backup retention, AI-generated descriptions, generative AI, content security policy | The group itself |
 | Advanced connector policies | `policies/advanced-connector-policies/<group>.yaml` |
+| Transcripts of agents, AI prompts, AI-powered Copilot features, preview AI models, component framework, Viva Insights | `organizationSettings` of each environment, see below |
 | All other rules | `otherRules` of the group itself, see below |
 
-When a group sets a rule, remove the same setting from the files of its environments, such as `bingSearch` or
-`aipromptsenabled`. The check of the pull request names them.
+When a group sets a rule, remove the same setting from the files of its environments, such as `bingSearch`. The check of the
+pull request names them.
+
+**Six rules are set per environment.** Terraform supports these settings for an environment, but not as a rule of a group:
+
+| Rule in the admin center | In `organizationSettings` of the environment |
+|---|---|
+| Accessing transcripts of agents | `blocktranscriptrecordingforcopilotstudio`, `blockaccesstosessiontranscriptsforcopilotstudio` |
+| AI prompts | `aipromptsenabled` |
+| AI-powered Copilot features | `powerappsmakerbotenabled` |
+| Preview and experimental AI models | `paipreviewscenarioenabled` |
+| Power Apps component framework | `iscustomcontrolsincanvasappsenabled` |
+| Sharing data with Viva Insights | `enablecopilotstudiosharedatawithvivainsights`, `enablecopilotstudiocrossgeosharedatawithvivainsights` |
+
+So put the setting in the file of every environment in the group. Nothing locks it there: when somebody changes it in the
+admin center, the daily run of `platform-provision` asks for approval to correct that. If the group already has such a rule in
+the tenant, the rule wins. Remove it in the admin center and run `export-settings` again, which then adds the setting to the
+files of the environments.
 
 ## The other rules of an environment group
 
-Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) supports 10 of
-the [28 rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the other 18
-through Microsoft's API, in a step of its own after Terraform:
+Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) can set 16 of
+the [28 rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules): 10 for a group and 6 for each
+environment. `platform-provision` sets the other 12 through Microsoft's API, in a step of its own after Terraform. A rule that
+Terraform manages is refused in `otherRules`.
 
 ```yaml
     otherRules:
-      CopilotTranscripts:
-        BlockTranscriptRecordingForCopilotStudio: true
       BlockUnmanagedCustomization:
         IsLockdownOfUnmanagedCustomizationEnabled: true
       Sharing (AuthoringBot):
@@ -119,18 +135,12 @@ The names are the ones that the API uses. Microsoft has no complete list of them
 
 | Rule in the admin center | Name in `otherRules` | Settings |
 |---|---|---|
-| Accessing transcripts of agents | `CopilotTranscripts` | `BlockTranscriptRecordingForCopilotStudio`, `BlockAccessToSessionTranscriptsForCopilotStudio` |
-| AI prompts | `CopilotEnablePrompts` | `AiPromptsEnabled` |
-| AI-powered Copilot features | `CopilotFeaturesForMakers` | `PowerAppsMakerBotEnabled` |
-| Preview and experimental AI models | `AIBuilder` | `PaiPreviewScenarioEnabled` |
-| Power Apps component framework | `CanvasAppsCodeComponents` | `IsCustomControlsInCanvasAppsEnabled` |
 | Unmanaged customizations | `BlockUnmanagedCustomization` | `IsLockdownOfUnmanagedCustomizationEnabled` |
 | Sharing agents, Editor permissions | `Sharing (AuthoringBot)` | `CanShareWithSecurityGroups` |
 | Sharing agents, Viewer permissions | `Sharing (UsersBot)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
 | Sharing cloud flows | `Sharing (Flow)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
 | External models | `CopilotStudioExternalModels` | Read them first |
 | Power Apps code apps | `CodeAppsFeature` | Read them first |
-| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | Read them first |
 | Cost controls, default deployment pipeline, knowledge sources, maker guidelines, release channel, skills | Read them first | Read them first |
 
 **Read them first** means: set the rule once in the admin center, publish it, and run `export-settings`. The pull request then

@@ -45,7 +45,13 @@ function Test-Schema {
     $schemaErrors = @()
     $json = ConvertTo-Json $Data -Depth 20
     $valid = Test-Json -Json $json -SchemaFile (Join-Path $schemas $Schema) -ErrorAction SilentlyContinue -ErrorVariable schemaErrors
-    foreach ($schemaError in $schemaErrors) { $problems.Add("${Name}: $($schemaError.Exception.Message)") }
+    foreach ($schemaError in $schemaErrors) {
+        $message = $schemaError.Exception.Message
+        if ($message -like '*/otherRules/*') {
+            $message = $message.Replace('All values fail against the false schema', 'Terraform manages this rule, so it has another place, which is in docs/runbooks/settings.md')
+        }
+        $problems.Add("${Name}: $message")
+    }
     $valid
 }
 

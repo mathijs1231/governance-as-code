@@ -41,7 +41,7 @@ environments, but this worked. Everything else was only tested offline, with sim
 
 - **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
-- **Some group rules have to be set by hand once.** For [nine of them](runbooks/settings.md#the-other-rules-of-an-environment-group)
+- **Some group rules have to be set by hand once.** For [eight of them](runbooks/settings.md#the-other-rules-of-an-environment-group)
   the names of the settings are not known yet, so `export-settings` has to read them first.
 - **Leaving a group.** Removing `environmentGroup` from a file does not take the environment out of its group. Do that in
   the admin center.

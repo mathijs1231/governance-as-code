@@ -1,10 +1,11 @@
 #Requires -Version 7.6
 <#
 .SYNOPSIS
-    Plans or applies the rules of environment groups that Microsoft's Terraform provider does not support.
+    Plans or applies the rules of environment groups that Terraform cannot manage.
 .DESCRIPTION
     Runs inside an AzureCLI@2 task, after Invoke-Terraform.ps1 with the same command. Reads otherRules from the files of the
     environment groups and compares them with the tenant. Rules and settings that are not in the files stay as they are.
+    Refuses a rule that Terraform manages.
 
     Plan writes these files to PlanDirectory when something differs, and sets the output variable hasChanges:
       group-rules.json  the changes that Apply carries out
@@ -25,6 +26,8 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 $planFile = Join-Path $PlanDirectory 'group-rules.json'
+# The types of the rules in a rule set, without the ones that Terraform manages.
+$ruleSetTypes = 'Sharing', 'Copilot', 'CopilotAuth', 'FlowAutomationRestrictions'
 
 function Test-RuleSetRule {
     param([string] $Rule)
@@ -64,6 +67,11 @@ function Get-GroupByName {
 if ($Command -eq 'Plan') {
     $desired = foreach ($file in Get-ChildItem (Join-Path $ConfigurationRoot 'configuration/environment-groups.yaml'), (Join-Path $ConfigurationRoot 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
         (Get-Content $file -Raw | ConvertFrom-Yaml -Ordered)['groups'] | Where-Object { $_['otherRules'] }
+    }
+
+    foreach ($item in $desired) {
+        $refused = @($item['otherRules'].Keys | Where-Object { $_ -in $terraformRules })
+        if ($refused) { throw "Terraform manages $($refused -join ', '), so remove it from otherRules of '$($item['displayName'])'." }
     }
 
     $changes = @(

@@ -44,7 +44,7 @@ Describe 'Invoke-GroupRule.ps1' {
             id = 'p1'; name = 'terraform-managed-g1'
             ruleSets = @(
                 @{ id = 'MakerOnboardingContent'; version = '1.0'; inputs = @{ Url = 'https://contoso.com' } }
-                @{ id = 'CopilotTranscripts'; version = '2.0'; inputs = @{ BlockTranscriptRecordingForCopilotStudio = $false; BlockAccessToSessionTranscriptsForCopilotStudio = $false } }
+                @{ id = 'CodeAppsFeature'; version = '2.0'; inputs = @{ CodeAppsEnabled = $false; CodeAppsSharingEnabled = $false } }
             )
         }
 
@@ -83,8 +83,8 @@ Describe 'Invoke-GroupRule.ps1' {
 
     It 'plans only what is different, applies it, and then plans nothing' {
         Set-Rule @'
-CopilotTranscripts:
-  BlockTranscriptRecordingForCopilotStudio: true
+CodeAppsFeature:
+  CodeAppsEnabled: true
 BlockUnmanagedCustomization: { IsLockdownOfUnmanagedCustomizationEnabled: true }
 Knowledge: { Sites: [{ Url: https://contoso.com, Access: Allow }] }
 Sharing (UsersBot): { CanShareWithSecurityGroups: noLimit, MaximumShareLimit: 10 }
@@ -93,7 +93,7 @@ Sharing (UsersBot): { CanShareWithSecurityGroups: noLimit, MaximumShareLimit: 10
         $writes | Should -BeNullOrEmpty
         $table = Get-Content (Join-Path $plan 'group-rules.md')
         ($table | Where-Object { $_ -like '| GaC Dev*' }).Count | Should -Be 4
-        $table | Should -Contain '| GaC Dev | CopilotTranscripts | BlockTranscriptRecordingForCopilotStudio | false | true |'
+        $table | Should -Contain '| GaC Dev | CodeAppsFeature | CodeAppsEnabled | false | true |'
         $table | Should -Contain '| GaC Dev | BlockUnmanagedCustomization | IsLockdownOfUnmanagedCustomizationEnabled | not set | true |'
         $table | Should -Contain '| GaC Dev | Sharing (UsersBot) | MaximumShareLimit | "-1" | 10 |'
 
@@ -101,10 +101,10 @@ Sharing (UsersBot): { CanShareWithSecurityGroups: noLimit, MaximumShareLimit: 10
         $writes | Should -Be 'Put /governance/ruleSets/r1', 'Patch /governance/ruleBasedPolicies/p1'
         $rules = @{}
         foreach ($rule in $server.policy.ruleSets) { $rules[$rule.id] = $rule }
-        $rules.Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CopilotTranscripts', 'Knowledge', 'MakerOnboardingContent'
-        $rules['CopilotTranscripts'].version | Should -Be '2.0'
-        $rules['CopilotTranscripts'].inputs.BlockTranscriptRecordingForCopilotStudio | Should -BeOfType [bool]
-        $rules['CopilotTranscripts'].inputs.BlockAccessToSessionTranscriptsForCopilotStudio | Should -BeFalse -Because 'a setting that is not in the file stays'
+        $rules.Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CodeAppsFeature', 'Knowledge', 'MakerOnboardingContent'
+        $rules['CodeAppsFeature'].version | Should -Be '2.0'
+        $rules['CodeAppsFeature'].inputs.CodeAppsEnabled | Should -BeOfType [bool]
+        $rules['CodeAppsFeature'].inputs.CodeAppsSharingEnabled | Should -BeFalse -Because 'a setting that is not in the file stays'
         $rules['Knowledge'].inputs.Sites[0].Access | Should -Be 'Allow'
         $server.ruleSet.parameters.Count | Should -Be 2
         foreach ($parameter in $server.ruleSet.parameters) { $parameter.value -is [array] | Should -BeTrue -Because 'the service expects a list' }
@@ -120,7 +120,7 @@ Sharing (UsersBot): { CanShareWithSecurityGroups: noLimit, MaximumShareLimit: 10
 
     It 'plans the rules of a group that Terraform creates in the same run' {
         $server.groups = @()
-        Set-Rule 'CopilotTranscripts: { BlockTranscriptRecordingForCopilotStudio: true }'
+        Set-Rule 'CodeAppsFeature: { CodeAppsEnabled: true }'
         Invoke-Plan | Should -BeTrue
         $server.groups = @(@{ id = 'g1'; displayName = 'GaC Dev' })
         $null = Invoke-Apply
@@ -129,7 +129,7 @@ Sharing (UsersBot): { CanShareWithSecurityGroups: noLimit, MaximumShareLimit: 10
 
     It 'stops when the tenant changed after the plan' {
         Set-Rule @'
-CopilotTranscripts: { BlockTranscriptRecordingForCopilotStudio: true }
+CodeAppsFeature: { CodeAppsEnabled: true }
 Sharing (UsersBot): { MaximumShareLimit: 10 }
 '@
         $null = Invoke-Plan
@@ -139,15 +139,21 @@ Sharing (UsersBot): { MaximumShareLimit: 10 }
     }
 
     It 'warns about a setting that the service leaves out' {
-        Set-Rule 'CopilotTranscripts: { BlockTranscriptRecording: true }'
+        Set-Rule 'CodeAppsFeature: { CodeAppsEnable: true }'
         $null = Invoke-Plan
         Mock Invoke-RestMethod { ConvertTo-Json $server.policy -Depth 20 | ConvertFrom-Json } -ParameterFilter { $Method -eq 'Patch' }
-        Invoke-Apply | Should -BeLike '*type=warning*CopilotTranscripts, BlockTranscriptRecording*'
+        Invoke-Apply | Should -BeLike '*type=warning*CodeAppsFeature, CodeAppsEnable*'
+    }
+
+    It 'refuses a rule that Terraform manages' -ForEach 'CopilotTranscripts', 'Sharing (App)', 'Lifecycle' {
+        Set-Rule "${_}: { Setting: true }"
+        { Invoke-Plan } | Should -Throw "*Terraform manages $_*'GaC Dev'*"
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
     }
 
     It 'refuses to choose between two groups with the same name' {
         $server.groups = @(@{ id = 'g1'; displayName = 'GaC Dev' }, @{ id = 'g2'; displayName = 'GaC Dev' })
-        Set-Rule 'CopilotTranscripts: { BlockTranscriptRecordingForCopilotStudio: true }'
+        Set-Rule 'CodeAppsFeature: { CodeAppsEnabled: true }'
         { Invoke-Plan } | Should -Throw "*2 environment groups called 'GaC Dev'*"
     }
 }

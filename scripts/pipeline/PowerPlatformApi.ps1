@@ -43,10 +43,9 @@ function Read-ApiList {
 # Microsoft keeps the rules of a group in two places: the older ones in a rule set and the newer ones in a policy.
 # In the files, a rule of a rule set is called "Type" or "Type (ResourceType)", and a rule of a policy has its own ID.
 $governance = 'https://api.powerplatform.com/governance'
-$ruleSetTypes = @(
-    'Sharing', 'AdminDigest', 'SolutionChecker', 'MakerOnboarding', 'Lifecycle', 'Copilot', 'CrossGeoCopilotDataMovement'
-    'GenerativeAISettings', 'CopilotAuth', 'FlowAutomationRestrictions'
-)
+$groupDefinitions = (Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/environment-groups.schema.json') -Raw | ConvertFrom-Json -AsHashtable).'$defs'
+# Terraform manages the rules that the schema refuses in otherRules. No script changes those.
+$terraformRules = @($groupDefinitions.otherRules.properties.GetEnumerator() | Where-Object { $_.Value -is [bool] } | ForEach-Object Key)
 
 function Get-EnvironmentGroup {
     Read-ApiList 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/environmentGroups?api-version=2021-04-01' 'https://service.powerapps.com' |

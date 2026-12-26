@@ -84,16 +84,20 @@ Describe 'Test-Configuration.ps1' {
             Name = 'a Dataverse setting that the environment group decides differently'; Expected = "x environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group 'agents-nonprod'*different.*"
             Change = {
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"
-                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: false } }"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { SomethingNew: { AiPromptsEnabled: false } }"
             }
         }
         @{
-            Name = 'text where a group rule needs true or false'; Expected = 'x configuration/environment-groups.yaml*AiPromptsEnabled*'
-            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: 'true' } }" }
+            Name = 'text where a group rule needs true or false'; Expected = 'x configuration/environment-groups.yaml*IsLockdownOfUnmanagedCustomizationEnabled*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { BlockUnmanagedCustomization: { IsLockdownOfUnmanagedCustomizationEnabled: 'true' } }" }
         }
         @{
-            Name = 'a rule in otherRules that has its own place'; Expected = 'x configuration/environment-groups.yaml*otherRules*'
+            Name = 'a rule in otherRules that Terraform sets for the group'; Expected = 'x configuration/environment-groups.yaml*Terraform manages this rule*otherRules/Lifecycle*'
             Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { Lifecycle: { RetentionPeriod: 7.00:00:00 } }" }
+        }
+        @{
+            Name = 'a rule in otherRules that Terraform sets for each environment'; Expected = 'x configuration/environment-groups.yaml*Terraform manages this rule*otherRules/CopilotEnablePrompts*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }" }
         }
         @{
             Name = 'a strict content security policy without sources'; Expected = 'x configuration/environment-groups.yaml*sources*'
@@ -278,7 +282,7 @@ Describe 'Test-Configuration.ps1' {
             Name = 'a setting that the environment group decides in the same way'; Expected = "! environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group*Remove it here.*"
             Change = {
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"
-                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { SomethingNew: { AiPromptsEnabled: true } }"
             }
         }
         @{
