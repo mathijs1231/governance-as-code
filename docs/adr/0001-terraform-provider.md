@@ -24,5 +24,7 @@ files as the only thing a client edits, so clients do not need to know Terraform
 - Plan, apply and comparison with the tenant come with Terraform and need no code of our own.
 - Every client needs a protected place for its state. See [Where Terraform keeps its state](../runbooks/state.md).
 - Existing environments and policies have to be imported before Terraform can manage them.
-- The provider's limits become ours. [Limitations](../limitations.md) lists them.
+- The provider's limits become ours. [Limitations](../limitations.md) lists them. The rules of environment groups are the
+  exception: `Invoke-GroupRule.ps1` sets the ones that the provider does not support. It can go when the provider
+  [supports them](https://github.com/microsoft/terraform-provider-power-platform/issues/1360).
 - Agent releases stay in separate pipelines, outside Terraform. See [Export and deploy solutions](../runbooks/solutions.md).

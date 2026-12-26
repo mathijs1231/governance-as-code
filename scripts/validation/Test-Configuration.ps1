@@ -178,8 +178,17 @@ foreach ($name in $environments.Keys) {
         Add-RuleFinding GAC002 "${file}: a $($environment.stage) environment must be a Managed Environment, so it needs an environmentGroup."
     }
     $group = $environmentGroups | Where-Object { $environment.environmentGroup -and $_.key -eq $environment.environmentGroup } | Select-Object -First 1
-    foreach ($setting in 'bingSearch', 'moveDataAcrossRegions' | Where-Object { $group.generativeAi -and $environment.generativeAi -and $environment.generativeAi.Contains($_) }) {
-        $problems.Add("${file}: generativeAi.$setting belongs to environment group '$($group.key)', which sets it for all its environments.")
+    # A group locks its rules for its environments. The names are the same, apart from capitals.
+    $lockedByGroup = @{}
+    foreach ($values in @($group.otherRules.Values) + $group.generativeAi | Where-Object { $_ }) {
+        foreach ($key in $values.Keys) { $lockedByGroup[$key] = $values[$key] }
+    }
+    foreach ($section in 'generativeAi', 'organizationSettings') {
+        foreach ($setting in $environment.$section.Keys | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+            $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
+            if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
+            else { $problems.Add("$message The values are different.") }
+        }
     }
     if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {
         $warnings.Add("${file}: the settings for the IP firewall and cookies only work in a Managed Environment, and there is no environmentGroup.")

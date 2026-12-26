@@ -116,7 +116,7 @@ Describe 'Export-Settings.ps1' {
                         parameters = @(
                             @{ type = 'Sharing'; resourceType = 'App'; value = @(@{ id = 'MaximumShareLimit'; value = '0' }) }
                             @{ type = 'Sharing'; resourceType = 'UsersBot'; value = @(@{ id = 'MaximumShareLimit'; value = '10' }) }
-                            @{ type = 'GenerativeAISettings'; resourceType = 'NotSpecified'; value = @(@{ id = 'bingChatEnabled'; value = 'true' }) }
+                            @{ type = 'GenerativeAISettings'; resourceType = 'NotSpecified'; value = @(@{ id = 'bingChatEnabled'; value = 'true' }, @{ id = 'crossGeoCopilotDataMovementEnabled'; value = 'true' }) }
                         )
                     })
             }
@@ -126,7 +126,10 @@ Describe 'Export-Settings.ps1' {
             "$api/governance/ruleBasedPolicies/p1"                                         = @{
                 ruleSets = @(
                     @{ id = 'ConnectorManagement'; version = '1.0'; inputs = @{ AllowedConnectorList = @(@{ AllowedConnector = 'shared_teams' }) } }
-                    @{ id = 'ReleaseChannel'; version = '1.0'; inputs = @{ Channel = 'Monthly' } }
+                    @{ id = 'CopilotEnablePrompts'; version = '1.0'; inputs = @{ AiPromptsEnabled = $true } }
+                    @{ id = 'BlockUnmanagedCustomization'; version = '1.0'; inputs = @{ IsLockdownOfUnmanagedCustomizationEnabled = 'yes' } }
+                    @{ id = 'NothingInHere'; version = '1.0'; inputs = @{ Value = $null } }
+                    @{ id = 'Knowledge'; version = '1.0'; inputs = @{ Sites = @(@{ Url = 'https://contoso.com'; Access = 'Allow' }) } }
                 )
             }
             "$bap/scopes/admin/environments"                                               = @{ value = $environments }
@@ -182,7 +185,7 @@ Describe 'Export-Settings.ps1' {
         $group = Get-Exported 'inventory/environment-groups/agents-prod.yaml'
         $group['environments'] | Should -Be 'CON-AGENTS-PROD'
         $group['rules'].Keys | Sort-Object | Should -Be 'ConnectorManagement', 'GenerativeAISettings', 'Sharing (App)'
-        $group['otherRules'].Keys | Sort-Object | Should -Be 'ReleaseChannel', 'Sharing (UsersBot)'
+        $group['otherRules'].Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CopilotEnablePrompts', 'Knowledge', 'NothingInHere', 'Sharing (UsersBot)'
         $group['otherRules']['Sharing (UsersBot)']['MaximumShareLimit'] | Should -Be 10
     }
 
@@ -205,6 +208,43 @@ Describe 'Export-Settings.ps1' {
         $data = Get-Exported 'environments/prod.yaml'
         $data['organizationSettings']['enableipbasedfirewallrule'] | Should -BeFalse
         $data['generativeAi'].Keys | Should -Be 'microsoft365Services' -Because 'the group decides the other two'
+        $data['organizationSettings'].Keys | Should -Contain 'plugintracelogsetting'
+        $data['organizationSettings'].Keys | Should -Not -Contain 'aipromptsenabled' -Because 'the group decides that too'
+    }
+
+    It 'adds the rules of a group to that group only' {
+        $file = Join-Path $client 'configuration/environment-groups.yaml'
+        (Get-Content $file -Raw).TrimEnd() + "`n      Sharing (UsersBot):`n        MaximumShareLimit: 5 # agreed with HR`n`n# The end`n" | Set-Content $file -NoNewline
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Rules'
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+
+        $before = (Get-Content (Join-Path $root 'examples/contoso/configuration/environment-groups.yaml') -Raw).TrimEnd()
+        $text = Get-ExportedText 'configuration/environment-groups.yaml'
+        $text.StartsWith($before) | Should -BeTrue -Because 'nothing that was there changes'
+        $text | Should -Match "MaximumShareLimit: 5 # agreed with HR\n      CopilotEnablePrompts:\n"
+        $text | Should -Match '\n\n# The end'
+        $groups = (Get-Exported 'configuration/environment-groups.yaml')['groups']
+        $groups[0].Keys | Should -Not -Contain 'otherRules'
+        $groups[2]['generativeAi']['bingSearch'] | Should -BeTrue
+        $groups[2]['backupRetentionDays'] | Should -Be 28
+        $groups[2]['otherRules'].Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CopilotEnablePrompts', 'Knowledge', 'Sharing (AuthoringBot)', 'Sharing (UsersBot)'
+        $groups[2]['otherRules']['BlockUnmanagedCustomization']['IsLockdownOfUnmanagedCustomizationEnabled'] | Should -BeTrue
+        $groups[2]['otherRules']['CopilotEnablePrompts']['AiPromptsEnabled'] | Should -BeOfType [bool]
+        $groups[2]['otherRules']['Knowledge']['Sites'][0]['Access'] | Should -Be 'Allow'
+        $groups[2]['otherRules']['Sharing (UsersBot)']['MaximumShareLimit'] | Should -Be 5 -Because 'the file wins from the tenant'
+    }
+
+    It 'adds rules to a group in the middle of a list, and names what it leaves out' {
+        $tenant['https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/environmentGroups'].value[0].displayName = 'GaC Agents Acceptance'
+        $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets += @{ id = 'PowerAppsContentSecurityPolicy'; version = '1.0'; inputs = @{ IsContentSecurityPolicyEnabled = $true } }
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        $groups = (Get-Exported 'configuration/environment-groups.yaml')['groups']
+        $groups.Count | Should -Be 3
+        $groups[1]['otherRules'].Count | Should -Be 3
+        $groups[2]['otherRules'].Count | Should -Be 2 -Because 'only the group in the middle changes'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            $Method -eq 'Post' -and $Body -like '*GaC Agents Acceptance: the content security policy*' -and $Body -like '*GaC Agents Acceptance: the rule BlockUnmanagedCustomization*' -and $Body -like '*configuration/environment-groups.yaml*'
+        }
     }
 
     It 'never writes keys, IDs of rows or dates' {

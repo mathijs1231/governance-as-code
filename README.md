@@ -14,7 +14,7 @@ settings, its own Terraform state and a pinned product version.
 
 - Tenant settings
 - Environments, including existing ones and personal sandboxes, with settings for auditing, AI, Copilot Studio and security
-- Environment groups with Managed Environment settings, backup retention, AI rules, content security policy and advanced
+- Environment groups with all their rules, such as sharing limits, AI, transcripts, content security policy and advanced
   connector policies
 - DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
 - Entra security groups, Dataverse security roles and application users
@@ -38,13 +38,14 @@ pull request. After the merge, `deploy-solutions` builds them and deploys them t
 
 The `export-settings` pipeline reads the settings of every environment and environment group in the tenant. It opens a pull
 request with an overview, and adds the settings to the YAML files so that you can change them there.
-[Read and change settings](docs/runbooks/settings.md) lists what Terraform can change and what stays in the admin center.
+[Read and change settings](docs/runbooks/settings.md) lists all settings and where they go.
 
 ## How a change reaches the tenant
 
 1. You change a YAML file, or let `new-environments` create the files, and open a pull request in the client's repository.
 2. `pr-validate` checks the files and adds the Terraform plan to the run, so reviewers see what would change.
-3. After the merge, `platform-provision` makes a new plan and waits for approval.
+3. After the merge, `platform-provision` makes a new plan and waits for approval. The plan also covers the group rules that
+   Terraform does not support.
 4. After approval it applies exactly that plan, and keeps the plan and the log as evidence.
 
 `platform-provision` also runs every day. If somebody changed the tenant by hand, or an exception expired, it asks for

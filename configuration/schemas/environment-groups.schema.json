@@ -61,12 +61,93 @@
               "reportUri": { "description": "Address that receives reports of what was blocked.", "type": "string", "pattern": "^https://" },
               "reportingEndpoint": { "description": "The same, for the newer Reporting API.", "type": "string", "pattern": "^https://" }
             }
-          }
+          },
+          "otherRules": { "$ref": "#/$defs/otherRules" }
         }
       }
     }
   },
   "$defs": {
+    "otherRules": {
+      "description": "Rules that Microsoft's Terraform provider does not support, with the names that Microsoft's API uses. The export-settings pipeline adds the ones that the tenant has, also when they are not listed here.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[\\w.-]+( \\((App|Flow|AuthoringBot|UsersBot|MicrosoftApp)\\))?$" },
+      "additionalProperties": { "type": "object", "minProperties": 1 },
+      "$comment": "The rules that are false have their own place: managedEnvironment, the settings above, or policies/advanced-connector-policies.",
+      "properties": {
+        "Sharing (App)": false,
+        "AdminDigest": false,
+        "SolutionChecker": false,
+        "MakerOnboarding": false,
+        "Lifecycle": false,
+        "Copilot (App)": false,
+        "GenerativeAISettings": false,
+        "MakerOnboardingContent": false,
+        "ConnectorManagement": false,
+        "AdvancedConnectorPoliciesOnly": false,
+        "PowerAppsContentSecurityPolicy": false,
+        "Sharing (AuthoringBot)": {
+          "description": "Sharing agents with Editor permissions.",
+          "$ref": "#/$defs/sharingRule"
+        },
+        "Sharing (UsersBot)": {
+          "description": "Sharing agents with Viewer permissions.",
+          "$ref": "#/$defs/sharingRule"
+        },
+        "Sharing (Flow)": {
+          "description": "Sharing solution-aware cloud flows.",
+          "$ref": "#/$defs/sharingRule"
+        },
+        "CopilotTranscripts": {
+          "description": "Transcripts of conversations with agents.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "BlockTranscriptRecordingForCopilotStudio": { "description": "true: Copilot Studio does not save transcripts.", "type": "boolean" },
+            "BlockAccessToSessionTranscriptsForCopilotStudio": { "description": "true: owners and editors cannot see them.", "type": "boolean" }
+          }
+        },
+        "CopilotEnablePrompts": {
+          "description": "AI prompts.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "AiPromptsEnabled": { "type": "boolean" } }
+        },
+        "CopilotFeaturesForMakers": {
+          "description": "AI-powered Copilot features for people who make apps.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "PowerAppsMakerBotEnabled": { "type": "boolean" } }
+        },
+        "AIBuilder": {
+          "description": "Preview and experimental AI models.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "PaiPreviewScenarioEnabled": { "type": "boolean" } }
+        },
+        "CanvasAppsCodeComponents": {
+          "description": "Power Apps component framework for canvas apps.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "IsCustomControlsInCanvasAppsEnabled": { "type": "boolean" } }
+        },
+        "BlockUnmanagedCustomization": {
+          "description": "Unmanaged customizations.",
+          "type": "object",
+          "minProperties": 1,
+          "properties": { "IsLockdownOfUnmanagedCustomizationEnabled": { "description": "true: nobody can change something outside a managed solution.", "type": "boolean" } }
+        }
+      }
+    },
+    "sharingRule": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "CanShareWithSecurityGroups": { "description": "noLimit, excludeSharingToSecurityGroups or disableSharing.", "type": "string" },
+        "MaximumShareLimit": { "description": "The most people to share with. -1: no limit.", "type": ["integer", "string"] }
+      }
+    },
     "strictContentSecurityPolicy": {
       "type": "object",
       "additionalProperties": false,

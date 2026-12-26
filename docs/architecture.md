@@ -26,11 +26,16 @@ same:
 | Check the YAML files | `Test-Configuration.ps1` in the Validate stage | None |
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
+| Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
 | Approve | Check on the Azure DevOps environment | None |
 | Apply the saved plan | `Invoke-Terraform.ps1` in the Apply stage | Writes |
+| Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
 
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
 Terraform rejects the plan and the pipeline has to run again.
+
+The group rules in `otherRules` have no Terraform state. The script compares the files with the tenant itself, saves the
+differences next to the Terraform plan, and stops in the Apply stage if a value is no longer what the plan showed.
 
 ## The YAML files
 
@@ -39,7 +44,7 @@ Terraform rejects the plan and the pipeline has to run again.
 | `environments/_tenant.yaml` | Defaults, allowed regions and naming rules |
 | `environments/*.yaml`, `environments/sandboxes/*.yaml` | One environment per file |
 | `configuration/blueprint.yaml` | What `new-environments` creates |
-| `configuration/environment-groups.yaml` | Environment groups, with their profile and backup retention |
+| `configuration/environment-groups.yaml` | Environment groups, with their profile and rules |
 | `configuration/tenant-settings.yaml` | Settings of the whole tenant |
 | `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
 | `policies/managed-environment/` | Managed Environment profiles that the groups use |
@@ -49,7 +54,8 @@ Terraform rejects the plan and the pipeline has to run again.
 | `solutions/<name>/` | Where a solution goes, its settings for each environment, and its source. Not used by Terraform |
 
 `export-settings` reads the tenant and writes what it finds in `inventory/`. Nothing reads that folder: it is an overview for
-people. The pipeline can also add settings to `environments/*.yaml`, and always through a pull request.
+people. The pipeline can also add settings to the files of environments and environment groups, and always through a
+pull request.
 
 Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
 one sandbox and add the rest later.
