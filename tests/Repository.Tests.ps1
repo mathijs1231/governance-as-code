@@ -89,3 +89,25 @@ Describe 'Pipeline files' {
         }
     }
 }
+
+Describe 'Terraform code' {
+    BeforeAll {
+        $schema = Get-Content (Join-Path $PSScriptRoot '../configuration/schemas/environment.schema.json') -Raw | ConvertFrom-Json -AsHashtable
+        $settings = $schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() | Sort-Object
+        $code = Get-Content (Join-Path $PSScriptRoot '../terraform/environments.tf') -Raw
+    }
+
+    It 'sends every setting of an environment that the schema allows' {
+        [regex]::Matches($code, '(?<!\w)settings\.([a-z0-9]+)\b') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique | Should -Be $settings
+    }
+
+    It 'has the same settings in the block <Block> as the script for what Terraform leaves out' -ForEach @(
+        @{ Block = 'features'; Variable = 'featureNames' }
+        @{ Block = 'security'; Variable = 'managedEnvironmentNames' }
+    ) {
+        . (Join-Path $PSScriptRoot '../scripts/pipeline/PowerPlatformApi.ps1')
+        $list = [regex]::Match($code, "(?s)$Block\s+= \[.*?\]").Value
+        [regex]::Matches($list, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object |
+            Should -Be ((Get-Variable $Variable -ValueOnly).ToLowerInvariant() | Sort-Object)
+    }
+}

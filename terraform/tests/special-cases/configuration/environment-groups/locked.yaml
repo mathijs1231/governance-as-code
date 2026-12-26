@@ -1,0 +1,12 @@
+groups:
+  - key: locked
+    displayName: Contoso Locked
+    description: Group that decides settings of its environments, used by the tests
+    managedEnvironment:
+      profile: standard
+    otherRules:
+      CopilotFeaturesForMakers:
+        PowerAppsMakerBotEnabled: false
+      IPFirewallSettings:
+        AllowApplicationUserAccess: true
+        ReverseProxyIPAddresses: ''

@@ -1,5 +1,5 @@
-# Started by hand, with a form. Creates the files for one environment or a complete set (DTAP, in Dutch
-# OTAP) from configuration/blueprint.yaml, and opens a pull request with them.
+# Started by hand, with a form. Creates the files for one environment, a complete set (DTAP, in Dutch OTAP) or a
+# developer environment from configuration/blueprint.yaml, and opens a pull request with them.
 # After the merge, platform-provision creates the environments.
 trigger: none
 
@@ -11,7 +11,7 @@ parameters:
     displayName: What the environments are for
     type: string
   - name: owner
-    displayName: Owner (email address)
+    displayName: Owner (email address, for a developer environment the sign-in name)
     type: string
   - name: dev
     displayName: DEV
@@ -29,6 +29,10 @@ parameters:
     displayName: PROD
     type: boolean
     default: true
+  - name: developer
+    displayName: Developer environment for the owner (no Dataverse storage, one for each person)
+    type: boolean
+    default: false
   - name: sharedGroup
     displayName: Environment groups and policies (new, or the name of the set to share them with)
     type: string
@@ -52,4 +56,5 @@ stages:
       test: ${{ parameters.test }}
       acc: ${{ parameters.acc }}
       prod: ${{ parameters.prod }}
+      developer: ${{ parameters.developer }}
       sharedGroup: ${{ parameters.sharedGroup }}

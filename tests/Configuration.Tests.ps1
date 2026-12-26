@@ -62,6 +62,13 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content environments/sandboxes/sbx-jdoe.yaml "`nsecurityGroup: '@group:pp-agents-dev'" }
         }
         @{
+            Name = 'two developer environments for one person'; Expected = "x environments/: 'jdoe@contoso.com' owns more than one developer environment*"
+            Change = {
+                (Get-Content environments/sandboxes/sbx-jdoe.yaml -Raw).Replace('SBX-jdoe', 'SBX-two').Replace('sbx-jdoe', 'sbx-two') |
+                    Set-Content environments/sandboxes/sbx-two.yaml
+            }
+        }
+        @{
             Name = 'a developer environment without an environment group'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml*environmentGroup*'
             Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml 'environmentGroup: agents-nonprod' '' }
         }

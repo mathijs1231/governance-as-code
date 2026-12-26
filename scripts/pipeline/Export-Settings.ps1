@@ -32,7 +32,6 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path $ConfigurationRoot).Path
 $powerApps = 'https://service.powerapps.com'
 $powerPlatform = 'https://api.powerplatform.com'
-$environmentsUri = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments'
 . (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 
 # The schema of the files decides which settings Terraform can manage.
@@ -45,16 +44,6 @@ $otherRulesSchema = ConvertTo-Json ($definitions + @{ '$ref' = '#/$defs/otherRul
 $securityPolicySchema = ConvertTo-Json ($definitions + $groupSchema.properties.groups.items.properties.contentSecurityPolicy) -Depth 20
 $connectorPolicySchema = Get-Content (Join-Path $PSScriptRoot '../../configuration/schemas/acp.schema.json') -Raw
 
-# Dataverse keeps these outside the organization table.
-$settingListNames = @(
-    'EnableCopilotAnswerControl', 'appcopilotenabled', 'FormPredictEnabled', 'FormPredictSmartPasteEnabledOnByDefault'
-    'FormFillBarUXEnabled', 'NLGridSearchSetting', 'NLChartDataVisualizationSetting'
-)
-# The service refuses these for an environment that is not managed.
-$managedEnvironmentNames = @(
-    'enableipbasedcookiebinding', 'enableipbasedfirewallrule', 'enableipbasedfirewallruleinauditmode', 'allowapplicationuseraccess'
-    'allowmicrosofttrustedservicetags', 'allowediprangeforfirewall', 'allowedservicetagsforfirewall', 'reverseproxyipaddresses'
-)
 # The rules that have their own place in the files. The others go in otherRules.
 $managedRules = @(
     'Sharing (App)', 'AdminDigest', 'SolutionChecker', 'MakerOnboarding', 'Lifecycle', 'Copilot (App)', 'GenerativeAISettings'
@@ -296,7 +285,7 @@ $groupsWithConnectorPolicy = @(
 
 # --- Read the tenant -------------------------------------------------------------------------------------------------
 $groups = @(Get-EnvironmentGroup)
-$environments = @(Read-ApiList "${environmentsUri}?api-version=2023-06-01" $powerApps | Sort-Object { $_.properties.displayName }, name)
+$environments = @(Get-Environment)
 Write-Host "Found $($environments.Count) environment(s) and $($groups.Count) environment group(s)."
 
 # The sign-in of the task is only good for new tokens during the first minutes, so all of them come first.
@@ -419,14 +408,11 @@ foreach ($listed in $environments) {
     }
     if ($dataverse.instanceUrl) {
         Read-Part 'settings in Dataverse' $notRead {
-            $url = $dataverse.instanceUrl.TrimEnd('/')
-            $organization = (Invoke-Api "$url/api/data/v9.2/organizations" $url).value | Select-Object -First 1
-            $settingList = @{}
-            foreach ($setting in (Invoke-Api "$url/api/data/v9.2/RetrieveSettingList()" $url).SettingDetailCollection) { $settingList[$setting.Name] = $setting.Value }
-            $supported = Select-OrganizationSetting $organization $settingList $isManaged
+            $current = Get-DataverseSetting $dataverse.instanceUrl.TrimEnd('/')
+            $supported = Select-OrganizationSetting $current.Organization $current.SettingList $isManaged
             if ($supported.Count) { $settings.organizationSettings = $supported }
-            $other.dataverse = Select-Setting $organization -Except @($supported.Keys)
-            $other.dataverseSettingList = Select-Setting ([pscustomobject]$settingList) -Except @($supported.Keys)
+            $other.dataverse = Select-Setting $current.Organization -Except @($supported.Keys)
+            $other.dataverseSettingList = Select-Setting ([pscustomobject]$current.SettingList) -Except @($supported.Keys)
         }
     }
 

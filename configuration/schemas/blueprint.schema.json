@@ -14,7 +14,8 @@
         "dev": { "$ref": "#/$defs/stage" },
         "test": { "$ref": "#/$defs/stage" },
         "acc": { "$ref": "#/$defs/stage" },
-        "prod": { "$ref": "#/$defs/stage" }
+        "prod": { "$ref": "#/$defs/stage" },
+        "developer": { "$ref": "#/$defs/stage" }
       }
     },
     "environmentGroups": {

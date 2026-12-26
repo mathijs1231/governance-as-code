@@ -26,9 +26,13 @@ another tenant.
    *Other issuer* with those two values.
 4. **In Azure DevOps**, open the draft and choose **Finish setup**, then **Save without verification**. The verification looks for
    access to Azure, which this app does not have.
-5. For Entra groups and developer environments, give the app the Microsoft Graph permissions `Group.Create` and
-   `User.Read.All`. Choose **Application permissions**, not delegated ones, and grant admin consent. The provider's guide also lists
-   Power Platform permissions. Those are for [apps that act for a signed-in
+5. Give the app these Microsoft Graph permissions. Choose **Application permissions**, not delegated ones, and grant admin
+   consent.
+   - `Group.Create` and `GroupMember.Read.All` for Entra groups. The second one is for the check that there is no group with the
+     same name yet.
+   - `User.Read.All` for developer environments, to find the owner.
+
+   The provider's guide also lists Power Platform permissions. Those are for [apps that act for a signed-in
    user](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2), which the pipelines do not.
 6. As a Power Platform administrator of the client's tenant, register the app with Power Platform. Check that `pac auth who`
    shows the right tenant before you continue.

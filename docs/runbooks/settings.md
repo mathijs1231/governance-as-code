@@ -38,8 +38,14 @@ settings to the files* when you only want the overview.
 
 ## Change a setting of one environment
 
-Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, with three
-exceptions: without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
+Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, except that
+without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
+
+**In an environment group**, Microsoft refuses a change to a setting that a rule of the group locks, even when the value is the
+same. Terraform then has to leave out all settings that go together with it. When the group decides about AI prompts, for
+example, that also goes for `appcopilotenabled`. `platform-provision` sets those in a step of its own after Terraform, and the
+run shows them as *Other environment settings to change*. You do not have to do anything for this. When something else changes in
+that environment, the Terraform plan shows them as *(known after apply)*, which means that Terraform does not send them.
 
 ```yaml
 updateCadence: Moderate
@@ -102,10 +108,13 @@ A rule of a group applies to every environment in it, and locks that setting the
 When a group sets a rule, remove the same setting from the files of its environments, such as `bingSearch` or
 `aipromptsenabled`. The check of the pull request names them.
 
+If the apply stops with *You can't change these settings because this environment is part of a group*, the group has a rule in the
+tenant that is not in your files. Run `export-settings` to add it.
+
 ## The other rules of an environment group
 
 Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) supports 10 of
-the [28 rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the other 18
+the [rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the others
 through Microsoft's API, in a step of its own after Terraform:
 
 ```yaml
@@ -131,10 +140,14 @@ The names are the ones that the API uses. Microsoft has no complete list of them
 | Sharing agents, Editor permissions | `Sharing (AuthoringBot)` | `CanShareWithSecurityGroups` |
 | Sharing agents, Viewer permissions | `Sharing (UsersBot)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
 | Sharing cloud flows | `Sharing (Flow)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
-| External models | `CopilotStudioExternalModels` | Read them first |
-| Power Apps code apps | `CodeAppsFeature` | Read them first |
-| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | Read them first |
-| Cost controls, default deployment pipeline, knowledge sources, maker guidelines, release channel, skills | Read them first | Read them first |
+| External models | `CopilotStudioExternalModels` | `CopilotStudio_ExternalModels` |
+| Power Apps code apps | `CodeAppsFeature` | `PowerApps_AllowCodeApps` |
+| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | `EnableCopilotStudioShareDataWithVivaInsights`, `EnableCopilotStudioCrossGeoShareDataWithVivaInsights` |
+| Cost controls | `CostControlsDrawFromTenantCreditPool` | `DrawFromTenantCreditPool` |
+| Release channel | `ReleaseChannel` | `ReleaseChannel` |
+| Knowledge sources | `KnowledgeSourcesControlSettings` | `CopilotStudio_KnowledgeSources`, which holds lists. Read it first |
+| Skills | `CopilotStudioSkillsControlSettings` | `CopilotStudio_Skills`, which holds a list. Read it first |
+| Default deployment pipeline, maker guidelines and all other rules | Read them first | Read them first |
 
 **Read them first** means: set the rule once in the admin center, publish it, and run `export-settings`. The pull request then
 adds the rule to the file of the group, with the right names and values. After that you change it in the file. This also works
@@ -143,7 +156,8 @@ for rules that Microsoft adds later.
 `CanShareWithSecurityGroups` is `noLimit`, `excludeSharingToSecurityGroups` or `disableSharing`. A `MaximumShareLimit` of -1
 means no limit.
 
-**The plan is in two parts.** Next to the Terraform plan, the run shows *Other group rules to change*, with the current and the
-new value. One approval covers both. If somebody changes a rule between the plan and the approval, the pipeline stops.
+**The plan has more than one part.** Next to the Terraform plan, the run shows *Other group rules to change*, with the current
+and the new value. One approval covers everything. If somebody changes a rule between the plan and the approval, the pipeline
+stops.
 
 **Removing a rule** from `otherRules` leaves it in the tenant as it is. Remove it in the admin center too.

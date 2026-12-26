@@ -1,0 +1,11 @@
+displayName: Contoso Locked
+description: Environment with a setting next to one that its group decides, used by the tests
+stage: dev
+type: Sandbox
+domain: contoso-locked
+environmentGroup: locked
+securityGroup: 11111111-1111-1111-1111-111111111111
+organizationSettings:
+  maxuploadfilesize: 32768000
+  EnableCopilotAnswerControl: true
+  enableipbasedcookiebinding: true

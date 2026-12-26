@@ -249,7 +249,7 @@ run "special_cases" {
   }
 
   assert {
-    condition     = keys(powerplatform_environment_group.this) == ["folder", "one-file"]
+    condition     = keys(powerplatform_environment_group.this) == ["folder", "locked", "one-file"]
     error_message = "A list must be read from its file and from the folder with the same name."
   }
 
@@ -315,5 +315,22 @@ run "special_cases" {
       powerplatform_environment_settings.this["prod"].product.security.allowed_ip_range_for_firewall == toset(["192.0.2.0/24", "198.51.100.0/24"])
     )
     error_message = "The firewall settings must reach the environment."
+  }
+
+  assert {
+    condition = (
+      local.sent_setting_blocks["prod"] == ["features", "security"] &&
+      length(local.sent_setting_blocks["existing"]) == 0 &&
+      powerplatform_environment_settings.this["existing"].audit_and_logs.audit_settings.is_audit_enabled
+    )
+    error_message = "Features and security settings must stay out when the file does not use them."
+  }
+
+  assert {
+    condition = (
+      length(local.sent_setting_blocks["locked"]) == 0 &&
+      powerplatform_environment_settings.this["locked"].email.email_settings.max_upload_file_size_in_bytes == 32768000
+    )
+    error_message = "Settings that go together with one that a rule of the group locks must stay out, because the service refuses them."
   }
 }

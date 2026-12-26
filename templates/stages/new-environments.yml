@@ -15,6 +15,9 @@ parameters:
     type: boolean
   - name: prod
     type: boolean
+  - name: developer
+    type: boolean
+    default: false
   - name: sharedGroup
     type: string
 
@@ -38,7 +41,7 @@ stages:
                   Name              = $env:REQUEST_NAME
                   Purpose           = $env:REQUEST_PURPOSE
                   Owner             = $env:REQUEST_OWNER
-                  Stage             = 'DEV', 'TEST', 'ACC', 'PROD' | Where-Object { (Get-Item "env:REQUEST_$_").Value -eq 'true' }
+                  Stage             = 'DEV', 'TEST', 'ACC', 'PROD', 'DEVELOPER' | Where-Object { (Get-Item "env:REQUEST_$_").Value -eq 'true' }
                   SharedGroup       = $env:REQUEST_SHAREDGROUP
               }
               & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-EnvironmentRequest.ps1' @request
@@ -53,5 +56,6 @@ stages:
               REQUEST_TEST: ${{ parameters.test }}
               REQUEST_ACC: ${{ parameters.acc }}
               REQUEST_PROD: ${{ parameters.prod }}
+              REQUEST_DEVELOPER: ${{ parameters.developer }}
               REQUEST_SHAREDGROUP: ${{ replace(parameters.sharedGroup, '$', '') }}
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)
