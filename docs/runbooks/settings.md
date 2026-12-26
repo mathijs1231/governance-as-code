@@ -12,6 +12,7 @@ In Azure DevOps, open the `export-settings` pipeline and choose **Run pipeline**
 | `inventory/environments/` | One file per environment in the tenant, also for environments that Terraform does not manage |
 | `inventory/environment-groups/` | One file per environment group, with its rules |
 | `environments/` and `configuration/environment-groups` | The settings that were missing in the files you already have. Values and comments that are there stay the same |
+| `policies/advanced-connector-policies/` | The connector policy of a group that is in your files, when it has none there yet |
 
 `inventory/` is an overview. A change there does not reach the tenant. In these files:
 
@@ -28,7 +29,9 @@ tenant are in it.
 hand, or the file was never applied. After the merge `platform-provision` applies the value of the file.
 
 **Read the plan too.** The added settings are what the tenant already has, so they should not change a value. The plan can
-show an addition for an environment that had no `organizationSettings` in its file yet.
+show an addition for an environment that had no `organizationSettings` in its file yet. A `-` in front of a rule of a group means
+that Terraform removes it, because it is in the tenant and not in your files. The pull request names the rules that the pipeline
+could not add.
 
 Run the pipeline again whenever you want. Without changes in the tenant, there is no pull request. Turn off *Also add the
 settings to the files* when you only want the overview.

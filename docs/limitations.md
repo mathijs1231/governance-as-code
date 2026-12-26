@@ -4,12 +4,13 @@
 
 In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a DLP policy,
 with the state on the branch `terraform-state`. The provider's documentation says that a service principal cannot create
-environments, but this worked. Everything else was only tested offline, with simulated providers or without a sign-in:
+environments, but this worked. `export-settings` has read the environments and environment groups of that tenant. Everything
+else was only tested offline, with simulated providers or without a sign-in:
 
 - **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
 - **Entra groups, roles, application users, audit settings and tenant settings.**
-- **The other pipelines.** The tests check their structure, and run the scripts for `new-environments` and
-  `export-settings` against a local Git repository, a simulated Azure DevOps and a simulated tenant.
+- **`new-environments`.** The tests check the structure of the pipeline, and run its scripts against a local Git repository
+  and a simulated Azure DevOps.
 - **Group rules in `otherRules`.** The requests follow Microsoft's documentation, and the tests run them against a simulated
   tenant. Microsoft does not document the names of the rules. They come from
   [a request for the Terraform provider](https://github.com/microsoft/terraform-provider-power-platform/issues/1360) and
