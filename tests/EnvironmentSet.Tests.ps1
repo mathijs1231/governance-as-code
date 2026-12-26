@@ -75,6 +75,28 @@ Describe 'New-EnvironmentSet.ps1' {
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
 
+    It 'creates a developer environment for the owner, in a group that all of them share' {
+        $before = Get-FileList $client
+        New-Set $client jdoe @{ Stage = 'developer' }
+        Get-FileList $client | Where-Object { $_ -notin $before } | Should -Be @(
+            'configuration/environment-groups/developers.yaml'
+            'dlp/policies/developers.yaml'
+            'environments/jdoe-developer.yaml'
+        )
+        (Read-Yaml $client 'environments/jdoe-developer.yaml').lifecycle.owner | Should -Be 'jdoe@contoso.com'
+
+        New-Set $client asmith @{ Stage = 'developer'; Owner = 'asmith@contoso.com' }
+        (Read-Yaml $client 'environments/asmith-developer.yaml').environmentGroup | Should -Be 'developers'
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
+    It 'adds the group for developer environments to a set that shares the other groups' {
+        New-Set $client hr @{ Stage = 'dev' }
+        New-Set $client finance @{ Stage = 'dev', 'developer'; SharedGroup = 'hr' }
+        Join-Path $client 'configuration/environment-groups/developers.yaml' | Should -Exist
+        { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+    }
+
     It 'shares groups that are listed in one file' {
         $example = Join-Path $TestDrive 'example'
         Copy-Item (Join-Path $root 'examples/contoso') $example -Recurse

@@ -24,8 +24,8 @@ settings, its own Terraform state and a pinned product version.
 Start the `new-environments` pipeline, fill in a name and choose DEV, TEST, ACC and PROD, or only some of them (DTAP, in
 Dutch OTAP). It opens a pull request with the environments, their Entra groups and roles, and their environment groups with
 settings, data policies and advanced connector policies. Run it as often as you like. A new set can also share the groups and
-policies of an existing one. [Create and change environments](docs/runbooks/environments.md) explains the form and how to
-edit everything afterwards.
+policies of an existing one. The form can also create a developer environment for one person.
+[Create and change environments](docs/runbooks/environments.md) explains the form and how to edit everything afterwards.
 
 ## See and change all settings
 

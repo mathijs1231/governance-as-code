@@ -3,6 +3,7 @@
 <#
 .SYNOPSIS
     Writes the files for one environment or a set of environments (DEV, TEST, ACC, PROD) from the client's blueprint.
+    The stage developer is a developer environment for one person, the owner.
 .DESCRIPTION
     Reads configuration/blueprint.yaml in the client's repository. For every stage it writes the environment, its
     Entra group and its roles. It also writes the environment groups that do not exist yet, with their policies.
@@ -27,7 +28,7 @@ param(
     [Parameter(Mandatory)] [string] $Name,
     [Parameter(Mandatory)] [string] $Purpose,
     [Parameter(Mandatory)] [string] $Owner,
-    [ValidateSet('dev', 'test', 'acc', 'prod')] [string[]] $Stage = @('dev', 'test', 'acc', 'prod'),
+    [ValidateSet('dev', 'test', 'acc', 'prod', 'developer')] [string[]] $Stage = @('dev', 'test', 'acc', 'prod'),
     [string] $SharedGroup
 )
 
@@ -84,7 +85,8 @@ function Add-File {
 
 # --- Environments ----------------------------------------------------------------------------------------------------
 $neededGroups = [System.Collections.Generic.HashSet[string]]::new()
-foreach ($key in 'dev', 'test', 'acc', 'prod' | Where-Object { $_ -in $Stage }) {
+$groupsOfSet = [System.Collections.Generic.HashSet[string]]::new()
+foreach ($key in 'dev', 'test', 'acc', 'prod', 'developer' | Where-Object { $_ -in $Stage }) {
     if (-not $blueprint.stages.Contains($key)) { throw "configuration/blueprint.yaml has no stage '$key'." }
     $parts = Expand-Placeholder $blueprint.stages[$key]
     $file = "$Name-$key.yaml"
@@ -92,11 +94,14 @@ foreach ($key in 'dev', 'test', 'acc', 'prod' | Where-Object { $_ -in $Stage }) 
     if ($parts.securityGroups) { Add-File "configuration/security/groups/$file" 'security-groups.schema.json' ([ordered]@{ groups = $parts.securityGroups }) }
     if ($parts.roleAssignments) { Add-File "configuration/security/role-assignments/$file" 'role-assignments.schema.json' ([ordered]@{ assignments = $parts.roleAssignments }) }
     if ($parts.environment.environmentGroup) { $null = $neededGroups.Add($parts.environment.environmentGroup) }
+    # A group without the placeholder, such as the one for developer environments, does not belong to a set.
+    if ($blueprint.stages[$key].environment.environmentGroup -like '*__group__*') { $null = $groupsOfSet.Add($parts.environment.environmentGroup) }
 }
 
 # --- Environment groups ----------------------------------------------------------------------------------------------
 $missingGroups = @($neededGroups | Where-Object { $_ -notin $existingGroups })
-if ($SharedGroup -and $missingGroups) { throw "Set '$SharedGroup' has no environment group '$($missingGroups -join "' or '")', so it cannot be shared." }
+$notShared = @($missingGroups | Where-Object { $_ -in $groupsOfSet })
+if ($SharedGroup -and $notShared) { throw "Set '$SharedGroup' has no environment group '$($notShared -join "' or '")', so it cannot be shared." }
 $groupParts = Expand-Placeholder $blueprint.environmentGroups
 foreach ($parts in $groupParts) {
     $key = $parts.environmentGroup.key

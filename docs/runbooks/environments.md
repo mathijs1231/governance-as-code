@@ -13,6 +13,7 @@ In Azure DevOps, open the `new-environments` pipeline, choose **Run pipeline** a
 | What the environments are for | Goes into the description of the environments |
 | Owner | Email address of the person or team that is responsible |
 | DEV, TEST, ACC, PROD | Leave all four on for a complete set (DTAP, in Dutch OTAP), or choose one or more |
+| Developer environment for the owner | For one person, see [Developer environments](#developer-environments). Turn the other four off if you only want this one |
 | Environment groups and policies | `new` gives the set its own. The name of an existing set, such as `hr`, shares that set's groups |
 
 The pull request contains:
@@ -42,12 +43,16 @@ Give a set its own groups when it needs other connectors or settings.
 
 An environment with `type: Developer` is meant for one person and does not use the tenant's Dataverse storage. Microsoft
 [only allows managed ones](https://learn.microsoft.com/power-platform/important-changes-coming#deprecation-of-unmanaged-developer-environments-and-the-power-apps-developer-plan),
-and one for each person. So the file needs two things:
+and one for each person.
 
-- `lifecycle.owner`: the sign-in name of that person, who has no managed developer environment yet
-- `environmentGroup`: the group that makes the environment managed
+Create one with the `new-environments` pipeline: turn on *Developer environment for the owner*, turn off the other four, and
+fill in the sign-in name of that person as the owner. All developer environments share one environment group and its data policy.
+The group makes them managed, and the pull request adds it the first time. No Entra group is needed, because the environment
+belongs to the owner.
 
-[The Contoso example](../../examples/contoso/environments/sandboxes/sbx-jdoe.yaml) shows a complete file.
+If your `configuration/blueprint.yaml` has no part `developer` yet, copy that part and the group `developers` from
+[the client template](../../client-template/configuration/blueprint.yaml). To use a group that you already have, change
+`environmentGroup` in that part. A data policy with `environmentGroups` in its `scope` also covers environments that join later.
 
 ## Change what exists
 

@@ -204,6 +204,9 @@ foreach ($name in $environments.Keys) {
 Add-DuplicateProblem $environments.Values.displayName "environments/: displayName '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.domain "environments/: domain '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.environmentId "environments/: environmentId '{0}' is used by more than one environment."
+# Somebody who had more of them before November 2026 keeps them. Those have an environmentId.
+Add-DuplicateProblem ($environments.Values | Where-Object { $_.type -eq 'Developer' -and -not $_.environmentId } | ForEach-Object { $_.lifecycle.owner }) `
+    "environments/: '{0}' owns more than one developer environment. Microsoft allows one for each person."
 
 # --- Access ----------------------------------------------------------------------------------------------------------
 $file = 'configuration/security/role-assignments'
