@@ -38,8 +38,14 @@ settings to the files* when you only want the overview.
 
 ## Change a setting of one environment
 
-Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, with three
-exceptions: without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
+Edit `environments/<name>.yaml` and open a pull request. Terraform leaves settings alone that are not in the file, with two
+exceptions:
+
+- Without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
+- Some settings under `organizationSettings` belong together: auditing with the plug-in log, the features of AI and Copilot, and
+  the IP firewall with cookie binding. With one of them in the file, Microsoft's provider sets the others to its own defaults.
+  The plan shows those values. Put a setting in the file when the default is not what you want, or let `export-settings` add
+  them all. A setting that a rule of the group decides gets the value of that rule.
 
 ```yaml
 updateCadence: Moderate
@@ -105,7 +111,7 @@ When a group sets a rule, remove the same setting from the files of its environm
 ## The other rules of an environment group
 
 Version 4.3.0 of [Microsoft's provider](https://registry.terraform.io/providers/microsoft/power-platform/latest) supports 10 of
-the [28 rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the other 18
+the [rules](https://learn.microsoft.com/power-platform/admin/environment-groups-rules). `platform-provision` sets the others
 through Microsoft's API, in a step of its own after Terraform:
 
 ```yaml
@@ -131,10 +137,14 @@ The names are the ones that the API uses. Microsoft has no complete list of them
 | Sharing agents, Editor permissions | `Sharing (AuthoringBot)` | `CanShareWithSecurityGroups` |
 | Sharing agents, Viewer permissions | `Sharing (UsersBot)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
 | Sharing cloud flows | `Sharing (Flow)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
-| External models | `CopilotStudioExternalModels` | Read them first |
-| Power Apps code apps | `CodeAppsFeature` | Read them first |
-| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | Read them first |
-| Cost controls, default deployment pipeline, knowledge sources, maker guidelines, release channel, skills | Read them first | Read them first |
+| External models | `CopilotStudioExternalModels` | `CopilotStudio_ExternalModels` |
+| Power Apps code apps | `CodeAppsFeature` | `PowerApps_AllowCodeApps` |
+| Sharing data with Viva Insights | `CopilotVivaInsightsIntegration` | `EnableCopilotStudioShareDataWithVivaInsights`, `EnableCopilotStudioCrossGeoShareDataWithVivaInsights` |
+| Cost controls | `CostControlsDrawFromTenantCreditPool` | `DrawFromTenantCreditPool` |
+| Release channel | `ReleaseChannel` | `ReleaseChannel` |
+| Knowledge sources | `KnowledgeSourcesControlSettings` | `CopilotStudio_KnowledgeSources`, which holds lists. Read it first |
+| Skills | `CopilotStudioSkillsControlSettings` | `CopilotStudio_Skills`, which holds a list. Read it first |
+| Default deployment pipeline, maker guidelines and all other rules | Read them first | Read them first |
 
 **Read them first** means: set the rule once in the admin center, publish it, and run `export-settings`. The pull request then
 adds the rule to the file of the group, with the right names and values. After that you change it in the file. This also works

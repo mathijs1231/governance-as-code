@@ -4,3 +4,11 @@ groups:
     description: Group in a file of its own, used by the tests
     managedEnvironment:
       profile: standard
+    otherRules:
+      CopilotFeaturesForMakers:
+        PowerAppsMakerBotEnabled: false
+      CopilotTranscripts:
+        BlockAccessToSessionTranscriptsForCopilotStudio: true
+      IPFirewallSettings:
+        AllowApplicationUserAccess: true
+        ReverseProxyIPAddresses: ''

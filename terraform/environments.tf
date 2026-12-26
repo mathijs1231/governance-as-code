@@ -208,52 +208,87 @@ resource "powerplatform_environment_application_admin" "pipeline" {
 }
 
 locals {
-  organization_settings = { for name, environment in local.environments : name => environment.organizationSettings if can(environment.organizationSettings) }
+  organization_settings = {
+    for name, environment in local.environments :
+    name => { for setting, value in environment.organizationSettings : lower(setting) => value } if can(environment.organizationSettings)
+  }
+
+  # As soon as the provider gets one setting of a block, it sets the others in that block to its own defaults. So an
+  # environment only gets the blocks that its file uses.
+  setting_blocks = {
+    audit       = ["isauditenabled", "isuseraccessauditenabled", "isreadauditenabled", "auditretentionperiodv2"]
+    trace_log   = ["plugintracelogsetting"]
+    email       = ["maxuploadfilesize"]
+    attachments = ["blockedattachments"]
+    behavior    = ["bounddashboarddefaultcardexpanded"]
+    features = [
+      "blockaccesstosessiontranscriptsforcopilotstudio", "blocktranscriptrecordingforcopilotstudio",
+      "enablecopilotstudiosharedatawithvivainsights", "enablecopilotstudiocrossgeosharedatawithvivainsights",
+      "paipreviewscenarioenabled", "aipromptsenabled", "powerappsmakerbotenabled", "iscustomcontrolsincanvasappsenabled",
+      "enablecopilotanswercontrol", "appcopilotenabled", "formpredictenabled", "formpredictsmartpasteenabledonbydefault",
+      "formfillbaruxenabled", "nlgridsearchsetting", "nlchartdatavisualizationsetting",
+    ]
+    # The service refuses this block for an environment that is not managed, even when it is empty.
+    security = [
+      "enableipbasedcookiebinding", "enableipbasedfirewallrule", "enableipbasedfirewallruleinauditmode", "allowapplicationuseraccess",
+      "allowmicrosofttrustedservicetags", "allowediprangeforfirewall", "allowedservicetagsforfirewall", "reverseproxyipaddresses",
+    ]
+  }
+  used_setting_blocks = {
+    for name, settings in local.organization_settings :
+    name => [for block, names in local.setting_blocks : block if length(setintersection(keys(settings), names)) > 0]
+  }
+
+  # A rule of the group locks the same setting in its environments. Its value goes in here, because the provider would
+  # otherwise plan its default for a setting that is not in the file.
+  settings_with_group = {
+    for name, settings in local.organization_settings : name => merge(concat(
+      [
+        for values in values(try(local.environment_groups[local.environments[name].environmentGroup].otherRules, {})) :
+        { for setting, value in values : lower(setting) => value if value != "" }
+      ],
+      [settings],
+    )...)
+  }
 
   # Dataverse stores these choices as a number, and the provider has a word for each.
   plugin_trace_logs = ["Off", "Exception", "All"]
   on_off_default    = ["Default", "Off", "On"]
   on_off_auto       = ["Off", "Auto", "On"]
   view_search_users = ["UserAsFeatureBecomesAvailable", "NoOne", "AllUsers"]
-
-  managed_environment_settings = [
-    "enableipbasedcookiebinding", "enableipbasedfirewallrule", "enableipbasedfirewallruleinauditmode", "allowapplicationuseraccess",
-    "allowmicrosofttrustedservicetags", "allowediprangeforfirewall", "allowedservicetagsforfirewall", "reverseproxyipaddresses",
-  ]
 }
 
-# The files use the names and values of Dataverse, which are also what the export-settings pipeline reads. A setting
-# that is not in the file is not managed.
+# The files use the names and values of Dataverse, which are also what the export-settings pipeline reads.
 resource "powerplatform_environment_settings" "this" {
-  for_each = local.organization_settings
+  for_each = local.settings_with_group
 
   environment_id = local.environment_ids[each.key]
 
-  audit_and_logs = {
+  audit_and_logs = length(setintersection(local.used_setting_blocks[each.key], ["audit", "trace_log"])) > 0 ? {
     plugin_trace_log_setting = try(local.plugin_trace_logs[each.value.plugintracelogsetting], null)
-    audit_settings = {
+    audit_settings = contains(local.used_setting_blocks[each.key], "audit") ? {
       is_audit_enabled             = try(each.value.isauditenabled, null)
       is_user_access_audit_enabled = try(each.value.isuseraccessauditenabled, null)
       is_read_audit_enabled        = try(each.value.isreadauditenabled, null)
       log_retention_period_in_days = try(each.value.auditretentionperiodv2, null)
-    }
-  }
+    } : null
+  } : null
 
-  email = {
+  email = contains(local.used_setting_blocks[each.key], "email") ? {
     email_settings = {
-      max_upload_file_size_in_bytes = try(each.value.maxuploadfilesize, null)
+      max_upload_file_size_in_bytes = each.value.maxuploadfilesize
     }
-  }
+  } : null
 
-  privacy_and_security = {
-    blocked_attachment_extensions = try(compact([for extension in split(";", each.value.blockedattachments) : trimspace(extension)]), null)
-  }
+  privacy_and_security = contains(local.used_setting_blocks[each.key], "attachments") ? {
+    blocked_attachment_extensions = compact([for extension in split(";", each.value.blockedattachments) : trimspace(extension)])
+  } : null
 
-  product = {
-    behavior_settings = {
-      show_dashboard_cards_in_expanded_state = try(each.value.bounddashboarddefaultcardexpanded, null)
-    }
-    features = {
+  product = length(setintersection(local.used_setting_blocks[each.key], ["behavior", "features", "security"])) > 0 ? {
+    behavior_settings = contains(local.used_setting_blocks[each.key], "behavior") ? {
+      show_dashboard_cards_in_expanded_state = each.value.bounddashboarddefaultcardexpanded
+    } : null
+    features = contains(local.used_setting_blocks[each.key], "features") ? {
       # Dataverse stores the first two as a block, the provider as a permission.
       enable_access_to_session_transcripts_for_copilot_studio       = try(!each.value.blockaccesstosessiontranscriptsforcopilotstudio, null)
       enable_transcript_recording_for_copilot_studio                = try(!each.value.blocktranscriptrecordingforcopilotstudio, null)
@@ -263,16 +298,15 @@ resource "powerplatform_environment_settings" "this" {
       enable_ai_prompts                                             = try(each.value.aipromptsenabled, null)
       enable_powerapps_maker_bot                                    = try(each.value.powerappsmakerbotenabled, null)
       power_apps_component_framework_for_canvas_apps                = try(each.value.iscustomcontrolsincanvasappsenabled, null)
-      enable_copilot_answer_control                                 = try(each.value.EnableCopilotAnswerControl, null)
+      enable_copilot_answer_control                                 = try(each.value.enablecopilotanswercontrol, null)
       enable_ai_powered_chat                                        = try(local.on_off_default[each.value.appcopilotenabled], null)
-      ai_form_fill_automatic_suggestions                            = try(local.on_off_default[each.value.FormPredictEnabled], null)
-      ai_form_fill_smart_paste_and_file_suggestions                 = try(local.on_off_default[each.value.FormPredictSmartPasteEnabledOnByDefault], null)
-      ai_form_fill_toolbar                                          = try(local.on_off_default[each.value.FormFillBarUXEnabled], null)
-      natural_language_grid_and_view_search                         = try(local.view_search_users[each.value.NLGridSearchSetting], null)
-      allow_ai_to_generate_charts                                   = try(local.on_off_auto[each.value.NLChartDataVisualizationSetting], null)
-    }
-    # The service refuses this block for an environment that is not managed, even when it is empty.
-    security = length(setintersection(keys(each.value), local.managed_environment_settings)) > 0 ? {
+      ai_form_fill_automatic_suggestions                            = try(local.on_off_default[each.value.formpredictenabled], null)
+      ai_form_fill_smart_paste_and_file_suggestions                 = try(local.on_off_default[each.value.formpredictsmartpasteenabledonbydefault], null)
+      ai_form_fill_toolbar                                          = try(local.on_off_default[each.value.formfillbaruxenabled], null)
+      natural_language_grid_and_view_search                         = try(local.view_search_users[each.value.nlgridsearchsetting], null)
+      allow_ai_to_generate_charts                                   = try(local.on_off_auto[each.value.nlchartdatavisualizationsetting], null)
+    } : null
+    security = contains(local.used_setting_blocks[each.key], "security") ? {
       enable_ip_based_cookie_binding              = try(each.value.enableipbasedcookiebinding, null)
       enable_ip_based_firewall_rule               = try(each.value.enableipbasedfirewallrule, null)
       enable_ip_based_firewall_rule_in_audit_mode = try(each.value.enableipbasedfirewallruleinauditmode, null)
@@ -282,7 +316,7 @@ resource "powerplatform_environment_settings" "this" {
       allowed_service_tags_for_firewall           = try(split(",", each.value.allowedservicetagsforfirewall), null)
       reverse_proxy_ip_addresses                  = try(split(",", each.value.reverseproxyipaddresses), null)
     } : null
-  }
+  } : null
 
   depends_on = [powerplatform_environment_application_admin.pipeline]
 }

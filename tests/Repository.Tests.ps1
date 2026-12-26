@@ -86,3 +86,13 @@ Describe 'Pipeline files' {
         }
     }
 }
+
+Describe 'Terraform code' {
+    It 'has a block for every setting of an environment that the schema allows' {
+        $schema = Get-Content (Join-Path $PSScriptRoot '../configuration/schemas/environment.schema.json') -Raw | ConvertFrom-Json -AsHashtable
+        $code = Get-Content (Join-Path $PSScriptRoot '../terraform/environments.tf') -Raw
+        $blocks = [regex]::Match($code, '(?s)setting_blocks = \{.*?used_setting_blocks').Value
+        [regex]::Matches($blocks, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object |
+            Should -Be @($schema.properties.organizationSettings.properties.Keys.ToLowerInvariant() | Sort-Object)
+    }
+}

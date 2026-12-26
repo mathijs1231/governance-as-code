@@ -316,4 +316,19 @@ run "special_cases" {
     )
     error_message = "The firewall settings must reach the environment."
   }
+
+  assert {
+    condition = (
+      powerplatform_environment_settings.this["prod"].product.features.enable_powerapps_maker_bot == false &&
+      powerplatform_environment_settings.this["prod"].product.features.enable_access_to_session_transcripts_for_copilot_studio == false &&
+      powerplatform_environment_settings.this["prod"].product.security.allow_application_user_access &&
+      !can(local.settings_with_group["prod"].reverseproxyipaddresses)
+    )
+    error_message = "The settings that the group decides must have the value of its rule, not the default of the provider."
+  }
+
+  assert {
+    condition     = local.used_setting_blocks["existing"] == ["audit"]
+    error_message = "A block that the file does not use must stay out, because the provider fills it with its defaults."
+  }
 }
