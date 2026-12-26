@@ -16,6 +16,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 $package = (Resolve-Path $PackageDirectory).Path
 
 $solutions = @(Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json | Where-Object { $_.environments.$Stage })
@@ -26,9 +27,8 @@ $installed = @{}
 foreach ($solution in $solutions) {
     $target = $solution.environments.$Stage
     $url = $urls[$target.domain]
-    $headers = @{ Authorization = "Bearer $(az account get-access-token --resource $url --query accessToken --output tsv)" }
     $query = "solutions?`$select=version,ismanaged&`$filter=uniquename eq '$($solution.name)'"
-    $current = (Invoke-RestMethod "$url/api/data/v9.2/$query" -Headers $headers).value | Select-Object -First 1
+    $current = Read-ApiList "$url/api/data/v9.2/$query" $url | Select-Object -First 1
     if (-not $current) { continue }
     if (-not $current.ismanaged) {
         throw "$($target.name) has an unmanaged version of $($solution.name). Remove it there first."

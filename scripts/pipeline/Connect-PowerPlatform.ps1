@@ -18,6 +18,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 
 foreach ($name in 'servicePrincipalId', 'tenantId', 'AZURESUBSCRIPTION_SERVICE_CONNECTION_ID', 'SYSTEM_OIDCREQUESTURI', 'SYSTEM_ACCESSTOKEN') {
     if (-not [Environment]::GetEnvironmentVariable($name)) {
@@ -31,13 +32,8 @@ $env:PAC_ADO_ID_TOKEN_REQUEST_TOKEN = $env:SYSTEM_ACCESSTOKEN
 pac auth create --name governance-as-code --azureDevOpsFederated --tenant $env:tenantId --applicationId $env:servicePrincipalId | Write-Host
 
 # The region is not in the URL of every environment in the same way, so the URL comes from the service.
-$headers = @{ Authorization = "Bearer $(az account get-access-token --resource https://service.powerapps.com/ --query accessToken --output tsv)" }
-$page = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01'
-$environments = while ($page) {
-    $result = Invoke-RestMethod $page -Headers $headers
-    $result.value.properties.linkedEnvironmentMetadata
-    $page = $result.nextLink
-}
+$list = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01'
+$environments = Read-ApiList $list 'https://service.powerapps.com' | ForEach-Object { $_.properties.linkedEnvironmentMetadata }
 
 $urls = @{}
 foreach ($name in $Domain | Select-Object -Unique) {
