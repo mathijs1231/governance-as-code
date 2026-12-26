@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Settings of a solution in one environment",
+  "description": "The deployment settings file of the Power Platform CLI, plus DefaultValue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["EnvironmentVariables", "ConnectionReferences"],
+  "properties": {
+    "EnvironmentVariables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["SchemaName", "Value"],
+        "properties": {
+          "SchemaName": { "type": "string", "minLength": 1 },
+          "Value": { "description": "Empty: the environment uses the default value.", "type": "string" },
+          "DefaultValue": { "description": "The default value in the solution. Only for information.", "type": "string" }
+        }
+      }
+    },
+    "ConnectionReferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["LogicalName", "ConnectionId", "ConnectorId"],
+        "properties": {
+          "LogicalName": { "type": "string", "minLength": 1 },
+          "ConnectionId": { "description": "ID of a connection in this environment that the pipeline identity may use.", "type": "string" },
+          "ConnectorId": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

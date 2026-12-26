@@ -27,4 +27,4 @@ files as the only thing a client edits, so clients do not need to know Terraform
 - The provider's limits become ours. [Limitations](../limitations.md) lists them. The rules of environment groups are the
   exception: `Invoke-GroupRule.ps1` sets the ones that the provider does not support. It can go when the provider
   [supports them](https://github.com/microsoft/terraform-provider-power-platform/issues/1360).
-- Agent releases stay in a separate pipeline with Power Platform Build Tools.
+- Agent releases stay in separate pipelines, outside Terraform. See [Export and deploy solutions](../runbooks/solutions.md).

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Where a Power Platform solution comes from and goes to",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["environments"],
+  "properties": {
+    "environments": {
+      "description": "One environment per stage: the name of its file in environments/ without .yaml. A stage that is left out is skipped.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev"],
+      "properties": {
+        "dev": { "description": "Where export-solutions gets the solution from.", "$ref": "#/$defs/environment" },
+        "test": { "$ref": "#/$defs/environment" },
+        "acc": { "$ref": "#/$defs/environment" },
+        "prod": { "$ref": "#/$defs/environment" }
+      }
+    },
+    "dependsOn": {
+      "description": "Solutions in solutions/ that have to be imported before this one.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+    }
+  },
+  "$defs": {
+    "environment": { "type": "string", "pattern": "^[a-z0-9-]+$" }
+  }
+}

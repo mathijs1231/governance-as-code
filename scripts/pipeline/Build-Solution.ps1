@@ -1,0 +1,125 @@
+#Requires -Version 7.6
+<#
+.SYNOPSIS
+    Packs solutions from the client's repository as managed solutions, ready for every stage.
+.DESCRIPTION
+    Has no access to the tenant. Writes to OutputDirectory:
+      <name>.zip            the managed solution, with the number of the run as the last part of its version
+      <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
+      solutions.json        the solutions in the order to import them, with their agents and environments
+    A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
+    first stage where one is missing, with a warning for each. Sets the output variables test, acc and prod to true or false.
+.PARAMETER ConfigurationRoot
+    Checkout of the client's repository. For 'changed' it needs the last two commits.
+.PARAMETER Solution
+    Unique names, or 'changed' for the solutions that the last commit on main changed.
+.PARAMETER LastStage
+    Stages after this one are left out.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $ConfigurationRoot,
+    [Parameter(Mandatory)] [string] $OutputDirectory,
+    [Parameter(Mandatory)] [string[]] $Solution,
+    [ValidateSet('test', 'acc', 'prod')] [string] $LastStage = 'prod'
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = (Resolve-Path $ConfigurationRoot).Path
+$output = (New-Item $OutputDirectory -ItemType Directory -Force).FullName
+
+if ($env:BUILD_SOURCEBRANCH -ne 'refs/heads/main') { throw 'Only the branch main can be deployed. Merge the change first.' }
+if (-not $env:BUILD_BUILDID) { throw 'Environment variable BUILD_BUILDID is missing. Run this script from templates/stages/build-solutions.yml.' }
+
+function Write-PipelineWarning {
+    param([string] $Message)
+
+    Write-Host "##vso[task.logissue type=warning]$Message"
+}
+
+# --- Which solutions, and in which order -----------------------------------------------------------------------------
+if ("$Solution" -eq 'changed') {
+    $Solution = git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
+        Select-Object -Unique | Where-Object { Test-Path "$root/solutions/$_/solution.yaml" }
+}
+$definitions = @{}
+foreach ($name in $Solution) {
+    $file = "$root/solutions/$name/solution.yaml"
+    if ($name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path $file)) { throw "There is no solution '$name' in solutions/." }
+    $definitions[$name] = Get-Content $file -Raw | ConvertFrom-Yaml
+}
+$remaining = [System.Collections.Generic.List[string]]@($definitions.Keys | Sort-Object)
+$ordered = @(while ($remaining.Count) {
+        $next = $remaining | Where-Object { -not ($definitions[$_].dependsOn | Where-Object { $_ -in $remaining }) } | Select-Object -First 1
+        if (-not $next) { throw "These solutions depend on each other in a circle: $($remaining -join ', '). Correct dependsOn." }
+        $null = $remaining.Remove($next)
+        $next
+    })
+
+# --- Build -----------------------------------------------------------------------------------------------------------
+$allStages = 'test', 'acc', 'prod'
+$stages = $allStages[0..$allStages.IndexOf($LastStage)]
+$missing = @{}
+$built = @(foreach ($name in $ordered) {
+        $folder = "$root/solutions/$name"
+        $manifest = "$folder/src/Other/Solution.xml"
+        $xml = [xml]::new()
+        $xml.PreserveWhitespace = $true
+        $xml.Load($manifest)
+        $version = [version]$xml.ImportExportXml.SolutionManifest.Version
+        $xml.ImportExportXml.SolutionManifest.Version = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, [Math]::Max(0, $version.Build), $env:BUILD_BUILDID
+        $xml.Save($manifest)
+        pac solution pack --zipfile "$output/$name.zip" --folder "$folder/src" --packagetype Managed | Write-Host
+
+        $generated = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).json"
+        pac solution create-settings --solution-folder "$folder/src" --settings-file $generated | Write-Host
+        $required = Get-Content $generated -Raw | ConvertFrom-Json
+        Remove-Item $generated
+
+        $environments = [ordered]@{}
+        foreach ($stage in $stages | Where-Object { $definitions[$name].environments[$_] }) {
+            $environment = $definitions[$name].environments[$stage]
+            $file = "solutions/$name/settings/$environment.json"
+            $settings = (Test-Path "$root/$file") ? (Get-Content "$root/$file" -Raw | ConvertFrom-Json) : $null
+            $variables = @($settings.EnvironmentVariables | Where-Object { $_.Value -and $_.SchemaName -in $required.EnvironmentVariables.SchemaName } |
+                    Select-Object SchemaName, Value)
+            $connections = @($settings.ConnectionReferences | Where-Object { $_.ConnectionId -and $_.LogicalName -in $required.ConnectionReferences.LogicalName } |
+                    Select-Object LogicalName, ConnectionId, ConnectorId)
+
+            foreach ($variable in $required.EnvironmentVariables | Where-Object { -not $_.DefaultValue -and $_.SchemaName -notin $variables.SchemaName }) {
+                $missing[$stage] += @("${file}: environment variable $($variable.SchemaName) has no value.")
+            }
+            foreach ($reference in $required.ConnectionReferences | Where-Object LogicalName -NotIn $connections.LogicalName) {
+                Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off until someone chooses one in the environment."
+            }
+            [ordered]@{ EnvironmentVariables = $variables; ConnectionReferences = $connections } | ConvertTo-Json -Depth 5 | Set-Content "$output/$name.$stage.json"
+            $environments[$stage] = Get-ChildItem "$root/environments/$environment.yaml", "$root/environments/sandboxes/$environment.yaml" -ErrorAction Ignore |
+                Get-Content -Raw | ConvertFrom-Yaml | ForEach-Object { [ordered]@{ name = $environment; domain = $_.domain } }
+        }
+        [ordered]@{
+            name         = $name
+            version      = $xml.ImportExportXml.SolutionManifest.Version
+            agents       = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
+            environments = $environments
+        }
+    })
+ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"
+
+# --- Which stages can go on ------------------------------------------------------------------------------------------
+$used = @($stages | Where-Object { $_ -in $built.environments.Keys })
+$ready = @(foreach ($stage in $used) {
+        if ($missing[$stage]) { break }
+        $stage
+    })
+if ($ready.Count -lt $used.Count) {
+    foreach ($stage in $used) { $missing[$stage] | Where-Object { $_ } | ForEach-Object { Write-PipelineWarning $_ } }
+    if (-not $ready) { throw "$($used[0].ToUpperInvariant()) cannot be deployed yet. Fill in the values in the warnings above." }
+    Write-PipelineWarning "The run stops after $($ready[-1].ToUpperInvariant()), because later stages miss a value."
+    Write-Host '##vso[task.complete result=SucceededWithIssues]'
+} elseif (-not $used) {
+    Write-PipelineWarning 'There is nothing to deploy. Start the pipeline with the name of a solution, and check environments in its solution.yaml.'
+    Write-Host '##vso[task.complete result=SucceededWithIssues]'
+}
+foreach ($stage in $allStages) { Write-Host "##vso[task.setvariable variable=$stage;isOutput=true]$("$($stage -in $ready)".ToLowerInvariant())" }
+foreach ($item in $built) { Write-Host "$($item.name) $($item.version): $($ready.Where({ $_ -in $item.environments.Keys }) -join ', ')" }

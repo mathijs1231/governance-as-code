@@ -20,6 +20,9 @@ else was only tested offline, with simulated providers or without a sign-in:
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
+- **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
+  agent, a flow and settings. The sign-in, the export, the import and publishing an agent have not run. Start with a
+  solution that you can miss, and compare the first pull request with what is in DEV.
 
 ## Known risks
 
@@ -30,7 +33,9 @@ else was only tested offline, with simulated providers or without a sign-in:
   [still in preview](https://learn.microsoft.com/en-us/power-platform/admin/programmability-tutorial-rbac-role-assignment).
 - **Pull requests use that identity too.** The plan runs with files from the pull request's branch, including the pipeline
   file. Only let people create branches in a client's repository if you would trust them with the tenant.
-- **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies straight away.
+- **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies or deploys
+  straight away.
+- **`export-solutions` publishes the work of everyone** in the DEV environment, also changes that a maker had not published yet.
 - **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
   lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not
   have this problem.
@@ -48,6 +53,10 @@ else was only tested offline, with simulated providers or without a sign-in:
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove
   it from each environment in the admin center.
+- **Solutions with canvas apps** have not been tried. Microsoft recommends a newer source format for them, which these
+  pipelines do not use yet.
+- **Several commits in one merge.** `deploy-solutions` looks at the last commit on `main`. After a rebase merge of more
+  commits, start it by hand with the names of the solutions. The other merge types are fine.
 - **Roles have to exist.** Copilot Studio adds roles such as Bot Author when it is first used in an environment. Assigning
   one before that fails.
 

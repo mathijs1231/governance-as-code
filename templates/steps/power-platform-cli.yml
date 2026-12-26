@@ -1,0 +1,11 @@
+# Installs the Power Platform CLI (pac), which needs .NET 10.
+steps:
+  - task: UseDotNet@2
+    displayName: Install .NET
+    inputs:
+      packageType: sdk
+      version: 10.0.x
+  - pwsh: |
+      dotnet tool install Microsoft.PowerApps.CLI.Tool --version 2.17.1 --tool-path '$(Agent.TempDirectory)/pac'
+      Write-Host '##vso[task.prependpath]$(Agent.TempDirectory)/pac'
+    displayName: Install Power Platform CLI

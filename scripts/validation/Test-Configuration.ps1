@@ -7,7 +7,7 @@
     Prints one line per finding. Problems (x) make the script throw, so a pipeline step fails. Warnings (!) do not.
     docs/compliance-rules.md describes the rules GAC001 to GAC010. Nothing is sent to a tenant.
 .PARAMETER ConfigurationRoot
-    Folder that contains environments/, configuration/, policies/ and dlp/. Defaults to the client template.
+    Folder that contains environments/, configuration/, policies/, dlp/ and solutions/. Defaults to the client template.
 .PARAMETER AsOf
     Date used to decide whether something has expired. Defaults to today (UTC), like the Terraform code.
 .EXAMPLE
@@ -49,7 +49,8 @@ function Test-Schema {
     $valid
 }
 
-# Reads the YAML files that match a path and returns the valid ones by file name without .yaml.
+# Reads the YAML and JSON files that match a path and returns the valid ones by file name without extension, or by folder
+# name for solution.yaml.
 # Sets $script:unreadable when a file is left out, because later checks could then draw wrong conclusions.
 function Read-Configuration {
     param([string] $Path, [string] $Schema)
@@ -61,11 +62,12 @@ function Read-Configuration {
         try {
             $data = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered
         } catch {
-            $problems.Add("${name}: not valid YAML. $($_.Exception.InnerException?.Message ?? $_.Exception.Message)")
+            $problems.Add("${name}: not valid $($file.Extension -eq '.json' ? 'JSON' : 'YAML'). $($_.Exception.InnerException?.Message ?? $_.Exception.Message)")
             $script:unreadable = $true
             continue
         }
-        if (Test-Schema $data $Schema $name) { $result[$file.BaseName] = $data } else { $script:unreadable = $true }
+        $key = $Schema -eq 'solution.schema.json' ? $file.Directory.Name : $file.BaseName
+        if (Test-Schema $data $Schema $name) { $result[$key] = $data } else { $script:unreadable = $true }
     }
     $result
 }
@@ -100,6 +102,7 @@ $policies = Read-Configuration 'dlp/policies/*.yaml' 'dlp-policy.schema.json'
 $exceptions = Read-Configuration 'dlp/exceptions/*.yaml' 'dlp-exception.schema.json'
 $ruleChanges = @((Read-Configuration 'policies/compliance/rules.yaml' 'compliance-rules.schema.json').Values.rules)
 $null = Read-Configuration 'configuration/blueprint.yaml' 'blueprint.schema.json'
+$solutions = Read-Configuration 'solutions/*/solution.yaml' 'solution.schema.json'
 
 if (-not (Test-Path (Join-Path $root 'environments/_tenant.yaml'))) { $problems.Add('environments/_tenant.yaml: file is missing.') }
 foreach ($name in $sandboxes.Keys) {
@@ -293,6 +296,37 @@ foreach ($name in $policies.Keys) {
     if ($policy.baseline -and $policy.defaultClassification -ne 'blocked') { Add-RuleFinding GAC004 "${file}: a baseline policy must block connectors that are not listed." }
 }
 
+# --- Solutions -------------------------------------------------------------------------------------------------------
+foreach ($name in $solutions.Keys) {
+    $file = "solutions/$name/solution.yaml"
+    $manifest = Join-Path $root "solutions/$name/src/Other/Solution.xml"
+    if (-not (Test-Path $manifest)) { $problems.Add("${file}: there is no solution in src/. Run the export-solutions pipeline.") }
+    else {
+        $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
+        if ($uniqueName -cne $name) { $problems.Add("${file}: the folder must have the unique name of the solution, '$uniqueName'.") }
+    }
+    foreach ($dependency in $solutions[$name].dependsOn | Where-Object { $_ -and $_ -cnotin $solutions.Keys }) {
+        $problems.Add("${file}: dependsOn '$dependency' has no folder in solutions/.")
+    }
+    foreach ($stage in $solutions[$name].environments.Keys) {
+        $target = $solutions[$name].environments[$stage]
+        if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' has no file in environments/."); continue }
+        if ($environments[$target].stage -notin ($stage -eq 'dev' ? @('dev', 'sandbox') : $stage)) {
+            $problems.Add("${file}: '$target' cannot be the $stage environment, because its stage is $($environments[$target].stage).")
+        }
+        if ($stage -eq 'dev') { continue }
+        $settingsFile = "solutions/$name/settings/$target.json"
+        if (-not (Test-Path (Join-Path $root $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export-solutions pipeline to add it."); continue }
+        $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json')[$target]
+        foreach ($variable in $settings.EnvironmentVariables | Where-Object { $_ -and -not $_.Value -and -not $_.DefaultValue }) {
+            $warnings.Add("${settingsFile}: environment variable $($variable.SchemaName) has no value.")
+        }
+        foreach ($reference in $settings.ConnectionReferences | Where-Object { $_ -and -not $_.ConnectionId }) {
+            $warnings.Add("${settingsFile}: connection reference $($reference.LogicalName) has no ConnectionId.")
+        }
+    }
+}
+
 # Skipped when a file could not be used, because the answer would be a guess.
 if (-not $unreadable) {
     if (-not ($policies.Values | Where-Object { $_.baseline })) { Add-RuleFinding GAC004 'dlp/policies/: no policy has baseline: true.' }
@@ -318,4 +352,4 @@ foreach ($setting in $tenantSettings.manualSettings) {
 $warnings | ForEach-Object { Write-Host "  ! $_" }
 $problems | ForEach-Object { Write-Host "  x $_" }
 if ($problems.Count) { throw "Configuration check failed with $($problems.Count) problem(s)." }
-Write-Host "Configuration check passed: $($environments.Count) environment(s), $($policies.Count) DLP policy file(s), $($warnings.Count) warning(s)."
+Write-Host "Configuration check passed: $($environments.Count) environment(s), $($policies.Count) DLP policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)."

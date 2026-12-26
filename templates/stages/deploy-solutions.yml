@@ -1,0 +1,97 @@
+# Deploys the solutions of the Build stage to TEST, ACC and PROD, one after the other. The approval is a check on
+# the Azure DevOps environment of each stage. Without that check a stage runs straight away.
+#
+# A stage only runs when the stages before it succeeded, or have no solution to deploy. The conditions check that by
+# name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
+# Runs wait for each other, because an environment accepts one import at a time.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: testApprovalEnvironment
+    type: string
+  - name: accApprovalEnvironment
+    type: string
+  - name: prodApprovalEnvironment
+    type: string
+
+stages:
+  - stage: Test
+    dependsOn: Build
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.test'], 'true')
+      )
+    lockBehavior: sequential
+    jobs:
+      - deployment: Test
+        environment: ${{ parameters.testApprovalEnvironment }}
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: ../steps/deploy-solutions.yml
+                  parameters:
+                    stage: test
+                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+
+  - stage: Acc
+    dependsOn: [Build, Test]
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.acc'], 'true'),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.test'], 'true'),
+          in(dependencies.Test.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    lockBehavior: sequential
+    jobs:
+      - deployment: Acc
+        environment: ${{ parameters.accApprovalEnvironment }}
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: ../steps/deploy-solutions.yml
+                  parameters:
+                    stage: acc
+                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+
+  - stage: Prod
+    dependsOn: [Build, Test, Acc]
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.prod'], 'true'),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.test'], 'true'),
+          in(dependencies.Test.result, 'Succeeded', 'SucceededWithIssues')
+        ),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.acc'], 'true'),
+          in(dependencies.Acc.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    lockBehavior: sequential
+    jobs:
+      - deployment: Prod
+        environment: ${{ parameters.prodApprovalEnvironment }}
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: ../steps/deploy-solutions.yml
+                  parameters:
+                    stage: prod
+                    azureServiceConnection: ${{ parameters.azureServiceConnection }}

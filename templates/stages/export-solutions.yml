@@ -1,0 +1,46 @@
+# Gets solutions from a DEV environment and opens a pull request in the client's repository.
+parameters:
+  - name: solutions
+    type: string
+  - name: environment
+    type: string
+  - name: azureServiceConnection
+    type: string
+
+stages:
+  - stage: Export
+    jobs:
+      - job: Export
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            path: s/client
+            persistCredentials: true
+          - checkout: product
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: Install powershell-yaml
+          - template: ../steps/power-platform-cli.yml
+          - task: AzureCLI@2
+            displayName: Export solutions
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              addSpnToEnvironment: true
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: |
+                $request = @{
+                    ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                    Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
+                }
+                if ($env:REQUEST_ENVIRONMENT -ne 'from solution.yaml') { $request.Environment = $env:REQUEST_ENVIRONMENT.Trim() }
+                & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1' @request
+            # What people type goes through variables, never into the script itself. Without the dollar
+            # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
+            env:
+              REQUEST_SOLUTIONS: ${{ replace(parameters.solutions, '$', '') }}
+              REQUEST_ENVIRONMENT: ${{ replace(parameters.environment, '$', '') }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

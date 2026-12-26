@@ -5,6 +5,11 @@ variables:
   azureServiceConnection: governance-as-code
   # Azure DevOps environment with the approval check
   approvalEnvironment: governance-as-code
+  # The same for each stage of deploy-solutions. Give a stage its own Azure DevOps environment when other
+  # people approve it. Create that environment, with its approval, before you put its name here.
+  testApprovalEnvironment: governance-as-code
+  accApprovalEnvironment: governance-as-code
+  prodApprovalEnvironment: governance-as-code
   # Where Terraform keeps its state. Repository: on the branch terraform-state of this repository.
   # AzureStorage: in the storage account below. docs/runbooks/state.md compares them.
   stateStore: Repository
