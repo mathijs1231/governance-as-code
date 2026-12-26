@@ -32,8 +32,7 @@ $env:PAC_ADO_ID_TOKEN_REQUEST_TOKEN = $env:SYSTEM_ACCESSTOKEN
 pac auth create --name governance-as-code --azureDevOpsFederated --tenant $env:tenantId --applicationId $env:servicePrincipalId | Write-Host
 
 # The region is not in the URL of every environment in the same way, so the URL comes from the service.
-$list = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments?api-version=2020-10-01'
-$environments = Read-ApiList $list 'https://service.powerapps.com' | ForEach-Object { $_.properties.linkedEnvironmentMetadata }
+$environments = Get-Environment | ForEach-Object { $_.properties.linkedEnvironmentMetadata }
 
 $urls = @{}
 foreach ($name in $Domain | Select-Object -Unique) {

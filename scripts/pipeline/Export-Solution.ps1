@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path $ConfigurationRoot).Path
 
-function Get-Environment {
+function Get-EnvironmentFile {
     param([string] $Name)
 
     if ($Name -cnotmatch '^[a-z0-9-]+$') { throw "'$Name' is not the name of a file in environments/." }
@@ -41,7 +41,7 @@ function Write-SolutionFile {
 
     $lines = foreach ($stage in 'test', 'acc', 'prod') {
         $target = $Source -replace 'dev$', $stage
-        if ($target -ne $Source -and (Get-Environment $target).stage -eq $stage) { "  ${stage}: $target" }
+        if ($target -ne $Source -and (Get-EnvironmentFile $target).stage -eq $stage) { "  ${stage}: $target" }
     }
     @(
         '# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/solution.schema.json'
@@ -68,7 +68,7 @@ foreach ($name in $Solution) {
 }
 $domains = [ordered]@{}
 foreach ($source in $sources.Values | Select-Object -Unique) {
-    $settings = Get-Environment $source
+    $settings = Get-EnvironmentFile $source
     if (-not $settings) { throw "There is no file environments/$source.yaml." }
     if ($settings.stage -notin 'dev', 'sandbox') { throw "$source is a $($settings.stage) environment. Export from DEV or a sandbox." }
     $domains[$source] = $settings.domain
