@@ -1,4 +1,4 @@
-# Creates the files for new environments and opens a pull request in the client's repository.
+# Creates the settings for new environments and opens a pull request in the client's repository.
 # Has no access to the tenant.
 parameters:
   - name: name

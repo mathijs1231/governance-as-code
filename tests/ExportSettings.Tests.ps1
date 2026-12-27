@@ -197,13 +197,13 @@ Describe 'Export-Settings.ps1' {
 
     It 'adds only what is missing to the files, and keeps their values and comments' {
         $file = Join-Path $client 'environments/dev.yaml'
-        (Get-Content $file -Raw).Replace("  auditretentionperiodv2: 90`n", "  auditretentionperiodv2: 90 # required by audit`n`n# Who to call`n") | Set-Content $file -NoNewline
+        (Get-Content $file -Raw).Replace("  auditretentionperiodv2: 90`n", "  auditretentionperiodv2: 90 # required by audit`n`n# The rest`n") | Set-Content $file -NoNewline
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Comments'
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
 
         $text = Get-ExportedText 'environments/dev.yaml'
         $text | Should -Match "auditretentionperiodv2: 90 # required by audit\n  isreadauditenabled: true\n"
-        $text | Should -Match "\n\n# Who to call\nlifecycle:"
+        $text | Should -Match "\n\n# The rest\notherSettings:"
         $text | Should -Match "blockedattachments: 'exe;dll;it''s'"
         $data = Get-Exported 'environments/dev.yaml'
         $data['organizationSettings']['isauditenabled'] | Should -BeTrue -Because 'the file wins from the tenant'
@@ -295,6 +295,18 @@ Describe 'Export-Settings.ps1' {
     It 'keeps the connector policy that is already in the files' {
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
         git -C $remote diff --name-only main export-settings/7 | Should -Not -Contain 'policies/advanced-connector-policies/agents-prod.yaml'
+    }
+
+    It 'recognises the environments and groups of a business line, and adds nothing to its file' {
+        $bap = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform'
+        $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE Production'
+        $tenant["$bap/scopes/admin/environments"].value[1].properties.linkedEnvironmentMetadata.domainName = 'contoso-finance-prod'
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        (Get-Exported 'inventory/environments/finance-prod.yaml')['file'] | Should -Be 'business-lines/finance.yaml'
+        (Get-Exported 'inventory/environments/finance-prod.yaml')['environmentGroup'] | Should -Be 'finance-prod'
+        (Get-Exported 'inventory/environment-groups/finance-prod.yaml')['key'] | Should -Be 'finance-prod'
+        git -C $remote diff --name-only main export-settings/7 | Where-Object { $_ -notlike 'inventory/*' } | Should -Be 'environments/dev.yaml'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' -and $Body -like '*Nothing was added to*business-lines/*' }
     }
 
     It 'never writes keys, IDs of rows or dates' {

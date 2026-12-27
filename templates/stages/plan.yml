@@ -36,3 +36,7 @@ stages:
           - publish: $(Build.ArtifactStagingDirectory)
             artifact: plan
             displayName: Publish plan
+          # The settings as Terraform reads them, with the files that the business lines stand for.
+          - publish: $(Pipeline.Workspace)/settings
+            artifact: settings
+            displayName: Publish settings

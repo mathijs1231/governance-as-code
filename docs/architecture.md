@@ -17,27 +17,32 @@ identity or state is shared between clients.
 
 ## From file to tenant
 
-The files come from a person who edits them, or from the `new-environments` pipeline, which makes them from
-`configuration/blueprint.yaml` and has no access to the tenant. Both end in a pull request, and from there the steps are the
-same:
+The files come from a person who edits them, or from the `new-environments` pipeline, which has no access to the tenant. Both
+end in a pull request, and from there the steps are the same:
 
 | Step | Where | Access to the tenant |
 |---|---|---|
 | Check the YAML files | `Test-Configuration.ps1` in the Validate stage | None |
+| Combine the blueprint with the business lines | `Expand-BusinessLine.ps1` in the Plan stage | None |
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
-| Compare the environment settings that Terraform leaves out | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
+| Compare the environment settings that Terraform leaves out or does not support | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
 | Approve | Check on the Azure DevOps environment | None |
 | Apply the saved plan | `Invoke-Terraform.ps1` in the Apply stage | Writes |
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
 | Set those environment settings | `Invoke-EnvironmentSetting.ps1` in the Apply stage | Writes |
 
+`Expand-BusinessLine.ps1` copies the settings to a new folder, and adds the files that each business line stands for. Terraform
+and the other scripts read that folder, so they do not know about business lines. The Plan stage publishes it as the
+artifact `settings`, and the Apply stage uses the same one. The check combines the files in the same way first.
+
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
 Terraform rejects the plan and the pipeline has to run again.
 
-The group rules in `otherRules` have no Terraform state, and neither have the settings of an environment that Terraform leaves
-out because its group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
+The group rules in `otherRules` have no Terraform state, and neither have the settings of an environment in
+[`otherSettings`](runbooks/settings.md#the-other-settings-of-an-environment), and the ones that Terraform leaves out because its
+group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
 compare the files with the tenant themselves, save the differences next to the Terraform plan, and stop in the Apply stage if a
 value is no longer what the plan showed.
 
@@ -47,11 +52,13 @@ value is no longer what the plan showed.
 |---|---|
 | `environments/_tenant.yaml` | Defaults, allowed regions and naming rules |
 | `environments/*.yaml`, `environments/sandboxes/*.yaml` | One environment per file |
-| `configuration/blueprint.yaml` | What `new-environments` creates |
+| `configuration/blueprint.yaml` | The standard: what every business line gets |
+| `business-lines/*.yaml` | What is different for one business line, one file for each |
 | `configuration/environment-groups.yaml` | Environment groups, with their profile and rules |
 | `configuration/tenant-settings.yaml` | Settings of the whole tenant |
 | `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
 | `policies/managed-environment/` | Managed Environment profiles that the groups use |
+| `policies/environment-settings/` | Profiles with the other Dataverse settings that the environments use |
 | `policies/advanced-connector-policies/` | Allowed connectors per environment group |
 | `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
 | `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
@@ -64,8 +71,8 @@ Only `_tenant.yaml` and one environment are required. What a client leaves out i
 one sandbox and add the rest later.
 
 `environment-groups.yaml` and the three files in `configuration/security/` hold a list. Each list can also be split over
-files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. `new-environments` does that,
-so it never has to change an existing file.
+files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. The files that a business line
+stands for go in those folders of the artifact `settings`.
 
 Files refer to each other by file name without `.yaml`, or by `key` where one file holds
 a list.

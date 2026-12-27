@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Profile with other settings of an environment",
+  "description": "Dataverse settings that organizationSettings of an environment does not have. The names and values are the ones under otherSettings in inventory/environments/, which the export-settings pipeline writes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description"],
+  "anyOf": [{ "required": ["dataverse"] }, { "required": ["dataverseSettingList"] }],
+  "properties": {
+    "description": { "type": "string", "minLength": 1 },
+    "dataverse": { "$ref": "#/$defs/dataverse" },
+    "dataverseSettingList": { "$ref": "#/$defs/dataverseSettingList" }
+  },
+  "$defs": {
+    "dataverse": {
+      "description": "Columns of the organization table: https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/organization",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": ["boolean", "integer", "string"] }
+    },
+    "dataverseSettingList": {
+      "description": "Settings that Dataverse keeps outside that table. Always text, so put true and numbers in quotes.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    }
+  }
+}

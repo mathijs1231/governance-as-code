@@ -8,7 +8,7 @@ pipeline. A warning does not.
 | GAC001 | Names of environments, URLs and DLP policies match `naming` in `environments/_tenant.yaml` | Error |
 | GAC002 | TEST, ACC and PROD are in an environment group, which makes them Managed Environments | Error |
 | GAC003 | No maker roles (Environment Maker, System Customizer, Bot Author) in TEST, ACC and PROD | Error |
-| GAC004 | There is a baseline DLP policy that covers all environments and blocks connectors that are not listed | Error |
+| GAC004 | There is a baseline DLP policy that covers all environments and blocks connectors that are not listed. It may leave out [business lines](runbooks/business-lines.md#a-policy-for-the-whole-tenant) if their own policies block those too | Error |
 | GAC005 | A DLP exception does not touch the baseline and lasts no longer than `dlp.maxExceptionDays` | Error |
 | GAC008 | The solution checker blocks in PROD | Error |
 | GAC010 | Environments are limited to a security group | Warning |

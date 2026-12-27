@@ -1,19 +1,24 @@
 #Requires -Version 7.6
 <#
 .SYNOPSIS
-    Plans or applies the settings of environments that Terraform leaves out.
+    Plans or applies the settings of environments that Terraform leaves out or does not know.
 .DESCRIPTION
-    Runs inside an AzureCLI@2 task, after Invoke-Terraform.ps1 with the same command. Microsoft's Terraform provider sends
-    some settings together, and the service refuses all of them when a rule of the environment group locks one. Terraform then
-    leaves them out. This script sends the ones that are in the file of the environment and that the group does not lock.
+    Runs inside an AzureCLI@2 task, after Invoke-Terraform.ps1 with the same command. It takes care of two kinds of settings:
+      organizationSettings  Microsoft's Terraform provider sends some settings together, and the service refuses all of them
+                            when a rule of the environment group locks one. Terraform then leaves them out.
+      otherSettings         Dataverse settings that the provider does not support, from a profile in
+                            policies/environment-settings/ and the overrides in the file of the environment
+    A setting that the group locks is left to the group.
 
     Plan writes these files to PlanDirectory when something differs, and sets the output variable hasChanges:
       environment-settings.json  the changes that Apply carries out
       environment-settings.md    the same changes as readable text, for the approver and as evidence
-    Apply stops when a value in the tenant is no longer what the plan showed. It adds to the folder evidence:
+    Apply stops when a value in the tenant is no longer what the plan showed. For an environment that did not exist yet, it
+    only sends the settings that turn out to be different. When the service refuses a setting, the others are still set, and the
+    script fails at the end with the names. It adds to the folder evidence:
       environment-settings.log   what it changed
 .PARAMETER ConfigurationRoot
-    Folder of the client repository that contains environments/ and configuration/.
+    Folder of the client repository that contains environments/, configuration/ and policies/.
 #>
 [CmdletBinding()]
 param(
@@ -25,6 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
+. (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
 $planFile = Join-Path $PlanDirectory 'environment-settings.json'
 
 function Get-DataverseUrl {
@@ -36,9 +42,9 @@ function Get-DataverseUrl {
 }
 
 function Get-CurrentValue {
-    param($Current, [string] $Setting)
+    param($Current, [string] $Setting, [bool] $InList)
 
-    $Setting -in $settingListNames ? $Current.SettingList[$Setting] : $Current.Organization.$Setting
+    $InList ? $Current.SettingList[$Setting] : $Current.Organization.$Setting
 }
 
 function Format-Value {
@@ -56,6 +62,38 @@ function Test-SameValue {
     "$Left" -eq "$Right"
 }
 
+function Write-DataverseSetting {
+    param([string] $Url, [string] $OrganizationId, [object[]] $Changes)
+
+    if ($Changes[0].inList) {
+        foreach ($change in $Changes) { Invoke-Api "$Url/api/data/v9.2/SaveSettingValue" $Url Post @{ SettingName = $change.setting; Value = Format-Value $change.value } }
+        return
+    }
+    $body = @{}
+    foreach ($change in $Changes) { $body[$change.setting] = $change.value }
+    Invoke-Api "$Url/api/data/v9.2/organizations($OrganizationId)" $Url Patch $body
+}
+
+# Returns the changes that the service accepts, and adds the others to $refused.
+function Send-DataverseSetting {
+    param([string] $Url, [string] $OrganizationId, [object[]] $Changes)
+
+    try {
+        $null = Write-DataverseSetting $Url $OrganizationId $Changes
+        $Changes
+    } catch {
+        # Without access, or when the service has a problem, no setting can be set.
+        $status = [int]$_.Exception.Response.StatusCode
+        if ($status -notin 400..499 -or $status -in 401, 403, 429) { throw }
+        if ($Changes.Count -eq 1) {
+            $refused.Add("$($Changes[0].setting) ($($_.ErrorDetails.Message ?? $_.Exception.Message))")
+            return
+        }
+        # One refused setting stops the ones that go with it.
+        foreach ($change in $Changes) { Send-DataverseSetting $Url $OrganizationId $change }
+    }
+}
+
 if ($Command -eq 'Plan') {
     $lockedByGroup = @{}
     foreach ($file in Get-ChildItem (Join-Path $ConfigurationRoot 'configuration/environment-groups.yaml'), (Join-Path $ConfigurationRoot 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
@@ -63,12 +101,18 @@ if ($Command -eq 'Plan') {
     }
     $desired = foreach ($file in Get-ChildItem (Join-Path $ConfigurationRoot 'environments/*.yaml'), (Join-Path $ConfigurationRoot 'environments/sandboxes/*.yaml') -Exclude '_tenant.yaml' -ErrorAction Ignore) {
         $environment = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered
-        if (-not $environment['environmentGroup'] -or -not $environment['organizationSettings']) { continue }
-        $locked = $lockedByGroup[$environment['environmentGroup']]
-        $leftOut = foreach ($names in $featureNames, $managedEnvironmentNames) {
-            if ($locked | Where-Object { $_ -in $names }) { $environment['organizationSettings'].Keys | Where-Object { $_ -in $names -and $_ -notin $locked } }
-        }
-        if ($leftOut) { @{ Environment = $environment; Settings = $leftOut } }
+        $locked = $lockedByGroup["$($environment['environmentGroup'])"]
+        $settings = @(
+            foreach ($names in $featureNames, $managedEnvironmentNames) {
+                if (-not ($locked | Where-Object { $_ -in $names })) { continue }
+                foreach ($name in $environment['organizationSettings'].Keys | Where-Object { $_ -in $names -and $_ -notin $locked }) {
+                    [pscustomobject]@{ Name = $name; Value = $environment['organizationSettings'][$name]; InList = $name -in $settingListNames; IsOther = $false }
+                }
+            }
+            Get-OtherSetting $ConfigurationRoot $environment | Where-Object Name -NotIn $locked |
+                Select-Object Name, Value, InList, @{ Name = 'IsOther'; Expression = { $true } }
+        )
+        if ($settings) { @{ Environment = $environment; Settings = $settings } }
     }
 
     $changes = @(
@@ -86,12 +130,11 @@ if ($Command -eq 'Plan') {
                     }
                 }
                 foreach ($setting in $item.Settings) {
-                    $now = $current ? (Get-CurrentValue $current $setting) : $null
-                    $value = $environment['organizationSettings'][$setting]
-                    if (Test-SameValue $now $value) { continue }
+                    $now = $current ? (Get-CurrentValue $current $setting.Name $setting.InList) : $null
+                    if ($current -and (Test-SameValue $now $setting.Value)) { continue }
                     [ordered]@{
                         environment = $environment['displayName']; domain = $environment['domain']; environmentId = $environment['environmentId']
-                        setting = $setting; isKnown = [bool]$current; now = $now; value = $value
+                        setting = $setting.Name; inList = $setting.InList; isOther = $setting.IsOther; isKnown = [bool]$current; now = $now; value = $setting.Value
                     }
                 }
             }
@@ -111,7 +154,10 @@ if ($Command -eq 'Plan') {
         ''
         '| Environment | Setting | Now | New |'
         '|---|---|---|---|'
-        foreach ($change in $changes) {
+        foreach ($group in $changes | Where-Object { $_.isOther -and -not $_.isKnown } | Group-Object { $_.environment }) {
+            "| $($group.Name.Replace('|', '\|')) | the $($group.Count) settings of otherSettings | not known yet | as in the files |"
+        }
+        foreach ($change in $changes | Where-Object { $_.isKnown -or -not $_.isOther }) {
             $now = -not $change.isKnown ? 'not known yet' : $null -eq $change.now ? 'not set' : (Format-Value $change.now)
             "| $($change.environment.Replace('|', '\|')) | $($change.setting) | $now | $(Format-Value $change.value) |"
         }
@@ -127,6 +173,7 @@ if (-not (Test-Path $planFile)) {
 }
 $log = Join-Path (New-Item (Join-Path $PlanDirectory 'evidence') -ItemType Directory -Force) 'environment-settings.log'
 $environments = @(Get-Environment)
+$allRefused = [System.Collections.Generic.List[string]]::new()
 foreach ($planned in Get-Content $planFile -Raw | ConvertFrom-Json | Group-Object environment) {
     $url = Get-DataverseUrl $environments $planned.Group[0].domain $planned.Group[0].environmentId
     if (-not $url) { throw "Environment '$($planned.Name)' does not exist or has no Dataverse." }
@@ -134,20 +181,23 @@ foreach ($planned in Get-Content $planFile -Raw | ConvertFrom-Json | Group-Objec
 
     # Everything is checked before the first change.
     foreach ($change in $planned.Group | Where-Object isKnown) {
-        if (-not (Test-SameValue (Get-CurrentValue $current $change.setting) $change.now)) {
+        if (-not (Test-SameValue (Get-CurrentValue $current $change.setting $change.inList) $change.now)) {
             throw "$($change.setting) of '$($planned.Name)' changed after the plan was made. Run the pipeline again for a new plan."
         }
     }
 
-    $inList, $inOrganization = $planned.Group.Where({ $_.setting -in $settingListNames }, 'Split')
-    if ($inOrganization) {
-        $body = @{}
-        foreach ($change in $inOrganization) { $body[$change.setting] = $change.value }
-        $null = Invoke-Api "$url/api/data/v9.2/organizations($($current.Organization.organizationid))" $url Patch $body
-        $inOrganization | ForEach-Object { "$($planned.Name): $($_.setting) is now $(Format-Value $_.value)" } | Tee-Object $log -Append | Write-Host
+    $different = @($planned.Group | Where-Object { $_.isKnown -or -not (Test-SameValue (Get-CurrentValue $current $_.setting $_.inList) $_.value) })
+    $inList, $inOrganization = $different.Where({ $_.inList }, 'Split')
+    $refused = [System.Collections.Generic.List[string]]::new()
+    @(
+        if ($inOrganization) { Send-DataverseSetting $url $current.Organization.organizationid $inOrganization }
+        foreach ($change in $inList) { Send-DataverseSetting $url $current.Organization.organizationid $change }
+    ) | ForEach-Object { "$($planned.Name): $($_.setting) is now $(Format-Value $_.value)" } | Tee-Object $log -Append | Write-Host
+    foreach ($setting in $refused) {
+        "$($planned.Name): refused $setting" | Tee-Object $log -Append | Write-Host
+        $allRefused.Add("$($planned.Name): $setting")
     }
-    foreach ($change in $inList) {
-        $null = Invoke-Api "$url/api/data/v9.2/SaveSettingValue" $url Post @{ SettingName = $change.setting; Value = Format-Value $change.value }
-        "$($planned.Name): $($change.setting) is now $(Format-Value $change.value)" | Tee-Object $log -Append | Write-Host
-    }
+}
+if ($allRefused) {
+    throw "The service refused $($allRefused.Count) setting(s). All others are set. Take these out of the files, or change them in the admin center:`n$($allRefused -join "`n")"
 }

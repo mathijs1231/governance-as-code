@@ -45,11 +45,23 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z0-9-]+$" }
+        },
+        "exceptBusinessLines": {
+          "description": "true leaves out the environments of every business line, also of the ones that are added later. They have their own policies.",
+          "type": "boolean"
         }
       },
-      "if": { "properties": { "type": { "const": "AllEnvironments" } } },
-      "then": { "properties": { "environments": false, "environmentGroups": false } },
-      "else": { "anyOf": [{ "required": ["environments"] }, { "required": ["environmentGroups"] }] }
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "AllEnvironments" } } },
+          "then": { "properties": { "environments": false, "environmentGroups": false } },
+          "else": { "anyOf": [{ "required": ["environments"] }, { "required": ["environmentGroups"] }] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "OnlyEnvironments" } } },
+          "then": { "properties": { "exceptBusinessLines": false } }
+        }
+      ]
     },
     "connectorGroups": {
       "type": "object",

@@ -27,6 +27,6 @@ files as the only thing a client edits, so clients do not need to know Terraform
 - The provider's limits become ours. [Limitations](../limitations.md) lists them. There are two exceptions:
   - `Invoke-GroupRule.ps1` sets the rules of environment groups that the provider does not support. It can go when the provider
     [supports them](https://github.com/microsoft/terraform-provider-power-platform/issues/1360).
-  - `Invoke-EnvironmentSetting.ps1` sets the settings that the provider can only send together with one that the group locks. It
-    can go when the provider sends only the settings that change.
+  - `Invoke-EnvironmentSetting.ps1` sets the Dataverse settings that the provider does not support, and the ones that it can only
+    send together with one that the group locks. It can go when the provider supports all of them and sends only what changes.
 - Agent releases stay in a separate pipeline with Power Platform Build Tools.
