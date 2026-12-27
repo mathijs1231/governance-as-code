@@ -29,6 +29,13 @@ locals {
     }
   }
 
+  # The service only turns these settings on when the same request allows moving data across regions. When the group decides
+  # about that, there is no value to send with them, and Invoke-EnvironmentSetting.ps1 sets them.
+  generative_ai = {
+    for name, environment in local.environments : name => try(environment.generativeAi, {})
+    if !can(local.environment_groups[environment.environmentGroup].generativeAi)
+  }
+
   environment_arguments = {
     for name, environment in local.environments : name => {
       display_name         = environment.displayName
@@ -42,10 +49,10 @@ locals {
       # Without a value in the file, the provider does not change the generative AI settings. The cadence, administration
       # mode and background operations then get its default: Moderate, off and on.
       cadence                          = try(environment.updateCadence, null)
-      allow_bing_search                = try(environment.generativeAi.bingSearch, null)
-      allow_flex_routing               = try(environment.generativeAi.flexRouting, null)
-      allow_microsoft_365_services     = try(environment.generativeAi.microsoft365Services, null)
-      allow_moving_data_across_regions = try(environment.generativeAi.moveDataAcrossRegions, null)
+      allow_bing_search                = try(local.generative_ai[name].bingSearch, null)
+      allow_flex_routing               = try(local.generative_ai[name].flexRouting, null)
+      allow_microsoft_365_services     = try(local.generative_ai[name].microsoft365Services, null)
+      allow_moving_data_across_regions = try(local.generative_ai[name].moveDataAcrossRegions, null)
       dataverse = {
         domain        = environment.domain
         currency_code = try(environment.currency, local.tenant.tenant.defaultCurrency)
