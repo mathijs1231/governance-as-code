@@ -1,11 +1,11 @@
-# Started by hand, with a form. Creates the files for one environment, a complete set (DTAP, in Dutch OTAP) or a
-# developer environment from configuration/blueprint.yaml, and opens a pull request with them.
+# Started by hand, with a form. Makes a business line with one or more environments (DTAP, in Dutch OTAP), adds environments
+# to one that exists, or makes a developer environment for one person. Opens a pull request with the files.
 # After the merge, platform-provision creates the environments.
 trigger: none
 
 parameters:
   - name: name
-    displayName: Short name, in lowercase letters and digits (hr)
+    displayName: Short name of the business line, or of the person for a developer environment (hr)
     type: string
   - name: purpose
     displayName: What the environments are for
@@ -34,7 +34,7 @@ parameters:
     type: boolean
     default: false
   - name: sharedGroup
-    displayName: Environment groups and policies (new, or the name of the set to share them with)
+    displayName: Groups and policies (new for its own, or the name of the business line to join)
     type: string
     default: new
 

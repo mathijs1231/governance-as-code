@@ -54,6 +54,33 @@ Describe 'Test-Configuration.ps1' {
             Change = { Set-Content environments/dev.yaml '' }
         }
         @{
+            Name = 'a profile with other settings that does not exist'; Expected = "x environments/dev.yaml: profile 'strict' of otherSettings has no file*"
+            Change = { Edit-File environments/dev.yaml 'profile: standard' 'profile: strict' }
+        }
+        @{
+            Name = 'a setting that has its own place in the file of an environment'; Expected = 'x policies/environment-settings/standard.yaml: isauditenabled belongs in organizationSettings*'
+            Change = { Edit-File policies/environment-settings/standard.yaml 'isautosaveenabled' 'isauditenabled' }
+        }
+        @{
+            Name = 'a setting that has its own place in the file of a group'; Expected = 'x policies/environment-settings/standard.yaml: suppressvalidationemails belongs to the environment group*'
+            Change = { Edit-File policies/environment-settings/standard.yaml 'isautosaveenabled' 'suppressvalidationemails' }
+        }
+        @{
+            Name = 'a setting that only fits one environment'; Expected = 'x environments/prod.yaml: otherSettings: initialversion cannot be changed, or only fits one environment*'
+            Change = { Edit-File environments/prod.yaml 'maxrecordsforexporttoexcel' 'initialversion' }
+        }
+        @{
+            Name = 'an override that the environment group locks'; Expected = "x environments/prod.yaml: blockurlsinresponsesforcopilotstudio in otherSettings has no effect, because environment group 'agents-prod'*"
+            Change = {
+                Edit-File environments/prod.yaml 'maxrecordsforexporttoexcel: 10000' 'blockurlsinresponsesforcopilotstudio: true'
+                Edit-File configuration/environment-groups.yaml '      BlockUnmanagedCustomization:' "      CopilotAgentResponse: { BlockUrlsInResponsesForCopilotStudio: true }`n      BlockUnmanagedCustomization:"
+            }
+        }
+        @{
+            Name = 'a listed setting that is not text'; Expected = 'x policies/environment-settings/standard.yaml*'
+            Change = { Edit-File policies/environment-settings/standard.yaml "'true'" 'true' }
+        }
+        @{
             Name = 'a missing tenant file'; Expected = 'x environments/_tenant.yaml: file is missing.*'
             Change = { Remove-Item environments/_tenant.yaml }
         }
@@ -228,7 +255,7 @@ Describe 'Test-Configuration.ps1' {
             Change = { Remove-Item solutions/HelpdeskAgent/src -Recurse }
         }
         @{
-            Name = 'a solution that goes to an unknown environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: environment 'other' has no file*"
+            Name = 'a solution that goes to an unknown environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: environment 'other' is not in environments/ or business-lines/*"
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'acc: acc' 'acc: other' }
         }
         @{
@@ -306,6 +333,10 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an environment without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/acc.json: file is missing*'
             Change = { Remove-Item solutions/HelpdeskAgent/settings/acc.json }
+        }
+        @{
+            Name = 'a business line without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/finance-prod.json: file is missing*'
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'prod: prod' 'prod: finance-prod' }
         }
         @{
             Name = 'an IP firewall in an environment that is not managed'; Expected = '! environments/dev.yaml: the settings for the IP firewall*'

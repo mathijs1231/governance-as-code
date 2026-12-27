@@ -14,7 +14,7 @@
 .PARAMETER Solution
     Unique names of the solutions.
 .PARAMETER Environment
-    Name of a file in environments/. Only needed for a solution that has no solution.yaml yet.
+    Name of the environment, such as hr-dev. Only needed for a solution that has no solution.yaml yet.
 #>
 [CmdletBinding()]
 param(
@@ -25,27 +25,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
+$environments = Read-EnvironmentFile $root
 
-function Get-EnvironmentFile {
-    param([string] $Name)
-
-    if ($Name -cnotmatch '^[a-z0-9-]+$') { throw "'$Name' is not the name of a file in environments/." }
-    Get-ChildItem "$root/environments/$Name.yaml", "$root/environments/sandboxes/$Name.yaml" -ErrorAction Ignore |
-        Get-Content -Raw | ConvertFrom-Yaml
-}
-
-# Leaves out the environments that have no file. A person can add them to solution.yaml later.
+# Leaves out the environments that do not exist. A person can add them to solution.yaml later.
 function Write-SolutionFile {
     param([string] $Path, [string] $Source)
 
     $lines = foreach ($stage in 'test', 'acc', 'prod') {
         $target = $Source -replace 'dev$', $stage
-        if ($target -ne $Source -and (Get-EnvironmentFile $target).stage -eq $stage) { "  ${stage}: $target" }
+        if ($target -ne $Source -and $environments[$target].stage -eq $stage) { "  ${stage}: $target" }
     }
     @(
         '# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/solution.schema.json'
-        '# Where the solution comes from (dev) and where it goes. The names are files in environments/.'
+        '# Where the solution comes from (dev) and where it goes. The names are the ones in environments/ and business-lines/.'
         'environments:'
         "  dev: $Source"
         $lines
@@ -68,8 +62,8 @@ foreach ($name in $Solution) {
 }
 $domains = [ordered]@{}
 foreach ($source in $sources.Values | Select-Object -Unique) {
-    $settings = Get-EnvironmentFile $source
-    if (-not $settings) { throw "There is no file environments/$source.yaml." }
+    if ($source -cnotin $environments.Keys) { throw "There is no environment '$source' in environments/ or business-lines/." }
+    $settings = $environments[$source]
     if ($settings.stage -notin 'dev', 'sandbox') { throw "$source is a $($settings.stage) environment. Export from DEV or a sandbox." }
     $domains[$source] = $settings.domain
 }

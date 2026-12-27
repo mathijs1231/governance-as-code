@@ -102,8 +102,8 @@ Describe 'Solutions' {
         Mock Invoke-RestMethod {
             # Two pages, to check that both are read.
             $second = "$Uri" -like '*page=2'
-            $names = $second ? @('test', 'acc', 'prod') : @('dev')
-            $page = @{ value = @($names | ForEach-Object { @{ properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-agents-$_"; instanceUrl = "https://$_.crm4.dynamics.com/" } } } }) }
+            $names = $second ? @('agents-test', 'agents-acc', 'agents-prod') : @('agents-dev', 'finance-dev')
+            $page = @{ value = @($names | ForEach-Object { @{ properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-$_"; instanceUrl = "https://$($_ -replace '^agents-').crm4.dynamics.com/" } } } }) }
             if (-not $second) { $page.nextLink = "$Uri&page=2" }
             [pscustomobject]$page
         } -ParameterFilter { "$Uri" -like 'https://api.bap.microsoft.com/*' }
@@ -146,6 +146,17 @@ Describe 'Solutions' {
             }
         }
 
+        It 'exports from a business line and adds the stages it has' {
+            $client = New-ClientRepository -WithoutSolution
+            & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client -Solution LedgerAgent -Environment finance-dev 6>$null 2>$null
+            $targets = (Get-Content "$client/solutions/LedgerAgent/solution.yaml" -Raw | ConvertFrom-Yaml -Ordered).environments
+            $targets.Keys | Should -Be 'dev', 'prod'
+            $targets.Values | Should -Be 'finance-dev', 'finance-prod'
+            "$client/solutions/LedgerAgent/settings/finance-prod.json" | Should -Exist
+            $pacCalls | Where-Object { $_ -like 'solution export*' } | Should -BeLike '*--environment https://finance-dev.crm4.dynamics.com *'
+            git -C "$client.git" diff --name-only main export-solutions/77 | Should -Not -BeLike 'environments/*'
+        }
+
         It 'keeps values, adds new settings and removes old source and settings' {
             $client = New-ClientRepository
             $global:exportedSource = Join-Path $TestDrive ([guid]::NewGuid())
@@ -179,8 +190,8 @@ Describe 'Solutions' {
             @{ Name = 'the name is a display name'; Request = @{ Solution = 'Helpdesk Agent'; Environment = 'dev' }; Expected = '*not a unique name*' }
             @{ Name = 'a new solution has no environment'; Request = @{ Solution = 'NewAgent' }; Expected = '*Fill in the environment*' }
             @{ Name = 'the solution comes from another environment'; Request = @{ Solution = 'HelpdeskAgent'; Environment = 'hr-dev' }; Expected = '*comes from dev, not from hr-dev*' }
-            @{ Name = 'the environment has no file'; Request = @{ Solution = 'NewAgent'; Environment = 'hr-dev' }; Expected = '*no file environments/hr-dev.yaml*' }
-            @{ Name = 'the environment is a path'; Request = @{ Solution = 'NewAgent'; Environment = '../dev' }; Expected = "*'../dev' is not the name*" }
+            @{ Name = 'the environment has no file'; Request = @{ Solution = 'NewAgent'; Environment = 'hr-dev' }; Expected = "*no environment 'hr-dev'*" }
+            @{ Name = 'the environment is a path'; Request = @{ Solution = 'NewAgent'; Environment = '../dev' }; Expected = "*no environment '../dev'*" }
             @{ Name = 'the environment is not for development'; Request = @{ Solution = 'NewAgent'; Environment = 'prod' }; Expected = '*prod is a prod environment*' }
         ) {
             $client = New-ClientRepository
@@ -216,6 +227,13 @@ Describe 'Solutions' {
             foreach ($stage in 'test', 'acc', 'prod') { $log | Should -BeLike "*variable=$stage;isOutput=true]true*" }
             $log | Should -BeLike '*Shared 1.2.0.77: test, acc, prod*Agent 1.2.0.77: test, prod*'
             $pacCalls | Where-Object { $_ -like 'solution pack*' -and $_ -notlike '*--packagetype Managed' } | Should -BeNullOrEmpty
+        }
+
+        It 'builds for the environments of a business line' {
+            Add-Solution $client Ledger 'environments: { dev: finance-dev, prod: finance-prod }'
+            Copy-Item "$client/solutions/Ledger/settings/prod.json" "$client/solutions/Ledger/settings/finance-prod.json"
+            Invoke-Build @{ Solution = 'Ledger' } | Should -BeLike '*Ledger 1.2.0.77: prod*'
+            (Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json).environments.prod.domain | Should -Be 'contoso-finance-prod'
         }
 
         It 'leaves out settings that have no value' {

@@ -87,8 +87,8 @@ Apply stage would then run straight away.
 3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox. It needs 1 GB of free Dataverse
    storage. A [developer environment](environments.md#developer-environments) does not.
 4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
-5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that new
-   environments start with. You can do this later, but before you use the `new-environments` pipeline.
+5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that every
+   [business line](business-lines.md) gets. You can do this later, but before you add the first one.
 6. Check the files with the product's script:
 
    ```powershell
@@ -119,8 +119,7 @@ If step 2 fails while creating the environment, read the first point in [Limitat
 
 ## 9. Add the rest
 
-For new environments, use the `new-environments` pipeline. Start with only DEV, and see
-[Create and change environments](environments.md).
+For a business line, use the `new-environments` pipeline. Start with only DEV, and see [Business lines](business-lines.md).
 
 To see which settings the tenant has now, run `export-settings`. See [Read and change settings](settings.md).
 

@@ -10,6 +10,7 @@ simulated providers or without a sign-in:
 
 - **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
 - **Entra groups, roles, application users, audit settings and tenant settings.**
+- **Business lines.** The tests check the combined files, and that they are the same as files made in the old way.
 - **`new-environments`.** The tests check the structure of the pipeline, and run its scripts against a local Git repository
   and a simulated Azure DevOps.
 - **Changing group rules in `otherRules`.** Comparing them with the tenant works. The requests for a change follow Microsoft's documentation, and the tests run them against a simulated

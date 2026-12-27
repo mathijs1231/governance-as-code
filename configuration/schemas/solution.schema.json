@@ -6,7 +6,7 @@
   "required": ["environments"],
   "properties": {
     "environments": {
-      "description": "One environment per stage: the name of its file in environments/ without .yaml. A stage that is left out is skipped.",
+      "description": "One environment per stage: the name of its file in environments/ without .yaml, or a business line with its stage, such as finance-prod. A stage that is left out is skipped.",
       "type": "object",
       "additionalProperties": false,
       "required": ["dev"],

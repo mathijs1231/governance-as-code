@@ -10,5 +10,7 @@ organizationSettings:
   isauditenabled: true
   isuseraccessauditenabled: true
   auditretentionperiodv2: 90
+otherSettings:
+  profile: standard
 lifecycle:
   owner: platform-team@contoso.com

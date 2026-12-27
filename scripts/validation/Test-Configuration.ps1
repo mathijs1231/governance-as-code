@@ -4,10 +4,13 @@
 .SYNOPSIS
     Checks a client's settings offline: against the JSON schemas, against each other and against the compliance rules.
 .DESCRIPTION
+    Business lines are first combined with the standard by Expand-BusinessLine.ps1, so the files they stand for get the same
+    checks as all others.
+
     Prints one line per finding. Problems (x) make the script throw, so a pipeline step fails. Warnings (!) do not.
     docs/compliance-rules.md describes the rules GAC001 to GAC010. Nothing is sent to a tenant.
 .PARAMETER ConfigurationRoot
-    Folder that contains environments/, configuration/, policies/, dlp/ and solutions/. Defaults to the client template.
+    Folder of the client's repository. Defaults to the client template.
 .PARAMETER AsOf
     Date used to decide whether something has expired. Defaults to today (UTC), like the Terraform code.
 .EXAMPLE
@@ -20,20 +23,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path $ConfigurationRoot).Path
+. (Join-Path $PSScriptRoot '../configuration/Connector.ps1')
+. (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
+$repository = (Resolve-Path $ConfigurationRoot).Path
 $schemas = (Resolve-Path (Join-Path $PSScriptRoot '../../configuration/schemas')).Path
 $problems = [System.Collections.Generic.List[string]]::new()
 $warnings = [System.Collections.Generic.List[string]]::new()
 
-# https://learn.microsoft.com/power-platform/admin/dlp-connector-classification#list-of-connectors-that-you-cant-block
-$unblockableConnectors = @(
-    'shared_approvals', 'shared_commondataservice', 'shared_commondataserviceforapps', 'shared_conversionservice'
-    'shared_excelonlinebusiness', 'shared_flowpush', 'shared_kaizala', 'shared_office365', 'shared_office365groups'
-    'shared_office365groupsmail', 'shared_office365users', 'shared_onedriveforbusiness', 'shared_onenote'
-    'shared_planner', 'shared_powerappsnotification', 'shared_powerappsnotificationv2', 'shared_powerbi'
-    'shared_powervirtualagents', 'shared_sharepointonline', 'shared_shifts', 'shared_skypeforbiz', 'shared_teams'
-    'shared_todo', 'shared_yammer'
-)
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 # https://learn.microsoft.com/power-platform/admin/managed-environment-overview
 $managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
@@ -53,12 +49,12 @@ function Test-Schema {
 # name for solution.yaml.
 # Sets $script:unreadable when a file is left out, because later checks could then draw wrong conclusions.
 function Read-Configuration {
-    param([string] $Path, [string] $Schema)
+    param([string] $Path, [string] $Schema, [string] $Folder = $root)
 
     $result = [ordered]@{}
-    foreach ($file in Get-ChildItem (Join-Path $root $Path) -File -ErrorAction Ignore) {
+    foreach ($file in Get-ChildItem (Join-Path $Folder $Path) -File -ErrorAction Ignore) {
         if ($file.Name -eq '_tenant.yaml' -and $Schema -ne 'tenant.schema.json') { continue }
-        $name = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+        $name = [System.IO.Path]::GetRelativePath($Folder, $file.FullName).Replace('\', '/')
         try {
             $data = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered
         } catch {
@@ -85,26 +81,46 @@ function Add-DuplicateProblem {
     $Values | Where-Object { $_ } | Group-Object | Where-Object Count -GT 1 | ForEach-Object { $problems.Add($Message -f $_.Name) }
 }
 
+# --- Business lines --------------------------------------------------------------------------------------------------
+$combined = Join-Path ([System.IO.Path]::GetTempPath()) "settings-$([guid]::NewGuid())"
+try {
+    $businessLines = & (Join-Path $PSScriptRoot '../configuration/Expand-BusinessLine.ps1') -ConfigurationRoot $repository -Destination $combined -PassThru 6>$null
+} catch {
+    Remove-Item $combined -Recurse -Force -ErrorAction Ignore
+    # Without these files, the other checks would report problems that are not there.
+    $lineProblems = @("$_" -split '\r?\n' | Where-Object { $_ })
+    $lineProblems | ForEach-Object { Write-Host "  x $_" }
+    throw "Configuration check failed with $($lineProblems.Count) problem(s) in the business lines or their standard. The other files are checked after that."
+}
+$root = (Resolve-Path $combined).Path
+
 # --- Read everything -------------------------------------------------------------------------------------------------
 $unreadable = $false
-$tenant = (Read-Configuration 'environments/_tenant.yaml' 'tenant.schema.json')['_tenant']
-$environments = Read-Configuration 'environments/*.yaml' 'environment.schema.json'
-$sandboxes = Read-Configuration 'environments/sandboxes/*.yaml' 'environment.schema.json'
-$environmentGroups = @(Read-List 'configuration/environment-groups' 'environment-groups.schema.json' 'groups')
-$profiles = Read-Configuration 'policies/managed-environment/*.yaml' 'managed-environment.schema.json'
-$connectorPolicies = Read-Configuration 'policies/advanced-connector-policies/*.yaml' 'acp.schema.json'
-$tenantSettings = (Read-Configuration 'configuration/tenant-settings.yaml' 'tenant-settings.schema.json')['tenant-settings']
-$securityGroups = @(Read-List 'configuration/security/groups' 'security-groups.schema.json' 'groups')
-$roleAssignments = @(Read-List 'configuration/security/role-assignments' 'role-assignments.schema.json' 'assignments')
-$applicationUsers = @(Read-List 'configuration/security/app-users' 'app-users.schema.json' 'applicationUsers')
-$connectorSets = Read-Configuration 'dlp/connector-groups/*.yaml' 'connector-group.schema.json'
-$policies = Read-Configuration 'dlp/policies/*.yaml' 'dlp-policy.schema.json'
-$exceptions = Read-Configuration 'dlp/exceptions/*.yaml' 'dlp-exception.schema.json'
-$ruleChanges = @((Read-Configuration 'policies/compliance/rules.yaml' 'compliance-rules.schema.json').Values.rules)
-$null = Read-Configuration 'configuration/blueprint.yaml' 'blueprint.schema.json'
-$solutions = Read-Configuration 'solutions/*/solution.yaml' 'solution.schema.json'
+try {
+    $tenant = (Read-Configuration 'environments/_tenant.yaml' 'tenant.schema.json')['_tenant']
+    $environments = Read-Configuration 'environments/*.yaml' 'environment.schema.json'
+    $sandboxes = Read-Configuration 'environments/sandboxes/*.yaml' 'environment.schema.json'
+    $environmentGroups = @(Read-List 'configuration/environment-groups' 'environment-groups.schema.json' 'groups')
+    $profiles = Read-Configuration 'policies/managed-environment/*.yaml' 'managed-environment.schema.json'
+    $settingsProfiles = Read-Configuration 'policies/environment-settings/*.yaml' 'environment-settings.schema.json'
+    $connectorPolicies = Read-Configuration 'policies/advanced-connector-policies/*.yaml' 'acp.schema.json'
+    $tenantSettings = (Read-Configuration 'configuration/tenant-settings.yaml' 'tenant-settings.schema.json')['tenant-settings']
+    $securityGroups = @(Read-List 'configuration/security/groups' 'security-groups.schema.json' 'groups')
+    $roleAssignments = @(Read-List 'configuration/security/role-assignments' 'role-assignments.schema.json' 'assignments')
+    $applicationUsers = @(Read-List 'configuration/security/app-users' 'app-users.schema.json' 'applicationUsers')
+    $connectorSets = Read-Configuration 'dlp/connector-groups/*.yaml' 'connector-group.schema.json'
+    $policies = Read-Configuration 'dlp/policies/*.yaml' 'dlp-policy.schema.json'
+    $exceptions = Read-Configuration 'dlp/exceptions/*.yaml' 'dlp-exception.schema.json'
+    $ruleChanges = @((Read-Configuration 'policies/compliance/rules.yaml' 'compliance-rules.schema.json').Values.rules)
+    $blueprint = (Read-Configuration 'configuration/blueprint.yaml' 'blueprint.schema.json')['blueprint']
+    $hasTenant = Test-Path (Join-Path $root 'environments/_tenant.yaml')
+} finally {
+    Remove-Item $combined -Recurse -Force -ErrorAction Ignore
+}
+# Solutions are not in the combined settings, because Terraform does not use them.
+$solutions = Read-Configuration 'solutions/*/solution.yaml' 'solution.schema.json' $repository
 
-if (-not (Test-Path (Join-Path $root 'environments/_tenant.yaml'))) { $problems.Add('environments/_tenant.yaml: file is missing.') }
+if (-not $hasTenant) { $problems.Add('environments/_tenant.yaml: file is missing.') }
 foreach ($name in $sandboxes.Keys) {
     if ($environments.Contains($name)) { $problems.Add("environments/sandboxes/$name.yaml: environments/$name.yaml has the same name.") }
     $environments[$name] = $sandboxes[$name]
@@ -147,6 +163,19 @@ foreach ($group in $environmentGroups | Where-Object { $_ }) {
     if (Test-Schema $merged 'managed-environment.schema.json' "$file with overrides") { $groupProfiles[$group.key] = $merged }
 }
 
+# --- Profiles with other settings ------------------------------------------------------------------------------------
+function Add-OtherSettingProblem {
+    param([System.Collections.IDictionary] $Settings, [string] $Place)
+
+    foreach ($part in 'dataverse', 'dataverseSettingList') {
+        foreach ($setting in $Settings.$part.Keys) {
+            $problem = Get-OtherSettingProblem $setting
+            if ($problem) { $problems.Add("${Place}: $problem") }
+        }
+    }
+}
+foreach ($name in $settingsProfiles.Keys) { Add-OtherSettingProblem $settingsProfiles[$name] "policies/environment-settings/$name.yaml" }
+
 # --- Environments ----------------------------------------------------------------------------------------------------
 foreach ($name in $environments.Keys) {
     $environment = $environments[$name]
@@ -188,6 +217,16 @@ foreach ($name in $environments.Keys) {
             $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
             if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
             else { $problems.Add("$message The values are different.") }
+        }
+    }
+    if ($environment.otherSettings) {
+        $settingsProfile = $environment.otherSettings.profile
+        if (-not $settingsProfiles.Contains($settingsProfile)) { $problems.Add("${file}: profile '$settingsProfile' of otherSettings has no file in policies/environment-settings/.") }
+        $overrides = $environment.otherSettings.overrides
+        Add-OtherSettingProblem $overrides "${file}: otherSettings"
+        # In a profile this is no problem: the environments of another group can still use the setting.
+        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+            $problems.Add("${file}: $setting in otherSettings has no effect, because environment group '$($group.key)' sets it for all its environments.")
         }
     }
     if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {
@@ -237,6 +276,14 @@ Add-DuplicateProblem $applicationUsers.name "${file}: name '{0}' is used more th
 Add-DuplicateProblem $applicationUsers.applicationId "${file}: applicationId '{0}' is used more than once."
 
 # --- Connector policies ----------------------------------------------------------------------------------------------
+function Test-PolicyScope {
+    param([System.Collections.IDictionary] $Policy, [string] $Environment)
+
+    $group = $environments[$Environment].environmentGroup
+    $listed = $Environment -in $Policy.scope.environments -or ($group -and $group -in $Policy.scope.environmentGroups)
+    $Policy.scope.type -eq 'AllEnvironments' -or ($Policy.scope.type -eq 'OnlyEnvironments') -eq $listed
+}
+
 Add-DuplicateProblem $connectorPolicies.Values.environmentGroup "policies/advanced-connector-policies/: group '{0}' has more than one policy."
 foreach ($name in $connectorPolicies.Keys) {
     if ($connectorPolicies[$name].environmentGroup -notin $environmentGroups.key) {
@@ -258,6 +305,9 @@ foreach ($name in $exceptions.Keys) {
 Add-DuplicateProblem $exceptions.Values.id "dlp/exceptions/: id '{0}' is used more than once."
 Add-DuplicateProblem ($exceptions.Values | Where-Object { [datetime]$_.expires -ge $AsOf } | ForEach-Object { "$($_.connector) in policy $($_.policy)" }) 'dlp/exceptions/: there is more than one active exception for {0}.'
 
+foreach ($set in $blueprint.neverAllowConnectors | Where-Object { $_ -like '@set:*' -and -not $connectorSets.Contains(($_ -replace '^@set:')) }) {
+    $problems.Add("configuration/blueprint.yaml: '$set' in neverAllowConnectors has no file in dlp/connector-groups/.")
+}
 foreach ($name in $policies.Keys) {
     $policy = $policies[$name]
     $file = "dlp/policies/$name.yaml"
@@ -280,7 +330,7 @@ foreach ($name in $policies.Keys) {
         $connectors | Sort-Object -Unique | ForEach-Object { [pscustomobject]@{ Name = $_; Group = $group } }
     }
     Add-DuplicateProblem $listed.Name "${file}: connector '{0}' is in more than one group."
-    foreach ($connector in $listed | Where-Object { $_.Group -eq 'blocked' -and $_.Name -in $unblockableConnectors }) {
+    foreach ($connector in $listed | Where-Object { $_.Group -eq 'blocked' -and (Test-UnblockableConnector $_.Name) }) {
         $problems.Add("${file}: connector '$($connector.Name)' cannot be blocked by a DLP policy. Use an advanced connector policy.")
     }
     $usable = @($listed | Where-Object Group -NE 'blocked' | ForEach-Object Name) + @($exceptions.Values | Where-Object { $_.policy -eq $name } | ForEach-Object connector)
@@ -295,14 +345,39 @@ foreach ($name in $policies.Keys) {
     if (@($patterns.classification | Select-Object -SkipLast 1) -contains 'ignore') {
         $problems.Add("${file}: ignore is only possible for the last customConnectorPatterns entry.")
     }
-    if ($policy.baseline -and $policy.scope.type -ne 'AllEnvironments') { Add-RuleFinding GAC004 "${file}: a baseline policy must apply to AllEnvironments." }
+    # Expand-BusinessLine.ps1 changes AllEnvironments with exceptBusinessLines into a list of exceptions.
+    $leftOut = @($policy.scope.environments) + @($policy.scope.environmentGroups | Where-Object { $_ -notin $businessLines.Lines.Groups }) | Where-Object { $_ }
+    $coversTenant = $policy.scope.type -eq 'AllEnvironments' -or ($policy.scope.exceptBusinessLines -and -not $leftOut)
+    if ($policy.baseline -and -not $coversTenant) { Add-RuleFinding GAC004 "${file}: a baseline policy must apply to AllEnvironments." }
     if ($policy.baseline -and $policy.defaultClassification -ne 'blocked') { Add-RuleFinding GAC004 "${file}: a baseline policy must block connectors that are not listed." }
+    if ($businessLines.Files.Contains($file) -and $policy.defaultClassification -ne 'blocked' -and ($policies.Values | Where-Object { $_.baseline -and $_.scope.exceptBusinessLines })) {
+        Add-RuleFinding GAC004 "${file}: the baseline leaves out the business lines, so their own policies must block connectors that are not listed."
+    }
+}
+
+# The strictest policy wins, so a policy for more environments can take away what a business line allows.
+foreach ($line in $businessLines.Lines | Where-Object Allowed) {
+    foreach ($name in $policies.Keys | Where-Object { $businessLines.Files["dlp/policies/$_.yaml"] -ne $line.Source }) {
+        $policy = $policies[$name]
+        $covered = $line.Environments | Where-Object { Test-PolicyScope $policy $_ }
+        if (-not $covered) { continue }
+        $classified = @{}
+        foreach ($group in 'business', 'nonBusiness', 'blocked') {
+            foreach ($item in $policy.connectorGroups[$group]) {
+                foreach ($connector in $connectorSets[($item -replace '^@set:')].connectors ?? $item) { $classified[$connector] = $group }
+            }
+        }
+        $excepted = @($exceptions.Values | Where-Object { $_.policy -eq $name -and [datetime]$_.expires -ge $AsOf } | ForEach-Object connector)
+        foreach ($connector in $line.Allowed | Where-Object { $_ -notin $excepted -and ($classified[$_] ?? $policy.defaultClassification) -eq 'blocked' }) {
+            $problems.Add("$($line.Source): connector '$connector' stays blocked, because dlp/policies/$name.yaml also applies to $($covered -join ', '). Allow it there too, or add exceptBusinessLines: true to its scope.")
+        }
+    }
 }
 
 # --- Solutions -------------------------------------------------------------------------------------------------------
 foreach ($name in $solutions.Keys) {
     $file = "solutions/$name/solution.yaml"
-    $manifest = Join-Path $root "solutions/$name/src/Other/Solution.xml"
+    $manifest = Join-Path $repository "solutions/$name/src/Other/Solution.xml"
     if (-not (Test-Path $manifest)) { $problems.Add("${file}: there is no solution in src/. Run the export-solutions pipeline.") }
     else {
         $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
@@ -313,14 +388,14 @@ foreach ($name in $solutions.Keys) {
     }
     foreach ($stage in $solutions[$name].environments.Keys) {
         $target = $solutions[$name].environments[$stage]
-        if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' has no file in environments/."); continue }
+        if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' is not in environments/ or business-lines/."); continue }
         if ($environments[$target].stage -notin ($stage -eq 'dev' ? @('dev', 'sandbox') : $stage)) {
             $problems.Add("${file}: '$target' cannot be the $stage environment, because its stage is $($environments[$target].stage).")
         }
         if ($stage -eq 'dev') { continue }
         $settingsFile = "solutions/$name/settings/$target.json"
-        if (-not (Test-Path (Join-Path $root $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export-solutions pipeline to add it."); continue }
-        $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json')[$target]
+        if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export-solutions pipeline to add it."); continue }
+        $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json' $repository)[$target]
         foreach ($variable in $settings.EnvironmentVariables | Where-Object { $_ -and -not $_.Value -and -not $_.DefaultValue }) {
             $warnings.Add("${settingsFile}: environment variable $($variable.SchemaName) has no value.")
         }
@@ -334,13 +409,8 @@ foreach ($name in $solutions.Keys) {
 if (-not $unreadable) {
     if (-not ($policies.Values | Where-Object { $_.baseline })) { Add-RuleFinding GAC004 'dlp/policies/: no policy has baseline: true.' }
     $covered = foreach ($name in $policies.Keys) {
-        $scope = $policies[$name].scope
-        $inScope = $environments.Keys | Where-Object {
-            $group = $environments[$_].environmentGroup
-            $listed = $_ -in $scope.environments -or ($group -and $group -in $scope.environmentGroups)
-            $scope.type -eq 'AllEnvironments' -or ($scope.type -eq 'OnlyEnvironments') -eq $listed
-        }
-        if ($scope.type -eq 'OnlyEnvironments' -and -not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
+        $inScope = $environments.Keys | Where-Object { Test-PolicyScope $policies[$name] $_ }
+        if ($policies[$name].scope.type -eq 'OnlyEnvironments' -and -not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
         $inScope
     }
     foreach ($name in $environments.Keys) {
@@ -349,10 +419,25 @@ if (-not $unreadable) {
 }
 
 # --- Result ----------------------------------------------------------------------------------------------------------
+# A file that a business line stands for is not in the repository, so say where to change it.
+function Add-Source {
+    param([string] $Message)
+
+    foreach ($path in $businessLines.Files.Keys) {
+        $group = $path -match '^configuration/environment-groups/(.+)\.yaml$' ? $Matches[1] : $null
+        if ($Message.Contains($path) -or ($group -and $Message.Contains("group '$group'"))) {
+            return "$Message (from $($businessLines.Files[$path]) and configuration/blueprint.yaml)"
+        }
+    }
+    $Message
+}
+
 foreach ($setting in $tenantSettings.manualSettings) {
     Write-Host "  - Check by hand: $($setting.description) ($($setting.portal), $($setting.owner))"
 }
-$warnings | ForEach-Object { Write-Host "  ! $_" }
-$problems | ForEach-Object { Write-Host "  x $_" }
+$warnings | ForEach-Object { Write-Host "  ! $(Add-Source $_)" }
+$problems | ForEach-Object { Write-Host "  x $(Add-Source $_)" }
 if ($problems.Count) { throw "Configuration check failed with $($problems.Count) problem(s)." }
-Write-Host "Configuration check passed: $($environments.Count) environment(s), $($policies.Count) DLP policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)."
+$counted = "$($environments.Count) environment(s), $($policies.Count) DLP policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)"
+if ($businessLines.Lines.Count) { $counted = "$($businessLines.Lines.Count) business line(s), $counted" }
+Write-Host "Configuration check passed: $counted."

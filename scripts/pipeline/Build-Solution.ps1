@@ -26,6 +26,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
 $output = (New-Item $OutputDirectory -ItemType Directory -Force).FullName
 
@@ -58,6 +59,7 @@ $ordered = @(while ($remaining.Count) {
     })
 
 # --- Build -----------------------------------------------------------------------------------------------------------
+$environmentFiles = Read-EnvironmentFile $root
 $allStages = 'test', 'acc', 'prod'
 $stages = $allStages[0..$allStages.IndexOf($LastStage)]
 $missing = @{}
@@ -94,8 +96,7 @@ $built = @(foreach ($name in $ordered) {
                 Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off until someone chooses one in the environment."
             }
             [ordered]@{ EnvironmentVariables = $variables; ConnectionReferences = $connections } | ConvertTo-Json -Depth 5 | Set-Content "$output/$name.$stage.json"
-            $environments[$stage] = Get-ChildItem "$root/environments/$environment.yaml", "$root/environments/sandboxes/$environment.yaml" -ErrorAction Ignore |
-                Get-Content -Raw | ConvertFrom-Yaml | ForEach-Object { [ordered]@{ name = $environment; domain = $_.domain } }
+            $environments[$stage] = [ordered]@{ name = $environment; domain = $environmentFiles[$environment].domain }
         }
         [ordered]@{
             name         = $name

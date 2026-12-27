@@ -7,7 +7,7 @@ parameters:
     displayName: Solutions (unique names, separated by commas)
     type: string
   - name: environment
-    displayName: Environment to export from (only for a new solution, a file name in environments/ without .yaml)
+    displayName: Environment to export from (only for a new solution, for example finance-dev)
     type: string
     default: from solution.yaml
 

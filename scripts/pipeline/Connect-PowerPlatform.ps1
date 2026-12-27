@@ -6,7 +6,7 @@
     Runs inside an AzureCLI@2 task with addSpnToEnvironment, which supplies the identity of the service connection.
     There is no stored secret.
 .PARAMETER Domain
-    First part of the URL of each environment, which is domain in its file in environments/.
+    First part of the URL of each environment, which is domain in its settings.
 .OUTPUTS
     A hashtable with the URL for each domain.
 #>

@@ -8,8 +8,9 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
 
 ## Before you start
 
-- Every environment needs a file in `environments/`, also the DEV environment you export from. `new-environments` makes a
-  complete set. For an environment that already exists, see step 9 of [Set up a client](bootstrap.md#9-add-the-rest).
+- Every environment must be in the repository, also the DEV environment you export from: with a file in `environments/`, or as
+  a stage of a [business line](business-lines.md). `new-environments` adds them. For an environment that already exists, see
+  step 9 of [Set up a client](bootstrap.md#9-add-the-rest).
 - Create both pipelines, as described in step 7 of [Set up a client](bootstrap.md#7-create-the-pipelines).
 - Put the agent and everything it uses in one unmanaged solution in DEV.
 
@@ -20,7 +21,7 @@ Open the `export-solutions` pipeline, choose **Run pipeline** and fill in the fo
 | Field | Meaning |
 |---|---|
 | Solutions | The unique names, separated by commas: the **Name** column in the list of solutions, not the display name |
-| Environment to export from | Only for a solution that is not in the repository yet, for example `hr-dev`. Leave it as it is for the others |
+| Environment to export from | Only for a solution that is not in the repository yet, for example `finance-dev`. Leave it as it is for the others |
 
 The pipeline first publishes all customizations in that environment, because an export only contains what is published. The
 pull request then contains, for each solution:
@@ -31,8 +32,8 @@ pull request then contains, for each solution:
 | `solutions/<name>/solution.yaml` | The environments for each stage |
 | `solutions/<name>/settings/<environment>.json` | Environment variables and connections in that environment |
 
-For a new solution, `solution.yaml` gets the environments of the same set: a solution from `hr-dev` goes to `hr-test`,
-`hr-acc` and `hr-prod`, if they have a file. Change it if that is not right. Remove a line to skip a stage.
+For a new solution, `solution.yaml` gets the environments of the same set: a solution from `finance-dev` goes to
+`finance-test`, `finance-acc` and `finance-prod`, if they exist. Change it if that is not right. Remove a line to skip a stage.
 
 If a solution needs another one, add that one as `dependsOn: [OtherSolution]`. Solutions that are deployed in the same run
 are then imported in the right order.

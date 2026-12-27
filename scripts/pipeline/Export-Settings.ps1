@@ -13,6 +13,9 @@
     These files are an overview. Nothing reads them, so a change in them does not reach the tenant.
 
     When nothing changed since the previous export, there is no pull request.
+
+    The overview also has the environments and groups of the business lines. Nothing is added to business-lines/, because
+    those files only say what is different from the standard.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository, with persistCredentials.
 .PARAMETER AddToFiles
@@ -260,28 +263,38 @@ function Add-GroupSetting {
 }
 
 # --- The files that are there ----------------------------------------------------------------------------------------
-$environmentFiles = foreach ($file in Get-ChildItem (Join-Path $root 'environments/*.yaml'), (Join-Path $root 'environments/sandboxes/*.yaml') -ErrorAction Ignore) {
-    if ($file.Name -eq '_tenant.yaml') { continue }
-    $data = Get-Content $file -Raw | ConvertFrom-Yaml
-    [pscustomobject]@{
-        Name = $file.BaseName; Path = $file.FullName; Domain = $data['domain']; EnvironmentId = $data['environmentId']
-        Relative = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
-    }
-}
-$groupFiles = @{}
-foreach ($file in Get-ChildItem (Join-Path $root 'configuration/environment-groups.yaml'), (Join-Path $root 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
-    foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml)['groups']) {
-        $groupFiles[$group['displayName']] = [pscustomobject]@{ Key = $group['key']; Path = $file.FullName; Data = $group }
-    }
-}
-
 $connectorPolicyFolder = 'policies/advanced-connector-policies'
-$groupsWithConnectorPolicy = @(
-    foreach ($file in Get-ChildItem (Join-Path $root "$connectorPolicyFolder/*.yaml") -ErrorAction Ignore) {
-        $file.BaseName
-        (Get-Content $file -Raw | ConvertFrom-Yaml)['environmentGroup']
+$combined = Join-Path ([System.IO.Path]::GetTempPath()) "settings-$([guid]::NewGuid())"
+try {
+    $businessLines = & (Join-Path $PSScriptRoot '../configuration/Expand-BusinessLine.ps1') -ConfigurationRoot $root -Destination $combined -PassThru 6>$null
+
+    $environmentFiles = foreach ($file in Get-ChildItem (Join-Path $combined 'environments/*.yaml'), (Join-Path $combined 'environments/sandboxes/*.yaml') -ErrorAction Ignore) {
+        if ($file.Name -eq '_tenant.yaml') { continue }
+        $data = Get-Content $file -Raw | ConvertFrom-Yaml
+        $relative = [System.IO.Path]::GetRelativePath($combined, $file.FullName).Replace('\', '/')
+        [pscustomobject]@{
+            Name = $file.BaseName; Path = Join-Path $root $relative; Domain = $data['domain']; EnvironmentId = $data['environmentId']
+            Relative = $relative; BusinessLine = $businessLines.Files[$relative]
+        }
     }
-)
+    $groupFiles = @{}
+    foreach ($file in Get-ChildItem (Join-Path $combined 'configuration/environment-groups.yaml'), (Join-Path $combined 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
+        $relative = [System.IO.Path]::GetRelativePath($combined, $file.FullName).Replace('\', '/')
+        foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml)['groups']) {
+            $groupFiles[$group['displayName']] = [pscustomobject]@{
+                Key = $group['key']; Path = Join-Path $root $relative; Data = $group; BusinessLine = $businessLines.Files[$relative]
+            }
+        }
+    }
+    $groupsWithConnectorPolicy = @(
+        foreach ($file in Get-ChildItem (Join-Path $combined "$connectorPolicyFolder/*.yaml") -ErrorAction Ignore) {
+            $file.BaseName
+            (Get-Content $file -Raw | ConvertFrom-Yaml)['environmentGroup']
+        }
+    )
+} finally {
+    Remove-Item $combined -Recurse -Force -ErrorAction Ignore
+}
 
 # --- Read the tenant -------------------------------------------------------------------------------------------------
 $groups = @(Get-EnvironmentGroup)
@@ -333,7 +346,7 @@ foreach ($group in $groups) {
     }
     $notRead | ForEach-Object { $notReadAnywhere.Add("$($group.displayName): $_") }
 
-    if ($file) {
+    if ($file -and -not $file.BusinessLine) {
         $settings = [ordered]@{}
         if ($rules['Lifecycle'].RetentionPeriod -match '^(7|14|21|28)\.') { $settings.backupRetentionDays = [int]$Matches[1] }
         if ($rules['Copilot (App)'].Count) { $settings.aiGeneratedDescriptions = $rules['Copilot (App)'].DisableAiGeneratedDescriptions -ne 'true' }
@@ -423,7 +436,7 @@ foreach ($listed in $environments) {
     $overview = [ordered]@{
         displayName      = $properties.displayName
         description      = $properties.description
-        file             = $file.Relative
+        file             = $file.BusinessLine ?? $file.Relative
         environmentId    = $environment.name
         type             = $properties.environmentSku
         region           = $environment.location
@@ -439,7 +452,7 @@ foreach ($listed in $environments) {
     $overviews["inventory/environments/$name.yaml"] = $overview
     $notRead | ForEach-Object { $notReadAnywhere.Add("$($properties.displayName): $_") }
 
-    if ($file) {
+    if ($file -and -not $file.BusinessLine) {
         foreach ($part in 'generativeAi', 'organizationSettings' | Where-Object { $group -and $settings[$_] }) {
             $free = [ordered]@{}
             foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] }) { $free[$name] = $settings[$part][$name] }
@@ -490,6 +503,10 @@ $description = @(
         ''
         $added.Keys | Select-Object -First 20 | ForEach-Object { "- ``$_``: $($added[$_].Count) setting(s)" }
         if ($added.Count -gt 20) { "- and $($added.Count - 20) more" }
+    }
+    if ($AddToFiles -and $businessLines.Lines.Count) {
+        ''
+        'Nothing was added to `business-lines/`. When an environment there differs from its settings, the next apply changes it back.'
     }
     if ($AddToFiles -and $notAdded.Count) {
         ''

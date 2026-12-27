@@ -100,6 +100,25 @@
         "reverseproxyipaddresses": { "description": "IP addresses of reverse proxies, separated by commas.", "type": "string", "pattern": "^[0-9a-fA-F.:/]+(,[0-9a-fA-F.:/]+)*$" }
       }
     },
+    "otherSettings": {
+      "description": "Dataverse settings that organizationSettings does not have. Every setting in the profile is managed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile"],
+      "properties": {
+        "profile": { "description": "A file in policies/environment-settings/, without .yaml.", "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "overrides": {
+          "description": "Settings that differ from the profile in this environment only.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "dataverse": { "type": "object", "minProperties": 1, "additionalProperties": { "type": ["boolean", "integer", "string"] } },
+            "dataverseSettingList": { "description": "Always text, so put true and numbers in quotes.", "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
     "lifecycle": {
       "type": "object",
       "additionalProperties": false,
