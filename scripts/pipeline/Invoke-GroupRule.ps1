@@ -124,7 +124,8 @@ foreach ($planned in Get-Content $planFile -Raw | ConvertFrom-Json | Group-Objec
     # Everything is checked before the first change.
     foreach ($change in $planned.Group) {
         $now = $current[$change.rule] ? $current[$change.rule][$change.setting] : $null
-        if (-not $change.isNewGroup -and -not (Test-SameValue $change.rule $now $change.now)) {
+        $isExpected = (Test-SameValue $change.rule $now $change.now) -or (Test-SameValue $change.rule $now $change.value)
+        if (-not $change.isNewGroup -and -not $isExpected) {
             throw "$($change.rule), $($change.setting) of '$($planned.Name)' changed after the plan was made. Run the pipeline again for a new plan."
         }
         $isInRuleSet = Test-RuleSetRule $change.rule

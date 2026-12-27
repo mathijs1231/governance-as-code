@@ -169,6 +169,23 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $writes | Should -BeNullOrEmpty
     }
 
+    It 'goes on when a group rule already set the new value after the plan' {
+        Set-Client 'EnableCopilotAnswerControl: false, NLGridSearchSetting: 2'
+        $null = Invoke-Plan
+        $server.settingList.NLGridSearchSetting = '2'
+        Invoke-Apply | Should -BeLike '*Contoso Dev: NLGridSearchSetting was already 2*'
+        $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
+        $writes | Should -HaveCount 1
+    }
+
+    It 'writes nothing when every setting already has its new value' {
+        Set-Client 'NLGridSearchSetting: 2'
+        $null = Invoke-Plan
+        $server.settingList.NLGridSearchSetting = '2'
+        $null = Invoke-Apply
+        $writes | Should -BeNullOrEmpty
+    }
+
     Context 'With generative AI settings next to the ones of the group' {
         BeforeEach {
             $script:generativeAi = @{

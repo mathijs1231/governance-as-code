@@ -257,14 +257,19 @@ foreach ($planned in Get-Content $planFile -Raw | ConvertFrom-Json | Group-Objec
         GenerativeAi = $planned.Group.place -contains 'generativeAi' ? (Get-GenerativeAiSetting $environment.name) : $null
     }
 
+    # A new group rule can already have changed a setting of the environment, so a setting can have its new value here.
+    $different = @($planned.Group | Where-Object { -not (Test-SameValue (Get-CurrentValue $current $_.setting $_.place) $_.value) })
+    foreach ($change in $planned.Group | Where-Object { $_.isKnown -and $_ -notin $different }) {
+        "$($planned.Name): $($change.setting) was already $(Format-Value $change.value)" | Tee-Object $log -Append | Write-Host
+    }
+
     # Everything is checked before the first change.
-    foreach ($change in $planned.Group | Where-Object isKnown) {
+    foreach ($change in $different | Where-Object isKnown) {
         if (-not (Test-SameValue (Get-CurrentValue $current $change.setting $change.place) $change.now)) {
             throw "$($change.setting) of '$($planned.Name)' changed after the plan was made. Run the pipeline again for a new plan."
         }
     }
 
-    $different = @($planned.Group | Where-Object { $_.isKnown -or -not (Test-SameValue (Get-CurrentValue $current $_.setting $_.place) $_.value) })
     $byPlace = $different | Group-Object place -AsHashTable
     $refused = [System.Collections.Generic.List[string]]::new()
     @(
