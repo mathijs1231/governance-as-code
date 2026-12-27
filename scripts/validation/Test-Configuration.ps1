@@ -5,7 +5,7 @@
     Checks a client's settings offline: against the JSON schemas, against each other and against the compliance rules.
 .DESCRIPTION
     Business lines are first combined with the standard by Expand-BusinessLine.ps1, so the files they stand for get the same
-    checks as all others.
+    checks as all others. So do the settings that environments get from their environment group.
 
     Prints one line per finding. Problems (x) make the script throw, so a pipeline step fails. Warnings (!) do not.
     docs/compliance-rules.md describes the rules GAC001 to GAC010. Nothing is sent to a tenant.
@@ -157,6 +157,16 @@ foreach ($group in $environmentGroups | Where-Object { $_ }) {
         foreach ($key in $source.Keys) { $merged[$key] = $source[$key] }
     }
     if (Test-Schema $merged 'managed-environment.schema.json' "$file with overrides") { $groupProfiles[$group.key] = $merged }
+
+    $overrides = $group.environmentSettings.otherSettings.overrides
+    $names = @($group.environmentSettings.organizationSettings.Keys) + @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys)
+    foreach ($setting in $names | Where-Object { $_ -and $_ -in $group.otherRules.Values.Keys }) {
+        $problems.Add("$file has $setting in both otherRules and environmentSettings. Keep the one in otherRules, because it locks the setting.")
+    }
+}
+foreach ($overlap in $businessLines.Overlaps) {
+    $message = "$($overlap.File): $($overlap.Setting) belongs to environment group '$($overlap.Group)', which sets it for all its environments."
+    if ($overlap.IsSame) { $warnings.Add("$message Remove it here.") } else { $problems.Add("$message The values are different.") }
 }
 
 # --- Profiles with other settings ------------------------------------------------------------------------------------
@@ -209,7 +219,8 @@ foreach ($name in $environments.Keys) {
         foreach ($key in $values.Keys) { $lockedByGroup[$key] = $values[$key] }
     }
     foreach ($section in 'generativeAi', 'organizationSettings') {
-        foreach ($setting in $environment.$section.Keys | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+        # What comes from environmentSettings of the group is not in this file. That was checked with the groups.
+        foreach ($setting in $environment.$section.Keys | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) -and $_ -notin $group.environmentSettings.$section.Keys }) {
             $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
             if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
             else { $problems.Add("$message The values are different.") }
@@ -225,7 +236,9 @@ foreach ($name in $environments.Keys) {
         $overrides = $environment.otherSettings.overrides
         Add-OtherSettingProblem $overrides "${file}: otherSettings"
         # In a profile this is no problem: the environments of another group can still use the setting.
-        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+        $groupOverrides = $group.environmentSettings.otherSettings.overrides
+        $fromGroup = @($groupOverrides.dataverse.Keys) + @($groupOverrides.dataverseSettingList.Keys)
+        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) -and $_ -notin $fromGroup }) {
             $problems.Add("${file}: $setting in otherSettings has no effect, because environment group '$($group.key)' sets it for all its environments.")
         }
     }

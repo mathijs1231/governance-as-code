@@ -297,6 +297,19 @@ Describe 'Export-Settings.ps1' {
         git -C $remote diff --name-only main export-settings/7 | Should -Not -Contain 'policies/advanced-connector-policies/agents-prod.yaml'
     }
 
+    It 'does not add to an environment what its group sets for all its environments' {
+        $file = Join-Path $client 'configuration/environment-groups.yaml'
+        $text = (Get-Content $file -Raw) -replace '(?m)^    backupRetentionDays: 28$', "    backupRetentionDays: 28`n    environmentSettings: { updateCadence: Moderate, organizationSettings: { maxuploadfilesize: 1048576 } }"
+        Set-Content $file $text -NoNewline
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -am 'Group'
+        git -C $client push --quiet origin main 2>$null
+        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        $added = git -C $remote diff main export-settings/7 -- environments/prod.yaml | Where-Object { $_ -match '^\+[^+]' }
+        $added | Should -Not -BeNullOrEmpty
+        $added | Should -Not -Match 'updateCadence|maxuploadfilesize'
+        (Get-Exported 'inventory/environments/prod.yaml')['updateCadence'] | Should -Not -BeNullOrEmpty -Because 'the overview has everything'
+    }
+
     It 'recognises the environments and groups of a business line, and adds nothing to its file' {
         $bap = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform'
         $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE Production'

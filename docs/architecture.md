@@ -23,7 +23,7 @@ end in a pull request, and from there the steps are the same:
 | Step | Where | Access to the tenant |
 |---|---|---|
 | Check the YAML files | `Test-Configuration.ps1` in the Validate stage | None |
-| Combine the blueprint with the business lines | `Expand-BusinessLine.ps1` in the Plan stage | None |
+| Combine the blueprint with the business lines, and groups with their environments | `Expand-BusinessLine.ps1` in the Plan stage | None |
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
@@ -33,8 +33,9 @@ end in a pull request, and from there the steps are the same:
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
 | Set those environment settings | `Invoke-EnvironmentSetting.ps1` in the Apply stage | Writes |
 
-`Expand-BusinessLine.ps1` copies the settings to a new folder, and adds the files that each business line stands for. Terraform
-and the other scripts read that folder, so they do not know about business lines. The Plan stage publishes it as the
+`Expand-BusinessLine.ps1` copies the settings to a new folder, and adds the files that each business line stands for. It also
+puts the `environmentSettings` of a group in the files of its environments. Terraform and the other scripts read that folder, so
+they do not know about either. The Plan stage publishes it as the
 artifact `settings`, and the Apply stage uses the same one. The check combines the files in the same way first.
 
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,

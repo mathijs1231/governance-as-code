@@ -62,7 +62,20 @@
               "reportingEndpoint": { "description": "The same, for the newer Reporting API.", "type": "string", "pattern": "^https://" }
             }
           },
-          "otherRules": { "$ref": "#/$defs/otherRules" }
+          "otherRules": { "$ref": "#/$defs/otherRules" },
+          "environmentSettings": {
+            "description": "Settings that every environment in this group gets, in the format of a file in environments/. The group decides, so the environments do not repeat them.",
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "administrationMode": { "$ref": "environment.schema.json#/properties/administrationMode" },
+              "backgroundOperations": { "$ref": "environment.schema.json#/properties/backgroundOperations" },
+              "updateCadence": { "$ref": "environment.schema.json#/properties/updateCadence" },
+              "organizationSettings": { "$ref": "environment.schema.json#/properties/organizationSettings" },
+              "otherSettings": { "$ref": "environment.schema.json#/properties/otherSettings" }
+            }
+          }
         }
       }
     }
