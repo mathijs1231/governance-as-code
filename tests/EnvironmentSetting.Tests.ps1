@@ -1,5 +1,5 @@
-# Runs the plan and the apply of the settings that Terraform leaves out, against a simulated tenant that remembers what is
-# written and refuses the settings that the environment group locks.
+# Runs the plan and the apply of the settings that Terraform leaves out or does not know, against a simulated tenant that
+# remembers what is written and refuses the settings that the environment group locks.
 BeforeAll {
     Import-Module powershell-yaml
     $script:script = Join-Path $PSScriptRoot '../scripts/pipeline/Invoke-EnvironmentSetting.ps1'
@@ -13,6 +13,15 @@ BeforeAll {
         $null = New-Item (Join-Path $client 'configuration/environment-groups.yaml') -Force -Value "groups:`n  - key: dev`n    displayName: GaC Dev`n    otherRules: { $OtherRules }`n"
         $null = New-Item (Join-Path $client 'environments/_tenant.yaml') -Force -Value "tenant: { defaultRegion: europe }`n"
         $null = New-Item (Join-Path $client 'environments/dev.yaml') -Force -Value "displayName: Contoso Dev`ndomain: contoso-dev`nenvironmentGroup: dev`n$More`norganizationSettings: { $OrganizationSettings }`n"
+    }
+
+    function Set-Profile {
+        param([string] $Dataverse, [string] $SettingList)
+
+        $null = New-Item (Join-Path $client 'policies/environment-settings/standard.yaml') -Force -Value "description: Test`
+dataverse: { $Dataverse }`
+dataverseSettingList: { $SettingList }`
+"
     }
 
     # Returns whether there is something to approve.
@@ -63,7 +72,9 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
                     @{ SettingDetailCollection = @($server.settingList.Keys | ForEach-Object { @{ Name = $_; Value = $server.settingList[$_] } }) }
                 }
                 'Patch /api/data/v9.2/organizations(o1)' {
-                    if ('aipromptsenabled' -in $request.Keys) { throw "You can't change these settings because this environment is part of a group." }
+                    if ('aipromptsenabled' -in $request.Keys -or 'isrefused' -in $request.Keys) {
+                        throw [Microsoft.PowerShell.Commands.HttpResponseException]::new("You can't change this.", [System.Net.Http.HttpResponseMessage]::new('BadRequest'))
+                    }
                     foreach ($name in $request.Keys) { $server.organization[$name] = $request[$name] }
                 }
                 'Post /api/data/v9.2/SaveSettingValue' {
@@ -143,5 +154,74 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $server.settingList.NLGridSearchSetting = '0'
         { Invoke-Apply } | Should -Throw "NLGridSearchSetting of 'Contoso Dev' changed after the plan was made*"
         $writes | Should -BeNullOrEmpty
+    }
+
+    Context 'With otherSettings' {
+        BeforeEach {
+            $server.organization += @{ isautosaveenabled = $true; maxrecordsforexporttoexcel = 100000; numbergroupformat = '3' }
+            $server.settingList += @{ NewLookOptOut = 'true'; DisplayDensity = '1' }
+        }
+
+        It 'plans what differs from the profile, applies it, and then plans nothing' {
+            Set-Profile 'isautosaveenabled: false, maxrecordsforexporttoexcel: 100000, numbergroupformat: "3", AiPromptsEnabled: true' 'NewLookOptOut: "false", DisplayDensity: "1"'
+            Set-Client 'isauditenabled: true' -More 'otherSettings: { profile: standard, overrides: { dataverse: { maxrecordsforexporttoexcel: 5000 } } }'
+            Invoke-Plan | Should -BeTrue
+            Get-Change | Should -Be @(
+                '| Contoso Dev | isautosaveenabled | true | false |'
+                '| Contoso Dev | maxrecordsforexporttoexcel | 100000 | 5000 |'
+                '| Contoso Dev | NewLookOptOut | true | false |'
+            ) -Because 'the group decides about aipromptsenabled, and the others are the same'
+
+            $null = Invoke-Apply
+            $writes | Should -Be @(
+                'Patch /api/data/v9.2/organizations(o1) isautosaveenabled maxrecordsforexporttoexcel'
+                'Post /api/data/v9.2/SaveSettingValue SettingName Value'
+            )
+            $server.settingList.NewLookOptOut | Should -BeExactly 'false'
+
+            $script:plan = Join-Path $client 'plan2'
+            Invoke-Plan | Should -BeFalse
+        }
+
+        It 'works for an environment without a group' {
+            Set-Profile 'isautosaveenabled: false' 'DisplayDensity: "1"'
+            Set-Client 'isauditenabled: true' -More 'otherSettings: { profile: standard }'
+            (Get-Content (Join-Path $client 'environments/dev.yaml')) -notlike 'environmentGroup:*' | Set-Content (Join-Path $client 'environments/dev.yaml')
+            Invoke-Plan | Should -BeTrue
+            Get-Change | Should -Be '| Contoso Dev | isautosaveenabled | true | false |'
+        }
+
+        It 'only sends what is different to an environment that Terraform creates in the same run' {
+            $tenant = $server.environments
+            $server.environments = @($tenant[1])
+            Set-Profile 'isautosaveenabled: true, maxrecordsforexporttoexcel: 5000' 'NewLookOptOut: "true"'
+            Set-Client 'EnableCopilotAnswerControl: false' -More 'otherSettings: { profile: standard }'
+            Invoke-Plan | Should -BeTrue
+            Get-Change | Should -Be @(
+                '| Contoso Dev | the 3 settings of otherSettings | not known yet | as in the files |'
+                '| Contoso Dev | EnableCopilotAnswerControl | not known yet | false |'
+            )
+            $server.environments = $tenant
+            $null = Invoke-Apply
+            $writes | Should -Be @(
+                'Patch /api/data/v9.2/organizations(o1) maxrecordsforexporttoexcel'
+                'Post /api/data/v9.2/SaveSettingValue SettingName Value'
+            )
+            Get-Content (Join-Path $plan 'evidence/environment-settings.log') | Should -Be @(
+                'Contoso Dev: maxrecordsforexporttoexcel is now 5000'
+                'Contoso Dev: EnableCopilotAnswerControl is now false'
+            )
+        }
+
+        It 'sets the others when the service refuses a setting, and then fails with its name' {
+            Set-Profile 'isautosaveenabled: false, isrefused: true, maxrecordsforexporttoexcel: 5000' 'NewLookOptOut: "false"'
+            Set-Client 'isauditenabled: true' -More 'otherSettings: { profile: standard }'
+            $null = Invoke-Plan
+            { Invoke-Apply } | Should -Throw "The service refused 1 setting(s)*Contoso Dev: isrefused (*can't change this*"
+            $server.organization.isautosaveenabled | Should -BeFalse
+            $server.organization.maxrecordsforexporttoexcel | Should -Be 5000
+            $server.settingList.NewLookOptOut | Should -BeExactly 'false'
+            Get-Content (Join-Path $plan 'evidence/environment-settings.log') | Should -HaveCount 4
+        }
     }
 }

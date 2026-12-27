@@ -27,7 +27,7 @@ end in a pull request, and from there the steps are the same:
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
-| Compare the environment settings that Terraform leaves out | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
+| Compare the environment settings that Terraform leaves out or does not support | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
 | Approve | Check on the Azure DevOps environment | None |
 | Apply the saved plan | `Invoke-Terraform.ps1` in the Apply stage | Writes |
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
@@ -40,8 +40,9 @@ artifact `settings`, and the Apply stage uses the same one. The check combines t
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
 Terraform rejects the plan and the pipeline has to run again.
 
-The group rules in `otherRules` have no Terraform state, and neither have the settings of an environment that Terraform leaves
-out because its group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
+The group rules in `otherRules` have no Terraform state, and neither have the settings of an environment in
+[`otherSettings`](runbooks/settings.md#the-other-settings-of-an-environment), and the ones that Terraform leaves out because its
+group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
 compare the files with the tenant themselves, save the differences next to the Terraform plan, and stop in the Apply stage if a
 value is no longer what the plan showed.
 
@@ -57,6 +58,7 @@ value is no longer what the plan showed.
 | `configuration/tenant-settings.yaml` | Settings of the whole tenant |
 | `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
 | `policies/managed-environment/` | Managed Environment profiles that the groups use |
+| `policies/environment-settings/` | Profiles with the other Dataverse settings that the environments use |
 | `policies/advanced-connector-policies/` | Allowed connectors per environment group |
 | `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
 | `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |

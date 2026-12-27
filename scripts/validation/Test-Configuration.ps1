@@ -24,6 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../configuration/Connector.ps1')
+. (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
 $schemas = (Resolve-Path (Join-Path $PSScriptRoot '../../configuration/schemas')).Path
 $problems = [System.Collections.Generic.List[string]]::new()
@@ -99,6 +100,7 @@ try {
     $sandboxes = Read-Configuration 'environments/sandboxes/*.yaml' 'environment.schema.json'
     $environmentGroups = @(Read-List 'configuration/environment-groups' 'environment-groups.schema.json' 'groups')
     $profiles = Read-Configuration 'policies/managed-environment/*.yaml' 'managed-environment.schema.json'
+    $settingsProfiles = Read-Configuration 'policies/environment-settings/*.yaml' 'environment-settings.schema.json'
     $connectorPolicies = Read-Configuration 'policies/advanced-connector-policies/*.yaml' 'acp.schema.json'
     $tenantSettings = (Read-Configuration 'configuration/tenant-settings.yaml' 'tenant-settings.schema.json')['tenant-settings']
     $securityGroups = @(Read-List 'configuration/security/groups' 'security-groups.schema.json' 'groups')
@@ -157,6 +159,19 @@ foreach ($group in $environmentGroups | Where-Object { $_ }) {
     if (Test-Schema $merged 'managed-environment.schema.json' "$file with overrides") { $groupProfiles[$group.key] = $merged }
 }
 
+# --- Profiles with other settings ------------------------------------------------------------------------------------
+function Add-OtherSettingProblem {
+    param([System.Collections.IDictionary] $Settings, [string] $Place)
+
+    foreach ($part in 'dataverse', 'dataverseSettingList') {
+        foreach ($setting in $Settings.$part.Keys) {
+            $problem = Get-OtherSettingProblem $setting
+            if ($problem) { $problems.Add("${Place}: $problem") }
+        }
+    }
+}
+foreach ($name in $settingsProfiles.Keys) { Add-OtherSettingProblem $settingsProfiles[$name] "policies/environment-settings/$name.yaml" }
+
 # --- Environments ----------------------------------------------------------------------------------------------------
 foreach ($name in $environments.Keys) {
     $environment = $environments[$name]
@@ -198,6 +213,16 @@ foreach ($name in $environments.Keys) {
             $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
             if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
             else { $problems.Add("$message The values are different.") }
+        }
+    }
+    if ($environment.otherSettings) {
+        $settingsProfile = $environment.otherSettings.profile
+        if (-not $settingsProfiles.Contains($settingsProfile)) { $problems.Add("${file}: profile '$settingsProfile' of otherSettings has no file in policies/environment-settings/.") }
+        $overrides = $environment.otherSettings.overrides
+        Add-OtherSettingProblem $overrides "${file}: otherSettings"
+        # In a profile this is no problem: the environments of another group can still use the setting.
+        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+            $problems.Add("${file}: $setting in otherSettings has no effect, because environment group '$($group.key)' sets it for all its environments.")
         }
     }
     if (-not $environment.environmentGroup -and ($environment.organizationSettings.Keys -match $managedEnvironmentSettings)) {

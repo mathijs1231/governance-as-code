@@ -60,6 +60,7 @@ Edit the file, on a branch or directly in Azure Repos, and open a pull request.
 | Something for all business lines | `configuration/blueprint.yaml` |
 | Something for one business line | `business-lines/<name>.yaml`, see [Business lines](business-lines.md) |
 | Name, description, group or [settings](settings.md) of an environment | `environments/<name>.yaml` |
+| Other Dataverse settings of every environment with a profile | `policies/environment-settings/<profile>.yaml` |
 | Managed Environment settings of one group | `overrides` in `configuration/environment-groups/<group>.yaml` |
 | [Other rules](settings.md#the-other-rules-of-an-environment-group) of one group | `otherRules` in the same file |
 | Managed Environment settings of every group with a profile | `policies/managed-environment/<profile>.yaml` |

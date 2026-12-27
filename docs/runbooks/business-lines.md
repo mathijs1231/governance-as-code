@@ -62,7 +62,8 @@ environmentSettings:
   Both accept `@set:<file>` for a list in `dlp/connector-groups/`.
 - **Groups.** The names are the ones in the blueprint without `__group__-`: `nonprod`, `acc` and `prod` in the client template.
 - **Values.** What you write here wins from the standard, and the rest of the standard stays. A list replaces the whole list.
-- **Settings.** [Read and change settings](settings.md) lists all of them.
+- **Settings.** [Read and change settings](settings.md) lists all of them. What is not under `organizationSettings` goes in
+  `otherSettings`, under `overrides`.
 
 Do not add `region`, `currency` or `language` to an environment that exists. Those cannot change, so Terraform would delete the
 environment and create a new one. The pipeline stops at such a plan.

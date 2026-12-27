@@ -54,6 +54,33 @@ Describe 'Test-Configuration.ps1' {
             Change = { Set-Content environments/dev.yaml '' }
         }
         @{
+            Name = 'a profile with other settings that does not exist'; Expected = "x environments/dev.yaml: profile 'strict' of otherSettings has no file*"
+            Change = { Edit-File environments/dev.yaml 'profile: standard' 'profile: strict' }
+        }
+        @{
+            Name = 'a setting that has its own place in the file of an environment'; Expected = 'x policies/environment-settings/standard.yaml: isauditenabled belongs in organizationSettings*'
+            Change = { Edit-File policies/environment-settings/standard.yaml 'isautosaveenabled' 'isauditenabled' }
+        }
+        @{
+            Name = 'a setting that has its own place in the file of a group'; Expected = 'x policies/environment-settings/standard.yaml: suppressvalidationemails belongs to the environment group*'
+            Change = { Edit-File policies/environment-settings/standard.yaml 'isautosaveenabled' 'suppressvalidationemails' }
+        }
+        @{
+            Name = 'a setting that only fits one environment'; Expected = 'x environments/prod.yaml: otherSettings: initialversion cannot be changed, or only fits one environment*'
+            Change = { Edit-File environments/prod.yaml 'maxrecordsforexporttoexcel' 'initialversion' }
+        }
+        @{
+            Name = 'an override that the environment group locks'; Expected = "x environments/prod.yaml: blockurlsinresponsesforcopilotstudio in otherSettings has no effect, because environment group 'agents-prod'*"
+            Change = {
+                Edit-File environments/prod.yaml 'maxrecordsforexporttoexcel: 10000' 'blockurlsinresponsesforcopilotstudio: true'
+                Edit-File configuration/environment-groups.yaml '      BlockUnmanagedCustomization:' "      CopilotAgentResponse: { BlockUrlsInResponsesForCopilotStudio: true }`n      BlockUnmanagedCustomization:"
+            }
+        }
+        @{
+            Name = 'a listed setting that is not text'; Expected = 'x policies/environment-settings/standard.yaml*'
+            Change = { Edit-File policies/environment-settings/standard.yaml "'true'" 'true' }
+        }
+        @{
             Name = 'a missing tenant file'; Expected = 'x environments/_tenant.yaml: file is missing.*'
             Change = { Remove-Item environments/_tenant.yaml }
         }

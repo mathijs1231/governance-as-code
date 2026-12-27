@@ -10,5 +10,10 @@ organizationSettings:
   isauditenabled: true
   isuseraccessauditenabled: true
   auditretentionperiodv2: 365
+otherSettings:
+  profile: standard
+  overrides:
+    dataverse:
+      maxrecordsforexporttoexcel: 10000
 lifecycle:
   owner: platform-team@contoso.com

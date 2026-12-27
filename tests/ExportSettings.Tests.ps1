@@ -197,13 +197,13 @@ Describe 'Export-Settings.ps1' {
 
     It 'adds only what is missing to the files, and keeps their values and comments' {
         $file = Join-Path $client 'environments/dev.yaml'
-        (Get-Content $file -Raw).Replace("  auditretentionperiodv2: 90`n", "  auditretentionperiodv2: 90 # required by audit`n`n# Who to call`n") | Set-Content $file -NoNewline
+        (Get-Content $file -Raw).Replace("  auditretentionperiodv2: 90`n", "  auditretentionperiodv2: 90 # required by audit`n`n# The rest`n") | Set-Content $file -NoNewline
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Comments'
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
 
         $text = Get-ExportedText 'environments/dev.yaml'
         $text | Should -Match "auditretentionperiodv2: 90 # required by audit\n  isreadauditenabled: true\n"
-        $text | Should -Match "\n\n# Who to call\nlifecycle:"
+        $text | Should -Match "\n\n# The rest\notherSettings:"
         $text | Should -Match "blockedattachments: 'exe;dll;it''s'"
         $data = Get-Exported 'environments/dev.yaml'
         $data['organizationSettings']['isauditenabled'] | Should -BeTrue -Because 'the file wins from the tenant'

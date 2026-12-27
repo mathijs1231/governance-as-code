@@ -17,6 +17,8 @@ stages:
       organizationSettings:
         isauditenabled: true
         auditretentionperiodv2: 90
+      otherSettings:
+        profile: standard
       lifecycle:
         owner: __owner__
     securityGroups:
@@ -42,6 +44,8 @@ stages:
       organizationSettings:
         isauditenabled: true
         auditretentionperiodv2: 365
+      otherSettings:
+        profile: standard
       lifecycle:
         owner: __owner__
     securityGroups:

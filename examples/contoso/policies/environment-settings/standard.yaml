@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment-settings.schema.json
+description: Dataverse settings of every environment
+dataverse:
+  isautosaveenabled: true
+  maxrecordsforexporttoexcel: 100000
+  sessiontimeoutenabled: true
+  sessiontimeoutinmins: 480
+dataverseSettingList:
+  NewLookOptOut: 'true'

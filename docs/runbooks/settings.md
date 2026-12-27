@@ -19,7 +19,8 @@ adds nothing to that file, because it only holds what is different from the stan
 
 `inventory/` is an overview. A change there does not reach the tenant. In these files:
 
-- `otherSettings` holds what the files of an environment cannot contain. Change that in the admin center.
+- `otherSettings` holds what Terraform does not support. The parts `dataverse` and `dataverseSettingList` can go in
+  [a profile](#the-other-settings-of-an-environment). `managedEnvironment` belongs to the environment group.
 - `otherRules` holds the rules of a group that Terraform does not support. They go in the file of the group with the same name.
 - `notRead` names what the pipeline could not read. For *settings in Dataverse*, check that the enterprise application is an
   [application user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System
@@ -77,9 +78,49 @@ Visual Studio Code show that while you type.
 | AI prompts, preview models, Copilot in apps, form filling, charts and search with AI | `organizationSettings` |
 | Transcripts of Copilot Studio, sharing data with Viva Insights | `organizationSettings` |
 | IP firewall and IP address-based cookie binding, only in a Managed Environment | `organizationSettings` |
+| All other settings of Dataverse | A profile, see [below](#the-other-settings-of-an-environment) |
 
 Try the IP firewall with `enableipbasedfirewallruleinauditmode` first. A wrong range locks everybody out, including the
 pipeline if application users are not allowed through.
+
+## The other settings of an environment
+
+Dataverse has a few hundred more settings, such as autosave, session timeout and the number of rows in an Excel export.
+Microsoft's Terraform provider does not support those. You put them in a profile, which any number of environments can use:
+
+```yaml
+# policies/environment-settings/standard.yaml
+description: Dataverse settings of every environment
+dataverse:
+  isautosaveenabled: true
+  sessiontimeoutenabled: true
+  sessiontimeoutinmins: 480
+dataverseSettingList:
+  NewLookOptOut: 'true'
+```
+
+```yaml
+# environments/<name>.yaml
+otherSettings:
+  profile: standard
+  overrides: # only when this environment differs
+    dataverse:
+      sessiontimeoutinmins: 60
+```
+
+- **New environments.** Put `otherSettings` with the profile in every stage of `configuration/blueprint.yaml`.
+- **Names and values** are the ones under `otherSettings` in `inventory/environments/`, so you can copy both parts from there.
+  Values in `dataverseSettingList` are always text, so keep the quotes. Microsoft describes the names of the first part in
+  [its reference](https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/organization).
+- **Leave out** what cannot be changed or only fits one environment, such as `name` and `initialversion`. The check of the pull
+  request names those, and the settings that have a place of their own.
+- **A change in the profile** reaches every environment that uses it. The run shows it under *Other environment settings to
+  change*, and one approval covers everything.
+- **A new environment** gets the settings right after Terraform creates it. The plan cannot show them one by one yet. The log of
+  the apply names the ones that were different.
+- **When Microsoft refuses a setting,** the others are still set. The run then fails and names it. Take it out of the profile.
+- **A setting that the environment group locks** is left to the group.
+- **Removing a setting** from the profile leaves it in the tenant as it is.
 
 ## Change a setting of an environment group
 
