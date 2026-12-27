@@ -3,11 +3,13 @@
 .SYNOPSIS
     Plans or applies the settings of environments that Terraform leaves out or does not know.
 .DESCRIPTION
-    Runs inside an AzureCLI@2 task, after Invoke-Terraform.ps1 with the same command. It takes care of two kinds of settings:
+    Runs inside an AzureCLI@2 task, after Invoke-Terraform.ps1 with the same command. It takes care of three kinds of settings:
       organizationSettings  Microsoft's Terraform provider sends some settings together, and the service refuses all of them
                             when a rule of the environment group locks one. Terraform then leaves them out.
       otherSettings         Dataverse settings that the provider does not support, from a profile in
                             policies/environment-settings/ and the overrides in the file of the environment
+      generativeAi          Settings of an environment that depend on moving data across regions, when its group decides
+                            about that. Terraform then has no value for it, and the service refuses the settings without one.
     A setting that the group locks is left to the group.
 
     Plan writes these files to PlanDirectory when something differs, and sets the output variable hasChanges:
@@ -33,18 +35,37 @@ $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
 $planFile = Join-Path $PlanDirectory 'environment-settings.json'
 
-function Get-DataverseUrl {
+function Find-Environment {
     param([object[]] $Environments, [string] $Domain, [string] $EnvironmentId)
 
-    $found = $Environments | Where-Object { $EnvironmentId ? $_.name -eq $EnvironmentId : $_.properties.linkedEnvironmentMetadata.domainName -eq $Domain } |
+    $Environments | Where-Object { $EnvironmentId ? $_.name -eq $EnvironmentId : $_.properties.linkedEnvironmentMetadata.domainName -eq $Domain } |
         Select-Object -First 1
-    "$($found.properties.linkedEnvironmentMetadata.instanceUrl)".TrimEnd('/')
+}
+
+function Get-DataverseUrl {
+    param($Environment)
+
+    "$($Environment.properties.linkedEnvironmentMetadata.instanceUrl)".TrimEnd('/')
+}
+
+function Get-GenerativeAiSetting {
+    param([string] $EnvironmentId)
+
+    $properties = (Invoke-Api "$environmentsUri/${EnvironmentId}?`$expand=properties/copilotPolicies&api-version=2023-06-01" 'https://service.powerapps.com').properties
+    [pscustomobject]@{
+        flexRouting          = [bool]$properties.copilotPolicies.crossBoundaryCopilotDataMovementEnabled
+        microsoft365Services = [bool]$properties.m365Enabled
+    }
 }
 
 function Get-CurrentValue {
-    param($Current, [string] $Setting, [bool] $InList)
+    param($Current, [string] $Setting, [string] $Place)
 
-    $InList ? $Current.SettingList[$Setting] : $Current.Organization.$Setting
+    switch ($Place) {
+        'generativeAi' { $Current.GenerativeAi.$Setting }
+        'dataverseSettingList' { $Current.SettingList[$Setting] }
+        default { $Current.Organization.$Setting }
+    }
 }
 
 function Format-Value {
@@ -65,7 +86,7 @@ function Test-SameValue {
 function Write-DataverseSetting {
     param([string] $Url, [string] $OrganizationId, [object[]] $Changes)
 
-    if ($Changes[0].inList) {
+    if ($Changes[0].place -eq 'dataverseSettingList') {
         foreach ($change in $Changes) { Invoke-Api "$Url/api/data/v9.2/SaveSettingValue" $Url Post @{ SettingName = $change.setting; Value = Format-Value $change.value } }
         return
     }
@@ -94,10 +115,51 @@ function Send-DataverseSetting {
     }
 }
 
+# Returns the changes once the environment shows them, and adds the others to $refused.
+function Send-GenerativeAiSetting {
+    param([string] $EnvironmentId, [object[]] $Changes)
+
+    $properties = @{}
+    foreach ($change in $Changes) {
+        if ($change.setting -eq 'microsoft365Services') {
+            $properties.m365Enabled = $change.value
+        } else {
+            $properties.copilotPolicies = @{ crossBoundaryCopilotDataMovementEnabled = $change.value }
+            # The service only turns flex routing on when the same request has this. Test-Configuration.ps1 checks that the group
+            # has it on too.
+            if ($change.value) { $properties.copilotPolicies.crossGeoCopilotDataMovementEnabled = $true }
+        }
+    }
+    $isSent = $false
+    for ($attempt = 1; $attempt -le 20; $attempt++) {
+        if ($attempt -gt 1) { Start-Sleep -Seconds 15 }
+        try {
+            if (-not $isSent) { $null = Invoke-Api "$environmentsUri/${EnvironmentId}?api-version=2021-04-01" 'https://service.powerapps.com' Patch @{ properties = $properties } }
+            $isSent = $true
+        } catch {
+            $status = [int]$_.Exception.Response.StatusCode
+            # The service is still busy with an earlier change of this environment.
+            if ($status -eq 409) { continue }
+            if ($status -notin 400..499 -or $status -in 401, 403, 429) { throw }
+            if ($Changes.Count -eq 1) { $refused.Add("$($Changes[0].setting) ($($_.ErrorDetails.Message ?? $_.Exception.Message))") }
+            else { foreach ($change in $Changes) { Send-GenerativeAiSetting $EnvironmentId $change } }
+            return
+        }
+        $current = Get-GenerativeAiSetting $EnvironmentId
+        if (-not ($Changes | Where-Object { $current.($_.setting) -ne $_.value })) { return $Changes }
+    }
+    $reason = $isSent ? 'accepted, but not visible after 5 minutes' : 'the service was still busy with another change after 5 minutes'
+    foreach ($change in $Changes) { $refused.Add("$($change.setting) ($reason)") }
+}
+
 if ($Command -eq 'Plan') {
     $lockedByGroup = @{}
+    $groupsWithGenerativeAi = @()
     foreach ($file in Get-ChildItem (Join-Path $ConfigurationRoot 'configuration/environment-groups.yaml'), (Join-Path $ConfigurationRoot 'configuration/environment-groups/*.yaml') -ErrorAction Ignore) {
-        foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml -Ordered)['groups']) { $lockedByGroup[$group['key']] = @($group['otherRules'].Values.Keys) }
+        foreach ($group in (Get-Content $file -Raw | ConvertFrom-Yaml -Ordered)['groups']) {
+            $lockedByGroup[$group['key']] = @($group['otherRules'].Values.Keys)
+            if ($group['generativeAi']) { $groupsWithGenerativeAi += $group['key'] }
+        }
     }
     $desired = foreach ($file in Get-ChildItem (Join-Path $ConfigurationRoot 'environments/*.yaml'), (Join-Path $ConfigurationRoot 'environments/sandboxes/*.yaml') -Exclude '_tenant.yaml' -ErrorAction Ignore) {
         $environment = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered
@@ -106,11 +168,17 @@ if ($Command -eq 'Plan') {
             foreach ($names in $featureNames, $managedEnvironmentNames) {
                 if (-not ($locked | Where-Object { $_ -in $names })) { continue }
                 foreach ($name in $environment['organizationSettings'].Keys | Where-Object { $_ -in $names -and $_ -notin $locked }) {
-                    [pscustomobject]@{ Name = $name; Value = $environment['organizationSettings'][$name]; InList = $name -in $settingListNames; IsOther = $false }
+                    [pscustomobject]@{ Name = $name; Value = $environment['organizationSettings'][$name]; Place = $name -in $settingListNames ? 'dataverseSettingList' : 'dataverse'; IsOther = $false }
                 }
             }
             Get-OtherSetting $ConfigurationRoot $environment | Where-Object Name -NotIn $locked |
-                Select-Object Name, Value, InList, @{ Name = 'IsOther'; Expression = { $true } }
+                Select-Object Name, Value, Place, @{ Name = 'IsOther'; Expression = { $true } }
+            # Without these settings in the group, Terraform sends the ones of the environment.
+            if ($environment['environmentGroup'] -in $groupsWithGenerativeAi) {
+                foreach ($name in $environment['generativeAi'].Keys | Where-Object { $_ -in 'microsoft365Services', 'flexRouting' }) {
+                    [pscustomobject]@{ Name = $name; Value = $environment['generativeAi'][$name]; Place = 'generativeAi'; IsOther = $false }
+                }
+            }
         )
         if ($settings) { @{ Environment = $environment; Settings = $settings } }
     }
@@ -120,21 +188,25 @@ if ($Command -eq 'Plan') {
             $environments = @(Get-Environment)
             foreach ($item in $desired) {
                 $environment = $item.Environment
-                $url = Get-DataverseUrl $environments $environment['domain'] $environment['environmentId']
-                $current = $null
+                $found = Find-Environment $environments $environment['domain'] $environment['environmentId']
+                $url = Get-DataverseUrl $found
+                $dataverse = $null
+                $generativeAi = $found -and $item.Settings.Place -contains 'generativeAi' ? (Get-GenerativeAiSetting $found.name) : $null
                 # Terraform still has to create the environment, or to give the pipeline access to it.
-                if ($url) {
-                    try { $current = Get-DataverseSetting $url } catch {
+                if ($url -and $item.Settings.Place -like 'dataverse*') {
+                    try { $dataverse = Get-DataverseSetting $url } catch {
                         if ([int]$_.Exception.Response.StatusCode -notin 401, 403) { throw }
                         Write-Host "No access to '$($environment['displayName'])' yet, so the plan cannot show its current settings."
                     }
                 }
+                $current = [pscustomobject]@{ Organization = $dataverse.Organization; SettingList = $dataverse.SettingList; GenerativeAi = $generativeAi }
                 foreach ($setting in $item.Settings) {
-                    $now = $current ? (Get-CurrentValue $current $setting.Name $setting.InList) : $null
-                    if ($current -and (Test-SameValue $now $setting.Value)) { continue }
+                    $isKnown = [bool]($setting.Place -eq 'generativeAi' ? $generativeAi : $dataverse)
+                    $now = $isKnown ? (Get-CurrentValue $current $setting.Name $setting.Place) : $null
+                    if ($isKnown -and (Test-SameValue $now $setting.Value)) { continue }
                     [ordered]@{
                         environment = $environment['displayName']; domain = $environment['domain']; environmentId = $environment['environmentId']
-                        setting = $setting.Name; inList = $setting.InList; isOther = $setting.IsOther; isKnown = [bool]$current; now = $now; value = $setting.Value
+                        setting = $setting.Name; place = $setting.Place; isOther = $setting.IsOther; isKnown = $isKnown; now = $now; value = $setting.Value
                     }
                 }
             }
@@ -175,29 +247,36 @@ $log = Join-Path (New-Item (Join-Path $PlanDirectory 'evidence') -ItemType Direc
 $environments = @(Get-Environment)
 $allRefused = [System.Collections.Generic.List[string]]::new()
 foreach ($planned in Get-Content $planFile -Raw | ConvertFrom-Json | Group-Object environment) {
-    $url = Get-DataverseUrl $environments $planned.Group[0].domain $planned.Group[0].environmentId
+    $environment = Find-Environment $environments $planned.Group[0].domain $planned.Group[0].environmentId
+    $url = Get-DataverseUrl $environment
     if (-not $url) { throw "Environment '$($planned.Name)' does not exist or has no Dataverse." }
-    $current = Get-DataverseSetting $url
+    $dataverse = $planned.Group.place -like 'dataverse*' ? (Get-DataverseSetting $url) : $null
+    $current = [pscustomobject]@{
+        Organization = $dataverse.Organization
+        SettingList  = $dataverse.SettingList
+        GenerativeAi = $planned.Group.place -contains 'generativeAi' ? (Get-GenerativeAiSetting $environment.name) : $null
+    }
 
     # Everything is checked before the first change.
     foreach ($change in $planned.Group | Where-Object isKnown) {
-        if (-not (Test-SameValue (Get-CurrentValue $current $change.setting $change.inList) $change.now)) {
+        if (-not (Test-SameValue (Get-CurrentValue $current $change.setting $change.place) $change.now)) {
             throw "$($change.setting) of '$($planned.Name)' changed after the plan was made. Run the pipeline again for a new plan."
         }
     }
 
-    $different = @($planned.Group | Where-Object { $_.isKnown -or -not (Test-SameValue (Get-CurrentValue $current $_.setting $_.inList) $_.value) })
-    $inList, $inOrganization = $different.Where({ $_.inList }, 'Split')
+    $different = @($planned.Group | Where-Object { $_.isKnown -or -not (Test-SameValue (Get-CurrentValue $current $_.setting $_.place) $_.value) })
+    $byPlace = $different | Group-Object place -AsHashTable
     $refused = [System.Collections.Generic.List[string]]::new()
     @(
-        if ($inOrganization) { Send-DataverseSetting $url $current.Organization.organizationid $inOrganization }
-        foreach ($change in $inList) { Send-DataverseSetting $url $current.Organization.organizationid $change }
+        if ($byPlace.dataverse) { Send-DataverseSetting $url $current.Organization.organizationid $byPlace.dataverse }
+        foreach ($change in $byPlace.dataverseSettingList) { Send-DataverseSetting $url $current.Organization.organizationid $change }
+        if ($byPlace.generativeAi) { Send-GenerativeAiSetting $environment.name $byPlace.generativeAi }
     ) | ForEach-Object { "$($planned.Name): $($_.setting) is now $(Format-Value $_.value)" } | Tee-Object $log -Append | Write-Host
     foreach ($setting in $refused) {
-        "$($planned.Name): refused $setting" | Tee-Object $log -Append | Write-Host
+        "$($planned.Name): not set: $setting" | Tee-Object $log -Append | Write-Host
         $allRefused.Add("$($planned.Name): $setting")
     }
 }
 if ($allRefused) {
-    throw "The service refused $($allRefused.Count) setting(s). All others are set. Take these out of the files, or change them in the admin center:`n$($allRefused -join "`n")"
+    throw "$($allRefused.Count) setting(s) could not be set. All others are set. When the service refuses a setting, take it out of the files or change it in the admin center:`n$($allRefused -join "`n")"
 }

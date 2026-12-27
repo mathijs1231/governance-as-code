@@ -30,7 +30,7 @@ function Get-OtherSettingProblem {
 }
 
 # Returns the settings of an environment: its profile in policies/environment-settings/, with the overrides on top.
-#   Name, Value and InList (Dataverse keeps it in the list of settings, not in the organization table)
+#   Name, Value and Place (dataverse is the organization table, dataverseSettingList the list next to it)
 function Get-OtherSetting {
     param([string] $Root, [System.Collections.IDictionary] $Environment)
 
@@ -42,6 +42,6 @@ function Get-OtherSetting {
         foreach ($source in $settingsProfile, $other['overrides']) {
             foreach ($name in $source.$part.Keys) { $values[$name] = $source.$part[$name] }
         }
-        foreach ($name in $values.Keys) { [pscustomobject]@{ Name = $name; Value = $values[$name]; InList = $part -eq 'dataverseSettingList' } }
+        foreach ($name in $values.Keys) { [pscustomobject]@{ Name = $name; Value = $values[$name]; Place = $part } }
     }
 }

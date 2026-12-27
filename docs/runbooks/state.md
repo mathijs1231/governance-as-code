@@ -57,6 +57,20 @@ by run …*.
 To go back to an older version, use the same folder: find the commit with `git log` and run
 `git checkout <commit> -- terraform.tfstate` before you commit and push.
 
+## Keep an environment after a failed run
+
+When a run creates an environment and then fails on one of its settings, Terraform marks the environment as *tainted* in the
+state. The next plan wants to delete it and make a new one, and the pipeline stops with *The plan deletes 1 resource(s)*. To keep
+the environment:
+
+1. Solve the cause of the error first.
+2. Get the branch as in step 2 of [Repair the state](#repair-the-state), while no run is busy.
+3. In `terraform.tfstate`, find the resource `powerplatform_environment` and in it the instance with the name of the environment in
+   `index_key`. Remove only the line `"status": "tainted",` from that instance.
+4. Commit and push, and run `platform-provision`. The plan should no longer delete anything.
+
+With `AzureStorage`, run `terraform untaint 'powerplatform_environment.nonproduction["<name>"]'` in the folder `terraform` instead.
+
 ## Use Azure Storage
 
 Sign in with `az login` and use your own names. The account name must be unique in Azure.
