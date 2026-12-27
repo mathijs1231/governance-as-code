@@ -20,6 +20,9 @@ simulated providers or without a sign-in:
 - **Environment settings that Terraform leaves out.** The requests follow
   [Microsoft's documentation](https://learn.microsoft.com/power-apps/developer/data-platform/webapi/reference/savesettingvalue),
   and the tests run them against a simulated tenant.
+- **Changing flex routing or Microsoft 365 services when the group decides about moving data across regions.** Comparing them is
+  tested against a simulated tenant. For a change, Microsoft may still refuse the value that the group locks. The run then names
+  the setting. A new environment gets the defaults of the tenant, so there is only a change when your files differ from those.
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.

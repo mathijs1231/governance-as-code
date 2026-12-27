@@ -115,6 +115,13 @@ Describe 'Test-Configuration.ps1' {
             }
         }
         @{
+            Name = 'flex routing without moving data across regions'; Expected = "x environments/dev.yaml: generativeAi.flexRouting only works with moveDataAcrossRegions: true in environment group 'agents-nonprod'*"
+            Change = {
+                Add-Content environments/dev.yaml "`ngenerativeAi:`n  flexRouting: true"
+                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    generativeAi: { bingSearch: false, moveDataAcrossRegions: false }"
+            }
+        }
+        @{
             Name = 'a Dataverse setting that the environment group decides differently'; Expected = "x environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group 'agents-nonprod'*different.*"
             Change = {
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  aipromptsenabled: true"

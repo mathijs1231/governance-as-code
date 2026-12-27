@@ -1,0 +1,10 @@
+displayName: Contoso Flex Routing
+description: Environment with generative AI settings next to the ones of its group, used by the tests
+stage: dev
+type: Sandbox
+domain: contoso-flex-routing
+environmentGroup: one-file
+securityGroup: 11111111-1111-1111-1111-111111111111
+generativeAi:
+  microsoft365Services: true
+  flexRouting: true

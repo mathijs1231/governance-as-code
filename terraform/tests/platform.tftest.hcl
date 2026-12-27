@@ -290,6 +290,14 @@ run "special_cases" {
 
   assert {
     condition = (
+      local.environment_arguments["flex-routing"].allow_flex_routing == null &&
+      local.environment_arguments["flex-routing"].allow_microsoft_365_services == null
+    )
+    error_message = "Generative AI settings must stay out when the environment group decides about moving data across regions."
+  }
+
+  assert {
+    condition = (
       powerplatform_environment_settings.this["prod"].audit_and_logs.plugin_trace_log_setting == "Exception" &&
       powerplatform_environment_settings.this["prod"].email.email_settings.max_upload_file_size_in_bytes == 32768000 &&
       powerplatform_environment_settings.this["prod"].privacy_and_security.blocked_attachment_extensions == toset(["exe", "dll", "ps1"])
