@@ -35,12 +35,15 @@ $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 $managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
 $deployedStages = 'test', 'acc', 'prod'
 
+# One schema refers to another file. Newer versions of PowerShell 7.6 only follow that with this parameter, which older ones lack.
+$followReference = (Get-Command Test-Json).Parameters.ContainsKey('FetchExternalReference') ? @{ FetchExternalReference = $true } : @{}
+
 function Test-Schema {
     param($Data, [string] $Schema, [string] $Name)
 
     $schemaErrors = @()
     $json = ConvertTo-Json $Data -Depth 20
-    $valid = Test-Json -Json $json -SchemaFile (Join-Path $schemas $Schema) -ErrorAction SilentlyContinue -ErrorVariable schemaErrors
+    $valid = Test-Json -Json $json -SchemaFile (Join-Path $schemas $Schema) @followReference -ErrorAction SilentlyContinue -ErrorVariable schemaErrors
     foreach ($schemaError in $schemaErrors) { $problems.Add("${Name}: $($schemaError.Exception.Message)") }
     $valid
 }
