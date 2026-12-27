@@ -293,7 +293,7 @@ run "special_cases" {
       local.environment_arguments["flex-routing"].allow_flex_routing == null &&
       local.environment_arguments["flex-routing"].allow_microsoft_365_services == null
     )
-    error_message = "Generative AI settings must stay out when the environment group decides about moving data across regions."
+    error_message = "Generative AI settings must stay out when the environment group has generativeAi."
   }
 
   assert {
