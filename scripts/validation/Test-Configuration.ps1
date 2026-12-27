@@ -215,10 +215,9 @@ foreach ($name in $environments.Keys) {
             else { $problems.Add("$message The values are different.") }
         }
     }
-    $generativeAi = $group.generativeAi ?? $environment.generativeAi
-    if ($environment.generativeAi.flexRouting -and -not $generativeAi.moveDataAcrossRegions) {
-        $place = $group.generativeAi ? "environment group '$($group.key)'" : 'the same file'
-        $problems.Add("${file}: generativeAi.flexRouting only works with moveDataAcrossRegions: true in $place.")
+    # With generativeAi in the group, the settings of the environment are not used.
+    if (-not $group.generativeAi -and $environment.generativeAi.flexRouting -and -not $environment.generativeAi.moveDataAcrossRegions) {
+        $problems.Add("${file}: generativeAi.flexRouting only works with moveDataAcrossRegions: true in the same file.")
     }
     if ($environment.otherSettings) {
         $settingsProfile = $environment.otherSettings.profile

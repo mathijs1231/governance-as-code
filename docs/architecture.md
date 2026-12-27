@@ -44,7 +44,8 @@ The group rules in `otherRules` have no Terraform state, and neither have the se
 [`otherSettings`](runbooks/settings.md#the-other-settings-of-an-environment), and the ones that Terraform leaves out because its
 group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
 compare the files with the tenant themselves, save the differences next to the Terraform plan, and stop in the Apply stage if a
-value is no longer what the plan showed.
+value is no longer what the plan showed. A value that is already the new one is fine: a new group rule can change a setting of
+the environments in the group before the last script gets there.
 
 ## The YAML files
 

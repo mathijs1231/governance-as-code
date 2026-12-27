@@ -66,10 +66,10 @@ organizationSettings:
   aipromptsenabled: true
 ```
 
-When the group has `generativeAi`, only `microsoft365Services` and `flexRouting` stay in the file of the environment. Flex routing
-[needs moving data across regions](https://learn.microsoft.com/power-platform/admin/geographical-availability-copilot), and the
-service refuses it when both are not in the same request. Terraform cannot send what the group decides, so the same step after
-Terraform sets these two.
+When the group has `generativeAi`, the group decides and the pipeline does not use `generativeAi` in the file of the environment.
+Microsoft then refuses every change to these settings, also to `microsoft365Services` and `flexRouting`, which have no group rule.
+Those two keep the value that they have in the tenant. You can turn off
+[flex routing for the whole organization](https://learn.microsoft.com/copilot/manage/copilot-flex-routing#configure-flex-routing).
 
 The names under `organizationSettings` are the ones that Dataverse uses.
 [The schema](../../configuration/schemas/environment.schema.json) explains every setting and its values, and editors such as
