@@ -69,8 +69,8 @@ the environments in the group before the last script gets there.
 people. The pipeline can also add settings to the files of environments and environment groups, and always through a
 pull request.
 
-Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
-one sandbox and add the rest later.
+Only `_tenant.yaml` is required. What a client leaves out is not managed, so a client can start with one sandbox and add
+the rest later.
 
 `environment-groups.yaml` and the three files in `configuration/security/` hold a list. Each list can also be split over
 files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. The files that a business line

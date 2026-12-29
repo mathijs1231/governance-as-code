@@ -124,7 +124,8 @@ foreach ($name in $sandboxes.Keys) {
     if ($environments.Contains($name)) { $problems.Add("environments/sandboxes/$name.yaml: environments/$name.yaml has the same name.") }
     $environments[$name] = $sandboxes[$name]
 }
-if (-not $environments.Count -and -not $unreadable) { $problems.Add('environments/: no environment files found.') }
+# After the last environment is removed, the pipeline still has to run to delete it.
+if (-not $environments.Count -and -not $unreadable) { $warnings.Add('environments/: no environment files found. Terraform deletes every environment that it still manages.') }
 
 # --- Compliance rules ------------------------------------------------------------------------------------------------
 $severities = @{
