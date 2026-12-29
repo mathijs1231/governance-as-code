@@ -97,3 +97,6 @@ line](business-lines.md#remove-a-stage-or-a-business-line). For the others:
    deletions*.
 
 Terraform refuses to delete production environments, even then.
+
+The last environment can go too. Keep `environments/_tenant.yaml` and also delete every data policy that applies to nothing
+anymore. The check then only warns that there are no environment files.

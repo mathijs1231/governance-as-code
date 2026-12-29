@@ -298,6 +298,14 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2026-12-31' }
         }
         @{
+            Name = 'a configuration without environments, so the pipeline can delete the last one'; Expected = '! environments/: no environment files found*'
+            Change = {
+                Remove-Item business-lines, environments/sandboxes, dlp/exceptions, dlp/policies/agents-*.yaml, configuration/security, policies/advanced-connector-policies -Recurse
+                Remove-Item environments/*.yaml -Exclude _tenant.yaml
+                Remove-Item configuration/environment-groups.yaml
+            }
+        }
+        @{
             Name = 'an expired sandbox'; Expected = '! environments/sandboxes/sbx-jdoe.yaml: expired on 2026-12-31*'
             Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml '2099-12-31' '2026-12-31' }
         }
