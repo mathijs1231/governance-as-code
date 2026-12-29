@@ -9,17 +9,22 @@ parameters:
     type: string
   - name: dev
     type: boolean
+    default: false
   - name: test
     type: boolean
+    default: false
   - name: acc
     type: boolean
+    default: false
   - name: prod
     type: boolean
+    default: false
   - name: developer
     type: boolean
     default: false
   - name: sharedGroup
     type: string
+    default: new
 
 stages:
   - stage: Request

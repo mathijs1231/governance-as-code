@@ -138,6 +138,16 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
     }
 
+    It 'shows the sign-in name of the owner when Terraform fills in the name' {
+        Set-Client 'EnableCopilotAnswerControl: false' -More 'lifecycle: { owner: jdoe@contoso.com }'
+        $file = Join-Path $client 'environments/dev.yaml'
+        (Get-Content $file -Raw).Replace('Contoso Dev', 'Contoso Dev {ownerDisplayName}') | Set-Content $file
+        Invoke-Plan | Should -BeTrue
+        Get-Change | Should -Be '| Contoso Dev jdoe@contoso.com | EnableCopilotAnswerControl | true | false |'
+        $null = Invoke-Apply
+        $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
+    }
+
     It 'plans the settings of an existing environment before the pipeline has access to it' {
         $server.hasAccess = $false
         Set-Client 'EnableCopilotAnswerControl: false' -More 'environmentId: e1'

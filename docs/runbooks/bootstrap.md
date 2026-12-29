@@ -30,7 +30,7 @@ another tenant.
    consent.
    - `Group.Create` and `GroupMember.Read.All` for Entra groups. The second one is for the check that there is no group with the
      same name yet.
-   - `User.Read.All` for developer environments, to find the owner.
+   - `User.Read.All` for developer environments, to find the owner and their name.
 
    The provider's guide also lists Power Platform permissions. Those are for [apps that act for a signed-in
    user](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2), which the pipelines do not.
@@ -97,8 +97,8 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate`, `platform-provision`, `new-environments` and `export-settings` from the files in `pipelines/`. Allow
-   each of them to use the service connections and the environment when Azure DevOps asks.
+1. Create `pr-validate`, `platform-provision`, `new-environments`, `new-developer-environment` and `export-settings` from the
+   files in `pipelines/`. Allow each of them to use the service connections and the environment when Azure DevOps asks.
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
    **Contribute to pull requests**. `platform-provision` needs them to save the state, and the last two to open a pull
    request. Microsoft explains

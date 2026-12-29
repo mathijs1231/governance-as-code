@@ -191,10 +191,15 @@ foreach ($name in $environments.Keys) {
     $environment = $environments[$name]
     $file = $sandboxes.Contains($name) ? "environments/sandboxes/$name.yaml" : "environments/$name.yaml"
 
+    if (-not $environment.displayName) { $problems.Add("${file}: displayName is missing, and its environment group does not set it either.") }
+    # Terraform only looks up the owner of a developer environment. Any other placeholder would end up in the name.
+    if (($environment.type -eq 'Developer' ? "$($environment.displayName)".Replace('{ownerDisplayName}', '') : $environment.displayName) -match '\{\w*\}') {
+        $problems.Add("${file}: displayName '$($environment.displayName)' cannot have $($Matches[0]). Only {ownerDisplayName} is possible, for a developer environment.")
+    }
     if ($tenant) {
         $region = $environment.region ?? $tenant.tenant.defaultRegion
         if ($region -notin $tenant.tenant.allowedRegions) { $problems.Add("${file}: region '$region' is not in allowedRegions.") }
-        if ($tenant.naming.environmentDisplayName -and $environment.displayName -cnotmatch $tenant.naming.environmentDisplayName) {
+        if ($tenant.naming.environmentDisplayName -and $environment.displayName -and $environment.displayName -cnotmatch $tenant.naming.environmentDisplayName) {
             Add-RuleFinding GAC001 "${file}: displayName '$($environment.displayName)' does not match the naming rule."
         }
         if ($tenant.naming.environmentDomain -and $environment.domain -cnotmatch $tenant.naming.environmentDomain) {
@@ -260,7 +265,7 @@ foreach ($name in $environments.Keys) {
         $warnings.Add("${file}: expired on $($environment.lifecycle.expiresOn). Remove the file to delete the environment, or extend the date.")
     }
 }
-Add-DuplicateProblem $environments.Values.displayName "environments/: displayName '{0}' is used by more than one environment."
+Add-DuplicateProblem ($environments.Values | ForEach-Object { "$($_.displayName)".Replace('{ownerDisplayName}', "$($_.lifecycle.owner)") }) "environments/: displayName '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.domain "environments/: domain '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.environmentId "environments/: environmentId '{0}' is used by more than one environment."
 # Somebody who had more of them before November 2026 keeps them. Those have an environmentId.

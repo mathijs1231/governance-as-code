@@ -314,6 +314,45 @@ Describe 'Settings of a group for all its environments' {
         (Invoke-Check $client).Output | Should -BeLike '*x configuration/environment-groups.yaml:*isauditenable*'
     }
 
+    It 'can name developer environments after their owners, and refuses <Name>' -ForEach @(
+        @{ Name = 'another name'; Change = "`ndisplayName: Mine"; Expected = "displayName belongs to environment group 'developers'*different.*" }
+        @{ Name = 'an environment without an owner in Entra'; Change = "`ntype: Sandbox"; Expected = 'displayName*cannot have {ownerDisplayName}*' }
+        @{ Name = 'a group that does not set the name'; Change = "`nenvironmentGroup: agents-nonprod"; Expected = 'displayName is missing*' }
+    ) {
+        $groups = Join-Path $client 'configuration/environment-groups'
+        $null = New-Item $groups -ItemType Directory
+        Set-Content (Join-Path $groups 'developers.yaml') @'
+groups:
+  - key: developers
+    displayName: Developers
+    description: Used by the tests
+    managedEnvironment: { profile: standard }
+    environmentSettings: { displayName: 'DEV-{ownerDisplayName}' }
+'@
+        foreach ($person in 'jdoe', 'asmith') {
+            Set-Content (Join-Path $client "environments/$person.yaml") @"
+description: Used by the tests
+stage: dev
+type: Developer
+domain: contoso-$person
+environmentGroup: developers
+lifecycle: { owner: $person@contoso.com }
+"@
+        }
+        # The example already has a developer environment of this person.
+        Remove-Item (Join-Path $client 'environments/sandboxes/sbx-jdoe.yaml')
+        (Read-Yaml (Get-Combined $client) 'environments/jdoe.yaml').displayName | Should -Be 'DEV-{ownerDisplayName}'
+        $result = Invoke-Check $client
+        $result.Output | Should -Not -BeLike '*x environments/*displayName*'
+
+        $file = Join-Path $client 'environments/jdoe.yaml'
+        $key = ($Change -split ':')[0].Trim()
+        Set-Content $file (@(Get-Content $file | Where-Object { $_ -notlike "${key}:*" }) + $Change.Trim())
+        $result = Invoke-Check $client
+        $result.Failed | Should -BeTrue
+        $result.Output | Should -BeLike "*x environments/jdoe.yaml: $Expected"
+    }
+
     It 'works for the group of a business line' {
         $client = New-Client 'groupRules: { prod: { environmentSettings: { organizationSettings: { maxuploadfilesize: 1048576 } } } }'
         $combined = Get-Combined $client

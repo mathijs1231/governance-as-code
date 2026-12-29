@@ -1,17 +1,17 @@
 # Started by hand, with a form. Makes a business line with one or more environments (DTAP, in Dutch OTAP), adds environments
-# to one that exists, or makes a developer environment for one person. Opens a pull request with the files.
-# After the merge, platform-provision creates the environments.
+# to one that exists. Opens a pull request with the files. After the merge, platform-provision creates the environments.
+# For a developer environment for one person, use new-developer-environment.
 trigger: none
 
 parameters:
   - name: name
-    displayName: Short name of the business line, or of the person for a developer environment (hr)
+    displayName: Short name of the business line (hr)
     type: string
   - name: purpose
     displayName: What the environments are for
     type: string
   - name: owner
-    displayName: Owner (email address, for a developer environment the sign-in name)
+    displayName: Owner (email address)
     type: string
   - name: dev
     displayName: DEV
@@ -29,10 +29,6 @@ parameters:
     displayName: PROD
     type: boolean
     default: true
-  - name: developer
-    displayName: Developer environment for the owner (no Dataverse storage, one for each person)
-    type: boolean
-    default: false
   - name: sharedGroup
     displayName: Groups and policies (new for its own, or the name of the business line to join)
     type: string
@@ -56,5 +52,4 @@ stages:
       test: ${{ parameters.test }}
       acc: ${{ parameters.acc }}
       prod: ${{ parameters.prod }}
-      developer: ${{ parameters.developer }}
       sharedGroup: ${{ parameters.sharedGroup }}

@@ -130,6 +130,8 @@ if ($Command -eq 'Plan') {
             $environments = @(Get-Environment)
             foreach ($item in $desired) {
                 $environment = $item.Environment
+                # Only Terraform knows the name of the owner in Entra. The sign-in name also tells the environments apart.
+                $displayName = $environment['displayName'].Replace('{ownerDisplayName}', "$($environment.lifecycle.owner)")
                 $found = Find-Environment $environments $environment['domain'] $environment['environmentId']
                 $url = Get-DataverseUrl $found
                 $current = $null
@@ -137,7 +139,7 @@ if ($Command -eq 'Plan') {
                 if ($url) {
                     try { $current = Get-DataverseSetting $url } catch {
                         if ([int]$_.Exception.Response.StatusCode -notin 401, 403) { throw }
-                        Write-Host "No access to '$($environment['displayName'])' yet, so the plan cannot show its current settings."
+                        Write-Host "No access to '$displayName' yet, so the plan cannot show its current settings."
                     }
                 }
                 foreach ($setting in $item.Settings) {
@@ -145,7 +147,7 @@ if ($Command -eq 'Plan') {
                     $now = $isKnown ? (Get-CurrentValue $current $setting.Name $setting.Place) : $null
                     if ($isKnown -and (Test-SameValue $now $setting.Value)) { continue }
                     [ordered]@{
-                        environment = $environment['displayName']; domain = $environment['domain']; environmentId = $environment['environmentId']
+                        environment = $displayName; domain = $environment['domain']; environmentId = $environment['environmentId']
                         setting = $setting.Name; place = $setting.Place; isOther = $setting.IsOther; isKnown = $isKnown; now = $now; value = $setting.Value
                     }
                 }

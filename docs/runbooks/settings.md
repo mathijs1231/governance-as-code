@@ -184,7 +184,8 @@ file of the group, and every environment in it gets them:
 ```
 
 - **The format** is the one of a file in `environments/`. You can use `updateCadence`, `administrationMode`, `backgroundOperations`,
-  `organizationSettings` and `otherSettings`. For `generativeAi`, the group has a rule of its own.
+  `organizationSettings` and `otherSettings`. For `generativeAi`, the group has a rule of its own. A group for developer
+  environments can also have a `displayName`, see [Name them after their owners](environments.md#name-them-after-their-owners).
 - **The group decides.** Take the setting out of the files of the environments. The check warns when a file repeats the value, and
   stops when a file has another value. An environment that needs another value needs another group.
 - **What the group does not set** stays in the file of the environment, or in the profile.

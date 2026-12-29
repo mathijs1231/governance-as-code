@@ -11,8 +11,8 @@ simulated providers or without a sign-in:
 - **Other environments.** Sandbox and Production environments, and taking over an existing one with `environmentId`.
 - **Entra groups, roles, application users, audit settings and tenant settings.**
 - **Business lines.** The tests check the combined files, and that they are the same as files made in the old way.
-- **`new-environments`.** The tests check the structure of the pipeline, and run its scripts against a local Git repository
-  and a simulated Azure DevOps.
+- **`new-environments` and `new-developer-environment`.** The tests check the structure of the pipelines, and run their scripts
+  against a local Git repository and a simulated Azure DevOps.
 - **Changing group rules in `otherRules`.** Comparing them with the tenant works. The requests for a change follow Microsoft's documentation, and the tests run them against a simulated
   tenant. Microsoft does not document the names of the rules. They come from a test tenant,
   [a request for the Terraform provider](https://github.com/microsoft/terraform-provider-power-platform/issues/1360) and
@@ -23,6 +23,7 @@ simulated providers or without a sign-in:
 - **Changing flex routing or Microsoft 365 services when the group decides about moving data across regions.** Comparing them is
   tested against a simulated tenant. For a change, Microsoft may still refuse the value that the group locks. The run then names
   the setting. A new environment gets the defaults of the tenant, so there is only a change when your files differ from those.
+- **Developer environments with the name of their owner.** `{ownerDisplayName}` is tested with a simulated Entra.
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.

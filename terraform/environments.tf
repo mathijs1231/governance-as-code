@@ -38,7 +38,8 @@ locals {
 
   environment_arguments = {
     for name, environment in local.environments : name => {
-      display_name         = environment.displayName
+      # Every plan looks up the name of the owner, so the environment follows when it changes in Entra.
+      display_name         = environment.type == "Developer" ? replace(environment.displayName, "{ownerDisplayName}", data.azuread_user.owner[name].display_name) : environment.displayName
       description          = environment.description
       type                 = environment.type
       location             = contains(local.macro_regions, local.regions[name]) ? null : local.regions[name]

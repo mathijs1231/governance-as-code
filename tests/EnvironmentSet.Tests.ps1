@@ -83,7 +83,9 @@ Describe 'New-EnvironmentSet.ps1' {
             'dlp/policies/developers.yaml'
             'environments/jdoe-developer.yaml'
         )
-        (Read-Yaml $client 'environments/jdoe-developer.yaml').lifecycle.owner | Should -Be 'jdoe@contoso.com'
+        $environment = Read-Yaml $client 'environments/jdoe-developer.yaml'
+        $environment.lifecycle.owner | Should -Be 'jdoe@contoso.com'
+        $environment.Keys | Should -Not -Contain 'displayName' -Because 'the group decides the name'
 
         New-Set $client asmith @{ Stage = 'developer'; Owner = 'asmith@contoso.com' }
         (Read-Yaml $client 'environments/asmith-developer.yaml').environmentGroup | Should -Be 'developers'
@@ -136,7 +138,7 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
         $script:request = Join-Path $root 'scripts/pipeline/Invoke-EnvironmentRequest.ps1'
         $script:variables = @{
             SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'; SYSTEM_TEAMPROJECTID = 'project'
-            BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '7'; BUILD_REQUESTEDFOR = 'Jane Doe'
+            BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '7'; BUILD_REQUESTEDFOR = 'Jane Doe'; BUILD_DEFINITIONNAME = 'new-environments'
         }
         $script:saved = @{}
         foreach ($name in $variables.Keys) {
@@ -171,7 +173,7 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
             $sent = $Body | ConvertFrom-Json
             $Uri -eq 'https://dev.azure.com/contoso/project/_apis/git/repositories/repository/pullrequests?api-version=7.1' -and
             $sent.sourceRefName -eq 'refs/heads/new-environments/hr-7' -and $sent.targetRefName -eq 'refs/heads/main' -and
-            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe*'
+            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe with the new-environments pipeline*'
         }
     }
 
