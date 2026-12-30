@@ -649,9 +649,18 @@ Describe 'Solutions' {
             $seen.Address['code_challenge'] | Should -Be ([Convert]::ToBase64String($hash).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
         }
 
+        It 'only uses what Windows PowerShell 5.1 knows' {
+            $target = @{ Enable = $true; TargetProfiles = @('win-48_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework') }
+            $settings = @{
+                IncludeRules = 'PSUseCompatibleSyntax', 'PSUseCompatibleTypes', 'PSUseCompatibleCommands'
+                Rules = @{ PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = @('5.1') }; PSUseCompatibleTypes = $target; PSUseCompatibleCommands = $target }
+            }
+            Invoke-ScriptAnalyzer -Path "$root/scripts/configuration/New-AgentTestSignIn.ps1" -Settings $settings | ForEach-Object Message | Should -BeNullOrEmpty
+        }
+
         It 'stops with the reason when the sign-in fails' {
             $script:answer = 'error=access_denied&error_description=AADSTS65004:+User+declined'
-            { & "$root/scripts/configuration/New-AgentTestSignIn.ps1" @signIn 6>$null } | Should -Throw 'The sign-in failed: AADSTS65004: User declined'
+            { & "$root/scripts/configuration/New-AgentTestSignIn.ps1" @signIn 6>$null } | Should -Throw 'The sign-in failed: access_denied AADSTS65004: User declined'
             $seen.Copied | Should -BeNullOrEmpty
         }
     }

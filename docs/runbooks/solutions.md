@@ -129,7 +129,7 @@ and the pipelines keep that sign-in as a secret.
      `CopilotStudio.MakerOperations.ReadWrite` of the **Power Platform API**, and grant admin consent.
    - **Authentication:** add the platform **Mobile and desktop applications** with the redirect URI `http://localhost`. It needs no
      client secret.
-4. **Sign in** as the test account, on your own computer:
+4. **Sign in** as the test account, on your own computer. This also works in Windows PowerShell 5.1:
 
    ```powershell
    ./scripts/configuration/New-AgentTestSignIn.ps1 -TenantId <tenant ID> -ClientId <client ID of step 3>
