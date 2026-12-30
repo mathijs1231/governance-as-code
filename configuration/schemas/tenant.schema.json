@@ -38,12 +38,12 @@
         "dlpPolicy": { "type": "string", "format": "regex" }
       }
     },
-    "dlp": {
+    "connectorExceptions": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "maxExceptionDays": {
-          "description": "Longest time a DLP exception may last (rule GAC005). 180 if not set.",
+        "maxDays": {
+          "description": "Longest time an exception may last (rule GAC005). 180 if not set.",
           "type": "integer",
           "minimum": 1,
           "maximum": 365

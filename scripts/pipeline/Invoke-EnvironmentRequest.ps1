@@ -11,8 +11,8 @@
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository, with persistCredentials.
 .PARAMETER SharedGroup
-    'new' makes a business line with its own environment groups and policies. Any other value is the name of the business
-    line, or of an existing set, whose groups the environments join.
+    'new' makes a business line with its own environment group and policies. Any other value is the name of the business
+    line, or of an existing set, whose group the environments join.
 #>
 [CmdletBinding()]
 param(

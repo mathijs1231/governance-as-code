@@ -205,13 +205,14 @@ Describe 'Test-Configuration.ps1' {
             Name = 'a sandbox without an end date'; Expected = 'x environments/sandboxes/sbx-jdoe.yaml: a sandbox needs lifecycle.expiresOn*'
             Change = { Edit-File environments/sandboxes/sbx-jdoe.yaml "expiresOn: '2099-12-31'" '' }
         }
-        # DLP policies
+        # Data policies
         @{
-            Name = 'an environment without a DLP policy'; Expected = 'x environments/dev.yaml: no DLP policy applies*'
-            Change = {
-                Remove-Item dlp/policies/tenant-baseline.yaml
-                Edit-File dlp/policies/agents-nonprod.yaml '[agents-nonprod, agents-acc]' '[agents-acc]'
-            }
+            Name = 'an environment without a data policy'; Expected = 'x environments/dev.yaml: no data policy applies*'
+            Change = { Edit-File dlp/policies/agents-nonprod.yaml '[agents-nonprod, agents-acc]' '[agents-acc]' }
+        }
+        @{
+            Name = 'a policy for the whole tenant'; Expected = 'x dlp/policies/agents-prod.yaml*type*'
+            Change = { Edit-File dlp/policies/agents-prod.yaml 'environmentGroups: [agents-prod]' 'type: AllEnvironments' }
         }
         @{
             Name = 'a policy for an unknown environment'; Expected = "x dlp/policies/agents-prod.yaml: environment 'other' has no file*"
@@ -226,16 +227,16 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File environments/prod.yaml 'environmentGroup: agents-prod' 'environmentGroup: agents-acc' }
         }
         @{
-            Name = 'an unknown connector group'; Expected = "x dlp/policies/tenant-baseline.yaml: '@set:high-risk' has no file*"
+            Name = 'an unknown connector group'; Expected = "x configuration/blueprint.yaml: '@set:high-risk' in neverAllowConnectors has no file*"
             Change = { Remove-Item dlp/connector-groups/high-risk.yaml }
         }
         @{
-            Name = 'a connector in two groups'; Expected = "x dlp/policies/tenant-baseline.yaml: connector 'shared_rss' is in more than one group*"
-            Change = { Edit-File dlp/connector-groups/high-risk.yaml 'shared_box' 'shared_rss' }
+            Name = 'a connector in two groups'; Expected = "x dlp/policies/agents-prod.yaml: connector 'Http' is in more than one group*"
+            Change = { Edit-File dlp/policies/agents-prod.yaml 'nonBusiness: [shared_webcontents]' 'nonBusiness: [shared_webcontents, Http]' }
         }
         @{
-            Name = 'blocking a connector that cannot be blocked'; Expected = "x *connector 'shared_yammer' cannot be blocked*"
-            Change = { Edit-File dlp/connector-groups/high-risk.yaml 'shared_box' 'shared_yammer' }
+            Name = 'blocking a connector that the advanced connector policy is for'; Expected = "x dlp/policies/agents-prod.yaml: connector 'shared_box' does not belong under blocked*"
+            Change = { Edit-File dlp/policies/agents-prod.yaml 'blocked: [Http,' 'blocked: [shared_box, Http,' }
         }
         @{
             Name = 'rules for a connector that is not usable'; Expected = "x *connectorRules for 'shared_sql' have no effect*"
@@ -246,8 +247,12 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File dlp/policies/agents-prod.yaml "pattern: '*'" "pattern: 'https://*.example.com'" }
         }
         @{
-            Name = 'an exception to an unknown policy'; Expected = "x dlp/exceptions/*policy 'other' has no file*"
-            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml 'policy: agents-nonprod' 'policy: other' }
+            Name = 'an exception for an unknown group'; Expected = "x policies/connector-exceptions/*group 'other' has no advanced connector policy*"
+            Change = { Edit-File policies/connector-exceptions/EXC-0001-azureblob-poc.yaml 'agents-nonprod' 'other' }
+        }
+        @{
+            Name = 'two exceptions for the same connector'; Expected = 'x policies/connector-exceptions/: there is more than one active exception for shared_azureblob in group agents-nonprod*'
+            Change = { (Get-Content policies/connector-exceptions/EXC-0001-azureblob-poc.yaml -Raw).Replace('EXC-0001', 'EXC-0002') | Set-Content policies/connector-exceptions/EXC-0002.yaml }
         }
         # Compliance rules
         @{
@@ -255,32 +260,28 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File environments/dev.yaml 'CON-AGENTS-DEV' 'Dev' }
         }
         @{
-            Name = 'an unmanaged test environment (GAC002)'; Expected = 'x GAC002 environments/test.yaml*'
-            Change = { Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' '' }
+            Name = 'an environment without a group (GAC002)'; Expected = 'x GAC002 environments/dev.yaml*'
+            Change = { Edit-File environments/dev.yaml 'environmentGroup: agents-nonprod' '' }
         }
         @{
             Name = 'a maker role in production (GAC003)'; Expected = "x GAC003 *'Environment Maker' is not allowed in 'prod'*"
             Change = { Edit-File configuration/security/role-assignments.yaml 'environment: dev' 'environment: prod' }
         }
         @{
-            Name = 'a tenant without a baseline policy (GAC004)'; Expected = 'x GAC004 dlp/policies/: no policy has baseline: true*'
-            Change = { Edit-File dlp/policies/tenant-baseline.yaml 'baseline: true' '' }
-        }
-        @{
-            Name = 'a baseline that allows new connectors (GAC004)'; Expected = 'x GAC004 dlp/policies/tenant-baseline.yaml: a baseline policy must block*'
-            Change = { Edit-File dlp/policies/tenant-baseline.yaml 'defaultClassification: blocked' 'defaultClassification: nonBusiness' }
-        }
-        @{
             Name = 'an exception that lasts too long (GAC005)'; Expected = 'x GAC005 *lasts longer than 180 days*'
-            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2027-12-31' }
+            Change = { Edit-File policies/connector-exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2027-12-31' }
         }
         @{
-            Name = 'an exception to the baseline (GAC005)'; Expected = 'x GAC005 *a baseline policy cannot have exceptions*'
-            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml 'policy: agents-nonprod' 'policy: tenant-baseline' }
+            Name = 'an exception for a connector that nobody may allow (GAC005)'; Expected = "x GAC005 *connector 'shared_dropbox' is in neverAllowConnectors*"
+            Change = { Edit-File policies/connector-exceptions/EXC-0001-azureblob-poc.yaml 'shared_azureblob' 'shared_dropbox' }
         }
         @{
             Name = 'production without a blocking solution checker (GAC008)'; Expected = 'x GAC008 environments/prod.yaml*'
             Change = { Edit-File policies/managed-environment/production.yaml 'solutionCheckerMode: block' 'solutionCheckerMode: warn' }
+        }
+        @{
+            Name = 'a group without an advanced connector policy (GAC011)'; Expected = "x GAC011 *group 'agents-acc' has no file in policies/advanced-connector-policies/*"
+            Change = { Remove-Item policies/advanced-connector-policies/agents-acc.yaml }
         }
         @{
             Name = 'a change to a rule that does not exist'; Expected = "x policies/compliance/rules.yaml: rule 'GAC099' does not exist*"
@@ -294,13 +295,17 @@ Describe 'Test-Configuration.ps1' {
 
     It 'only warns about <Name>' -ForEach @(
         @{
-            Name = 'an expired exception, so the daily run can take it out'; Expected = '! dlp/exceptions/EXC-0001-azureblob-poc.yaml: expired on 2026-12-31*'
-            Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2026-12-31' }
+            Name = 'an expired exception, so the daily run can take it out'; Expected = '! policies/connector-exceptions/EXC-0001-azureblob-poc.yaml: expired on 2026-12-31*'
+            Change = { Edit-File policies/connector-exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2026-12-31' }
+        }
+        @{
+            Name = 'an exception for a connector that is always allowed'; Expected = "! policies/connector-exceptions/EXC-0001-azureblob-poc.yaml: connector 'shared_sql' is already in*"
+            Change = { Edit-File policies/connector-exceptions/EXC-0001-azureblob-poc.yaml 'shared_azureblob' 'shared_sql' }
         }
         @{
             Name = 'a configuration without environments, so the pipeline can delete the last one'; Expected = '! environments/: no environment files found*'
             Change = {
-                Remove-Item business-lines, environments/sandboxes, dlp/exceptions, dlp/policies/agents-*.yaml, configuration/security, policies/advanced-connector-policies -Recurse
+                Remove-Item business-lines, environments/sandboxes, dlp/policies, configuration/security, policies/advanced-connector-policies, policies/connector-exceptions -Recurse
                 Remove-Item environments/*.yaml -Exclude _tenant.yaml
                 Remove-Item configuration/environment-groups.yaml
             }
@@ -318,6 +323,8 @@ Describe 'Test-Configuration.ps1' {
             Change = {
                 Edit-File environments/dev.yaml 'environmentGroup: agents-nonprod' ''
                 Edit-File environments/dev.yaml 'organizationSettings:' "organizationSettings:`n  enableipbasedfirewallruleinauditmode: true"
+                Edit-File dlp/policies/agents-nonprod.yaml 'scope:' "scope:`n  environments: [dev]"
+                $null = New-Item policies/compliance/rules.yaml -Force -Value 'rules: [{ id: GAC002, severity: warning, reason: Used by the tests }]'
             }
         }
         @{
@@ -331,6 +338,7 @@ Describe 'Test-Configuration.ps1' {
             Name = 'a rule that the client has set to warning'; Expected = '! GAC002 environments/test.yaml*'
             Change = {
                 Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' ''
+                Edit-File dlp/policies/agents-nonprod.yaml 'scope:' "scope:`n  environments: [test]"
                 $null = New-Item policies/compliance/rules.yaml -Force -Value 'rules: [{ id: GAC002, severity: warning, reason: Used by the tests }]'
             }
         }

@@ -1,37 +1,30 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Data loss prevention policy",
+  "title": "Data policy",
+  "description": "For what an advanced connector policy does not cover, such as HTTP and custom connectors.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "defaultClassification", "scope", "connectorGroups", "customConnectorPatterns"],
   "$defs": {
     "connectors": {
-      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups. Http, HttpRequestReceived and HttpWebhook are the HTTP connectors.",
+      "description": "Connector names. Http, HttpRequestReceived and HttpWebhook are the HTTP connectors.",
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook|@set:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook)$" }
     },
     "actions": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
   },
   "properties": {
     "name": { "description": "Name of the policy in the tenant.", "type": "string", "minLength": 1 },
-    "baseline": {
-      "description": "Marks the policy that covers the whole tenant (rule GAC004). It cannot have exceptions.",
-      "type": "boolean"
-    },
     "defaultClassification": {
-      "description": "Data group of every connector that is not listed, including new ones.",
-      "enum": ["business", "nonBusiness", "blocked"]
+      "description": "Data group of every connector that is not listed, including new ones. The advanced connector policy of the environment group decides which of them can be used.",
+      "enum": ["business", "nonBusiness"]
     },
     "scope": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type"],
+      "minProperties": 1,
       "properties": {
-        "type": {
-          "description": "AllEnvironments and ExceptEnvironments include environments that are not in this repository.",
-          "enum": ["AllEnvironments", "OnlyEnvironments", "ExceptEnvironments"]
-        },
         "environments": {
           "description": "Files in environments/, without .yaml.",
           "type": "array",
@@ -45,23 +38,8 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z0-9-]+$" }
-        },
-        "exceptBusinessLines": {
-          "description": "true leaves out the environments of every business line, also of the ones that are added later. They have their own policies.",
-          "type": "boolean"
         }
-      },
-      "allOf": [
-        {
-          "if": { "properties": { "type": { "const": "AllEnvironments" } } },
-          "then": { "properties": { "environments": false, "environmentGroups": false } },
-          "else": { "anyOf": [{ "required": ["environments"] }, { "required": ["environmentGroups"] }] }
-        },
-        {
-          "if": { "properties": { "type": { "const": "OnlyEnvironments" } } },
-          "then": { "properties": { "exceptBusinessLines": false } }
-        }
-      ]
+      }
     },
     "connectorGroups": {
       "type": "object",

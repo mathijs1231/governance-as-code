@@ -2,11 +2,10 @@
 # Only what an advanced connector policy does not cover: HTTP and custom connectors. The connectors that can be used are in
 # policies/advanced-connector-policies/sandbox.yaml.
 # Applies to the group of the sandbox only, so the first apply does not touch the rest of the tenant.
-name: GaC-Sandbox-Baseline
+name: GaC-Sandbox
 # Everything that is not listed below. The advanced connector policy decides about those.
 defaultClassification: nonBusiness
 scope:
-  type: OnlyEnvironments
   environmentGroups: [sandbox]
 connectorGroups:
   # HTTP requests, and flows that start with one

@@ -1,0 +1,6 @@
+environmentGroup: folder
+enforceAdvancedConnectorPoliciesOnly: false
+allowedConnectors:
+  - connector: shared_teams
+  - connector: shared_sharepointonline
+    actions: [GetItems]

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/blueprint.schema.json
-# The standard for business lines. A file in business-lines/ gets its environments, groups and policies from here.
+# The standard for business lines. A file in business-lines/ gets its environments, group and policies from here.
 # This example has two stages. The blueprint in client-template/ also has test, acc and developer environments.
 neverAllowConnectors:
   - '@set:high-risk'
@@ -13,9 +13,8 @@ stages:
       type: Sandbox
       domain: contoso-__name__-dev
       securityGroup: '@group:__name__-dev'
-      environmentGroup: __group__-nonprod
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
         auditretentionperiodv2: 90
       otherSettings:
         profile: standard
@@ -40,9 +39,8 @@ stages:
       type: Production
       domain: contoso-__name__-prod
       securityGroup: '@group:__name__-prod'
-      environmentGroup: __group__-prod
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
         auditretentionperiodv2: 365
       otherSettings:
         profile: standard
@@ -64,52 +62,28 @@ stages:
 # connectors.
 environmentGroups:
   - environmentGroup:
-      key: __group__-nonprod
-      displayName: GaC __GROUP__ Non-Production
-      description: Development environments of __GROUP__
+      key: __group__
+      displayName: GaC __GROUP__
+      description: Environments of __GROUP__
       managedEnvironment:
-        profile: standard
-    dataPolicy:
-      name: GaC-__GROUP__-NonProd
-      defaultClassification: nonBusiness
-      scope:
-        type: OnlyEnvironments
-        environmentGroups: [__group__-nonprod]
-      connectorGroups:
-        blocked: [Http, HttpRequestReceived, HttpWebhook]
-      customConnectorPatterns:
-        - pattern: '*'
-          classification: blocked
-    advancedConnectorPolicy:
-      environmentGroup: __group__-nonprod
-      enforceAdvancedConnectorPoliciesOnly: false
-      allowedConnectors:
-        - connector: shared_commondataserviceforapps
-        - connector: shared_office365
-        - connector: shared_office365users
-        - connector: shared_sharepointonline
-        - connector: shared_teams
-        - connector: shared_approvals
-  - environmentGroup:
-      key: __group__-prod
-      displayName: GaC __GROUP__ Production
-      description: Production environments of __GROUP__
-      managedEnvironment:
-        profile: production
+        profile: business-line
       backupRetentionDays: 28
+      # For every environment in the group. What has to differ for each stage is in stages.
+      environmentSettings:
+        organizationSettings:
+          isauditenabled: true
     dataPolicy:
-      name: GaC-__GROUP__-Prod
+      name: GaC-__GROUP__
       defaultClassification: nonBusiness
       scope:
-        type: OnlyEnvironments
-        environmentGroups: [__group__-prod]
+        environmentGroups: [__group__]
       connectorGroups:
         blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: '*'
           classification: blocked
     advancedConnectorPolicy:
-      environmentGroup: __group__-prod
+      environmentGroup: __group__
       enforceAdvancedConnectorPoliciesOnly: false
       allowedConnectors:
         - connector: shared_commondataserviceforapps

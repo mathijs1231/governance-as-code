@@ -12,6 +12,6 @@ naming:
   environmentDisplayName: '^CON-[A-Z0-9]+-(DEV|TEST|ACC|PROD|SBX)(-[A-Za-z0-9]+)?$'
   environmentDomain: '^contoso-[a-z0-9-]+$'
   dlpPolicy: '^GaC-[A-Za-z0-9-]+$'
-dlp:
-  # Longest time a DLP exception may last (rule GAC005).
-  maxExceptionDays: 180
+connectorExceptions:
+  # Longest time an exception may last (rule GAC005).
+  maxDays: 180

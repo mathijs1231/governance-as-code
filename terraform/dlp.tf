@@ -3,7 +3,6 @@ locals {
   default_groups = {
     business    = "Confidential"
     nonBusiness = "General"
-    blocked     = "Blocked"
   }
   pattern_groups = {
     business    = "Business"
@@ -20,41 +19,20 @@ locals {
     )
   }
 
-  # Connector names per policy and data group, with "@set:" references filled in.
-  listed_connectors = {
-    for name, policy in local.dlp_policies : name => {
-      for group in ["business", "nonBusiness", "blocked"] :
-      group => toset(flatten([
-        for item in try(policy.connectorGroups[group], []) : lookup(local.connector_groups, item, tolist([item]))
-      ]))
-    }
-  }
-
-  # An active exception moves one connector to another data group of the policy.
-  classified_connectors = {
-    for name, groups in local.listed_connectors : name => {
-      for group, connectors in groups :
-      group => setunion(
-        setsubtract(connectors, [for exception in local.active_dlp_exceptions : exception.connector if exception.policy == name]),
-        [for exception in local.active_dlp_exceptions : exception.connector if exception.policy == name && exception.classification == group],
-      )
-    }
-  }
-
   # The connectors as the provider expects them, with their action and endpoint rules.
   connectors = {
-    for name, groups in local.classified_connectors : name => {
-      for group, connectors in groups : group => [
-        for connector in connectors : {
+    for name, policy in local.dlp_policies : name => {
+      for group in ["business", "nonBusiness", "blocked"] : group => [
+        for connector in try(policy.connectorGroups[group], []) : {
           # The HTTP connectors are built in, and have an id without a path.
           id                           = startswith(connector, "shared_") ? "/providers/Microsoft.PowerApps/apis/${connector}" : connector
-          default_action_rule_behavior = try(local.dlp_policies[name].connectorRules[connector].actions.default, "")
+          default_action_rule_behavior = try(policy.connectorRules[connector].actions.default, "")
           action_rules = concat(
-            [for action in try(local.dlp_policies[name].connectorRules[connector].actions.deny, []) : { action_id = action, behavior = "Block" }],
-            [for action in try(local.dlp_policies[name].connectorRules[connector].actions.allow, []) : { action_id = action, behavior = "Allow" }],
+            [for action in try(policy.connectorRules[connector].actions.deny, []) : { action_id = action, behavior = "Block" }],
+            [for action in try(policy.connectorRules[connector].actions.allow, []) : { action_id = action, behavior = "Allow" }],
           )
           endpoint_rules = [
-            for index, rule in try(local.dlp_policies[name].connectorRules[connector].endpointRules, []) :
+            for index, rule in try(policy.connectorRules[connector].endpointRules, []) :
             { order = index + 1, endpoint = rule.endpoint, behavior = rule.behavior }
           ]
         }
@@ -68,7 +46,7 @@ resource "powerplatform_data_loss_prevention_policy" "this" {
 
   display_name                      = each.value.name
   default_connectors_classification = local.default_groups[each.value.defaultClassification]
-  environment_type                  = each.value.scope.type
+  environment_type                  = "OnlyEnvironments"
   environments                      = [for name in local.policy_environments[each.key] : local.environment_ids[name]]
 
   business_connectors     = local.connectors[each.key].business

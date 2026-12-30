@@ -1,0 +1,6 @@
+id: EXC-0003
+environmentGroup: folder
+connector: shared_teams
+justification: Used by the tests of the Terraform code
+owner: test@contoso.com
+expires: '2099-12-31'

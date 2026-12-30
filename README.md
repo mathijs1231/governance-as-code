@@ -7,7 +7,7 @@ Azure DevOps pipelines show what would change, wait for approval and then apply 
 This repository is the product: the code that every client shares. Each client has a private repository with only its own
 settings, its own Terraform state and a pinned product version.
 
-> **Status:** the pipelines have created a first environment with its group and DLP policy in a test tenant. Most other parts
+> **Status:** the pipelines have created a first environment with its group and data policy in a test tenant. Most other parts
 > were only tested offline. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
 
 ## What it manages
@@ -16,7 +16,8 @@ settings, its own Terraform state and a pinned product version.
 - Environments, including existing ones and personal sandboxes, with settings for auditing, AI, Copilot Studio and security
 - Environment groups with all their rules, such as sharing limits, AI, transcripts, content security policy and advanced
   connector policies
-- DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
+- Data policies for what those do not cover: HTTP, custom connectors, and rules for actions and endpoints
+- Exceptions for a connector, with an end date
 - Entra security groups, Dataverse security roles and application users
 
 ## One standard, one small file for each business line

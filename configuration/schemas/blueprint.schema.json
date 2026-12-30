@@ -23,7 +23,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|@set:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook|@set:[a-z0-9-]+)$" }
     },
     "environmentGroups": {
       "description": "Environment groups with their policies. Created when an environment needs a group that does not exist yet.",

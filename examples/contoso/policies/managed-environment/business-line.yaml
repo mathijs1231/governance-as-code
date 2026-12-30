@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/managed-environment.schema.json
+description: Managed Environment settings of business lines, from DEV to PROD
+# No limit on who an app can be shared with. The Entra group of an environment decides who can open it.
+limitSharingMode: noLimit
+maxLimitUserSharing: -1
+# Stops the import of a solution with critical issues.
+solutionCheckerMode: block
+suppressValidationEmails: false
+includeInsights: true
+makerOnboardingUrl: https://contoso.sharepoint.com/sites/power-platform-coe/agents
+makerOnboardingMarkdown: 'Changes to ACC and PROD are deployed only via Azure DevOps.'

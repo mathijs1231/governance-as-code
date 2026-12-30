@@ -44,7 +44,7 @@ run "client_template" {
       length(powerplatform_tenant_settings.this) == 0 &&
       keys(powerplatform_environment_group.this) == ["sandbox"] &&
       length(azuread_group.this) == 0 &&
-      alltrue([for policy in powerplatform_data_loss_prevention_policy.this : policy.environment_type == "OnlyEnvironments"])
+      powerplatform_data_loss_prevention_policy.this["sandbox"].environment_type == "OnlyEnvironments"
     )
     error_message = "The template must not change anything outside its own sandbox."
   }
@@ -59,15 +59,15 @@ run "client_template" {
 
   assert {
     condition = (
-      toset([for connector in powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].blocked_connectors : connector.id]) == toset(["Http", "HttpRequestReceived", "HttpWebhook"]) &&
-      length(powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].business_connectors) == 0 &&
-      length(powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].non_business_connectors) == 0
+      toset([for connector in powerplatform_data_loss_prevention_policy.this["sandbox"].blocked_connectors : connector.id]) == toset(["Http", "HttpRequestReceived", "HttpWebhook"]) &&
+      length(powerplatform_data_loss_prevention_policy.this["sandbox"].business_connectors) == 0 &&
+      length(powerplatform_data_loss_prevention_policy.this["sandbox"].non_business_connectors) == 0
     )
     error_message = "The DLP policy must only have the HTTP connectors, with their ids without a path."
   }
 
   assert {
-    condition     = powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].environments == toset([powerplatform_environment.nonproduction["dev"].id])
+    condition     = powerplatform_data_loss_prevention_policy.this["sandbox"].environments == toset([powerplatform_environment.nonproduction["dev"].id])
     error_message = "The policy must apply to the dev environment and nothing else."
   }
 }
@@ -132,7 +132,8 @@ run "complete_example" {
 
   assert {
     condition = (
-      powerplatform_environment_group_rule_set.this["agents-nonprod"].rules.advanced_connector_policies == null &&
+      contains(powerplatform_environment_group_rule_set.this["agents-nonprod"].rules.advanced_connector_policies.allowed_connectors[*].connector_id, "shared_sql") &&
+      !contains(powerplatform_environment_group_rule_set.this["agents-prod"].rules.advanced_connector_policies.allowed_connectors[*].connector_id, "shared_sql") &&
       powerplatform_environment_group_rule_set.this["agents-prod"].rules.advanced_connector_policies_only.enabled == false &&
       { for allowed in powerplatform_environment_group_rule_set.this["agents-prod"].rules.advanced_connector_policies.allowed_connectors : allowed.connector_id => allowed.actions_mode if contains(["shared_teams", "shared_sharepointonline"], allowed.connector_id) } ==
       { shared_teams = "all_allowed", shared_sharepointonline = "some_allowed" }
@@ -175,23 +176,13 @@ run "complete_example" {
   }
 
   assert {
-    condition = (
-      powerplatform_data_loss_prevention_policy.this["tenant-baseline"].environment_type == "AllEnvironments" &&
-      length(powerplatform_data_loss_prevention_policy.this["tenant-baseline"].environments) == 0 &&
-      powerplatform_data_loss_prevention_policy.this["tenant-baseline"].default_connectors_classification == "Blocked" &&
-      length(powerplatform_data_loss_prevention_policy.this["tenant-baseline"].business_connectors) == 14
-    )
-    error_message = "The baseline must cover the tenant and contain the connectors of both sets."
-  }
-
-  assert {
     condition     = local.policy_environments["agents-nonprod"] == toset(["acc", "dev", "sbx-jdoe", "test"]) && local.policy_environments["agents-prod"] == toset(["prod"])
     error_message = "A policy for an environment group must apply to every environment in that group."
   }
 
   assert {
     condition = {
-      for connector in powerplatform_data_loss_prevention_policy.this["agents-nonprod"].business_connectors :
+      for connector in powerplatform_data_loss_prevention_policy.this["agents-nonprod"].non_business_connectors :
       connector.id => [for rule in connector.endpoint_rules : "${rule.order} ${rule.behavior} ${rule.endpoint}"]
       if length(connector.endpoint_rules) > 0
     } == { "/providers/Microsoft.PowerApps/apis/shared_webcontents" = ["1 Allow https://*.contoso.com", "2 Deny *"] }
@@ -200,7 +191,7 @@ run "complete_example" {
 
   assert {
     condition = {
-      for connector in powerplatform_data_loss_prevention_policy.this["agents-nonprod"].business_connectors :
+      for connector in powerplatform_data_loss_prevention_policy.this["agents-nonprod"].non_business_connectors :
       connector.id => concat([connector.default_action_rule_behavior], [for rule in connector.action_rules : "${rule.behavior} ${rule.action_id}"])
       if connector.default_action_rule_behavior != ""
     } == { "/providers/Microsoft.PowerApps/apis/shared_sql" = ["Allow", "Block DeleteItem_V2", "Block ExecutePassThroughNativeQuery_V2"] }
@@ -211,7 +202,7 @@ run "complete_example" {
     condition = {
       for pattern in powerplatform_data_loss_prevention_policy.this["agents-prod"].custom_connectors_patterns :
       pattern.order => "${pattern.data_group} ${pattern.host_url_pattern}"
-    } == { 1 = "Business https://ticketing.contoso.com/*", 2 = "Blocked *" }
+    } == { 1 = "NonBusiness https://ticketing.contoso.com/*", 2 = "Blocked *" }
     error_message = "Custom connector patterns must keep the order of the file."
   }
 }
@@ -259,10 +250,11 @@ run "special_cases" {
 
   assert {
     condition = (
-      toset([for connector in powerplatform_data_loss_prevention_policy.this["all-but-prod"].business_connectors : basename(connector.id)]) == toset(["shared_teams", "shared_sql", "shared_dropbox"]) &&
-      toset([for connector in powerplatform_data_loss_prevention_policy.this["all-but-prod"].blocked_connectors : basename(connector.id)]) == toset(["shared_box"])
+      { for allowed in powerplatform_environment_group_rule_set.this["folder"].rules.advanced_connector_policies.allowed_connectors : allowed.connector_id => allowed.actions_mode } ==
+      { shared_teams = "all_allowed", shared_sharepointonline = "some_allowed", shared_dropbox = "all_allowed" } &&
+      powerplatform_environment_group_rule_set.this["locked"].rules.advanced_connector_policies.allowed_connectors[*].connector_id == tolist(["shared_teams"])
     )
-    error_message = "An active exception must move its connector, and an expired one must not."
+    error_message = "An active exception must add its connector to its own group once, and an expired one must not."
   }
 
   assert {

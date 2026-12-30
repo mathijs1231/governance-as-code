@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/blueprint.schema.json
 # The standard for business lines and new environments. All values in this template are examples.
 #
-# A file in business-lines/ gets its environments, groups and policies from here, in every run. So a change in this file
+# A file in business-lines/ gets its environments, group and policies from here, in every run. So a change in this file
 # changes all business lines, except where their own files say something else.
 # Files in environments/ that a pipeline made do not change with it: edit those yourself.
 #
 # Filled in for each business line: __name__ (hr), __NAME__ (HR), __group__ (the business line that owns the environment
-# groups, normally the same as the name), __GROUP__, __purpose__ and __owner__. Every part has the format of the
+# group, normally the same as the name), __GROUP__, __purpose__ and __owner__. Every part has the format of the
 # file it stands for.
 
 # No business line may add these. '@set:' refers to a file in dlp/connector-groups.
@@ -24,10 +24,8 @@ stages:
       type: Sandbox
       domain: contoso-__name__-dev
       securityGroup: '@group:__name__-dev'
-      environmentGroup: __group__-nonprod
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
-        isuseraccessauditenabled: true
         auditretentionperiodv2: 90
       lifecycle:
         owner: __owner__
@@ -50,10 +48,8 @@ stages:
       type: Sandbox
       domain: contoso-__name__-test
       securityGroup: '@group:__name__-test'
-      environmentGroup: __group__-nonprod
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
-        isuseraccessauditenabled: true
         auditretentionperiodv2: 90
       lifecycle:
         owner: __owner__
@@ -76,10 +72,8 @@ stages:
       type: Sandbox
       domain: contoso-__name__-acc
       securityGroup: '@group:__name__-acc'
-      environmentGroup: __group__-acc
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
-        isuseraccessauditenabled: true
         auditretentionperiodv2: 180
       lifecycle:
         owner: __owner__
@@ -102,10 +96,8 @@ stages:
       type: Production
       domain: contoso-__name__-prod
       securityGroup: '@group:__name__-prod'
-      environmentGroup: __group__-prod
+      environmentGroup: __group__
       organizationSettings:
-        isauditenabled: true
-        isuseraccessauditenabled: true
         auditretentionperiodv2: 365
       lifecycle:
         owner: __owner__
@@ -135,7 +127,41 @@ stages:
 # advancedConnectorPolicy lists the connectors that can be used in the group, and blocks all others. It does not cover HTTP and
 # custom connectors, so those are in dataPolicy. Both apply, and the strictest one wins.
 environmentGroups:
-  # All developer environments share this group and its policy.
+  # All environments of a business line share this group, from DEV to PROD. What has to differ for each stage is in stages.
+  - environmentGroup:
+      key: __group__
+      displayName: GaC __GROUP__
+      description: Environments of __GROUP__
+      managedEnvironment:
+        profile: business-line
+      backupRetentionDays: 28
+      environmentSettings:
+        organizationSettings:
+          isauditenabled: true
+          isuseraccessauditenabled: true
+    dataPolicy:
+      name: GaC-__GROUP__
+      defaultClassification: nonBusiness
+      scope:
+        environmentGroups: [__group__]
+      connectorGroups:
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
+      customConnectorPatterns:
+        - pattern: 'https://*.contoso.com/*'
+          classification: nonBusiness
+        - pattern: '*'
+          classification: blocked
+    advancedConnectorPolicy:
+      environmentGroup: __group__
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
+  # All developer environments share this group and its policies.
   - environmentGroup:
       key: developers
       displayName: GaC Developers
@@ -149,7 +175,6 @@ environmentGroups:
       name: GaC-Developers
       defaultClassification: nonBusiness
       scope:
-        type: OnlyEnvironments
         environmentGroups: [developers]
       connectorGroups:
         blocked: [Http, HttpRequestReceived, HttpWebhook]
@@ -160,97 +185,6 @@ environmentGroups:
           classification: blocked
     advancedConnectorPolicy:
       environmentGroup: developers
-      enforceAdvancedConnectorPoliciesOnly: false
-      allowedConnectors:
-        - connector: shared_commondataserviceforapps
-        - connector: shared_office365
-        - connector: shared_office365users
-        - connector: shared_sharepointonline
-        - connector: shared_teams
-        - connector: shared_approvals
-  - environmentGroup:
-      key: __group__-nonprod
-      displayName: GaC __GROUP__ Non-Production
-      description: DEV and TEST environments of __GROUP__
-      managedEnvironment:
-        profile: standard
-    dataPolicy:
-      name: GaC-__GROUP__-NonProd
-      defaultClassification: nonBusiness
-      scope:
-        type: OnlyEnvironments
-        environmentGroups: [__group__-nonprod]
-      connectorGroups:
-        blocked: [Http, HttpRequestReceived, HttpWebhook]
-      customConnectorPatterns:
-        - pattern: 'https://*.contoso.com/*'
-          classification: nonBusiness
-        - pattern: '*'
-          classification: blocked
-    advancedConnectorPolicy:
-      environmentGroup: __group__-nonprod
-      enforceAdvancedConnectorPoliciesOnly: false
-      allowedConnectors:
-        - connector: shared_commondataserviceforapps
-        - connector: shared_office365
-        - connector: shared_office365users
-        - connector: shared_sharepointonline
-        - connector: shared_teams
-        - connector: shared_approvals
-  - environmentGroup:
-      key: __group__-acc
-      displayName: GaC __GROUP__ Acceptance
-      description: ACC environments of __GROUP__
-      managedEnvironment:
-        profile: production
-        overrides:
-          solutionCheckerMode: warn
-      backupRetentionDays: 14
-    dataPolicy:
-      name: GaC-__GROUP__-Acc
-      defaultClassification: nonBusiness
-      scope:
-        type: OnlyEnvironments
-        environmentGroups: [__group__-acc]
-      connectorGroups:
-        blocked: [Http, HttpRequestReceived, HttpWebhook]
-      customConnectorPatterns:
-        - pattern: 'https://*.contoso.com/*'
-          classification: nonBusiness
-        - pattern: '*'
-          classification: blocked
-    advancedConnectorPolicy:
-      environmentGroup: __group__-acc
-      enforceAdvancedConnectorPoliciesOnly: false
-      allowedConnectors:
-        - connector: shared_commondataserviceforapps
-        - connector: shared_office365
-        - connector: shared_office365users
-        - connector: shared_sharepointonline
-        - connector: shared_teams
-        - connector: shared_approvals
-  - environmentGroup:
-      key: __group__-prod
-      displayName: GaC __GROUP__ Production
-      description: Production environments of __GROUP__
-      managedEnvironment:
-        profile: production
-      backupRetentionDays: 28
-    dataPolicy:
-      name: GaC-__GROUP__-Prod
-      defaultClassification: nonBusiness
-      scope:
-        type: OnlyEnvironments
-        environmentGroups: [__group__-prod]
-      connectorGroups:
-        blocked: [Http, HttpRequestReceived, HttpWebhook]
-      customConnectorPatterns:
-        - pattern: 'https://*.contoso.com/*'
-          classification: nonBusiness
-        - pattern: '*'
-          classification: blocked
-    advancedConnectorPolicy:
-      environmentGroup: __group__-prod
       enforceAdvancedConnectorPoliciesOnly: false
       allowedConnectors:
         - connector: shared_commondataserviceforapps
