@@ -29,8 +29,8 @@ stands for the environments `finance-dev`, `finance-test` and `finance-prod`, an
 | Environment with audit settings | Stage |
 | Entra group that gives access, with its Dataverse roles | Stage |
 | Environment group with Managed Environment settings | DEV and TEST together, ACC, PROD |
-| Data policy (DLP) | Environment group |
-| Advanced connector policy | Environment group of ACC and PROD |
+| Advanced connector policy, with the connectors that can be used | Environment group |
+| Data policy (DLP), for what that one does not cover: HTTP and custom connectors | Environment group |
 
 This is what the blueprint in the client template has. Yours can be different.
 
@@ -58,7 +58,8 @@ environmentSettings:
       auditretentionperiodv2: 2555
 ```
 
-- **Connectors.** `allow` adds to the standard, in the data policies and in the advanced connector policies. `block` takes away.
+- **Connectors.** `allow` adds to the standard, in the advanced connector policies and in data policies that list connectors.
+  `block` takes away.
   Both accept `@set:<file>` for a list in `dlp/connector-groups/`.
 - **Groups.** The names are the ones in the blueprint without `__group__-`: `nonprod`, `acc` and `prod` in the client template.
 - **Values.** What you write here wins from the standard, and the rest of the standard stays. A list replaces the whole list.
@@ -93,8 +94,8 @@ scope:
   exceptBusinessLines: true
 ```
 
-This also goes for business lines that you add later. They have their own data policies, and rule GAC004 checks that those block
-every connector that is not listed.
+This also goes for business lines that you add later. They have their own policies, and rule GAC004 checks that every group has an
+advanced connector policy, or a data policy that blocks every connector that is not listed.
 
 ## Add one more environment
 

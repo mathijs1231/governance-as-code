@@ -32,6 +32,13 @@ BeforeAll {
         Set-Content $Path $text.Replace($Old, $New) -NoNewline
     }
 
+    function Remove-ConnectorPolicy {
+        param([string] $Client)
+
+        $blueprint = Join-Path $Client 'configuration/blueprint.yaml'
+        (Get-Content $blueprint -Raw) -replace '(?m)^    advancedConnectorPolicy:\n(      .*\n?)+' | Set-Content $blueprint -NoNewline
+    }
+
     # Returns the folder with the combined settings.
     function Get-Combined {
         param([string] $Client)
@@ -127,8 +134,24 @@ environmentSettings:
         Set-Line $client hr "purpose: HR apps`nowner: jdoe@contoso.com`nstages: [dev, prod]"
         $null = New-Item (Join-Path $client 'dlp/connector-groups') -ItemType Directory
         Set-Content (Join-Path $client 'dlp/connector-groups/files.yaml') "description: Files`nconnectors: [shared_sql, shared_azureblob]"
+
+        $combined = Get-Combined $client
+        foreach ($group in 'nonprod', 'prod') {
+            (Read-Yaml $combined "policies/advanced-connector-policies/finance-$group.yaml").allowedConnectors.connector | Should -Contain 'shared_azureblob'
+            (Read-Yaml $combined "policies/advanced-connector-policies/hr-$group.yaml").allowedConnectors.connector | Should -Not -Contain 'shared_azureblob'
+            $connectors = (Read-Yaml $combined "dlp/policies/finance-$group.yaml").connectorGroups
+            $connectors.Keys | Should -Be 'blocked' -Because 'one connector in business could not be used together with the others'
+            $connectors.blocked | Should -Be 'Http', 'HttpRequestReceived', 'HttpWebhook', 'shared_rss'
+        }
+        (Invoke-Check $client).Failed | Should -BeFalse
+    }
+
+    It 'moves connectors in a data policy that lists them' {
+        $client = New-Client "connectors:`n  allow: [shared_sql, shared_azureblob]`n  block: [shared_rss]"
+        Set-Line $client hr "purpose: HR apps`nowner: jdoe@contoso.com`nstages: [dev, prod]"
         $blueprint = Join-Path $client 'configuration/blueprint.yaml'
-        Edit-File $blueprint "        business:`n" "        nonBusiness: [shared_rss, shared_azureblob]`n        business:`n"
+        Edit-File $blueprint 'defaultClassification: nonBusiness' 'defaultClassification: blocked'
+        Edit-File $blueprint 'blocked: [Http, HttpRequestReceived, HttpWebhook]' "nonBusiness: [shared_rss, shared_azureblob]`n        business: [shared_teams]"
 
         $combined = Get-Combined $client
         foreach ($group in 'nonprod', 'prod') {
@@ -138,8 +161,6 @@ environmentSettings:
             $connectors.blocked | Should -Be 'shared_rss'
             (Read-Yaml $combined "dlp/policies/hr-$group.yaml").connectorGroups.business | Should -Not -Contain 'shared_sql'
         }
-        (Read-Yaml $combined 'policies/advanced-connector-policies/finance-prod.yaml').allowedConnectors.connector | Should -Contain 'shared_azureblob'
-        (Read-Yaml $combined 'policies/advanced-connector-policies/hr-prod.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_azureblob'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 
@@ -147,9 +168,7 @@ environmentSettings:
         $client = New-Client "connectors:`n  block: [shared_teams]" -Stages prod
         $combined = Get-Combined $client
         (Read-Yaml $combined 'policies/advanced-connector-policies/finance-prod.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_teams'
-        $connectors = (Read-Yaml $combined 'dlp/policies/finance-prod.yaml').connectorGroups
-        $connectors.business | Should -Not -Contain 'shared_teams'
-        $connectors.Keys | Should -Not -Contain 'blocked' -Because 'a data policy cannot block it'
+        (Read-Yaml $combined 'dlp/policies/finance-prod.yaml').connectorGroups.blocked | Should -Not -Contain 'shared_teams' -Because 'a data policy cannot block it'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 
@@ -212,15 +231,22 @@ Describe 'Test-Configuration.ps1 with a business line' {
     It 'does not let business lines out of the baseline without a policy that blocks the rest' {
         $client = New-Client
         Set-Content (Join-Path $client 'dlp/policies/tenant.yaml') $tenantPolicy.Replace('AllEnvironments', "AllEnvironments`n  exceptBusinessLines: true")
-        Edit-File (Join-Path $client 'configuration/blueprint.yaml') 'defaultClassification: blocked' 'defaultClassification: nonBusiness'
+        (Invoke-Check $client).Output | Should -Not -Match 'GAC004' -Because 'the advanced connector policies block the rest'
+
+        Remove-ConnectorPolicy $client
         (Invoke-Check $client).Output | Should -BeLike '*GAC004 dlp/policies/finance-prod.yaml: the baseline leaves out the business lines*'
+    }
+
+    It 'rejects a connector that a data policy cannot block, in a group without an advanced connector policy' {
+        $client = New-Client 'connectors: {block: [shared_teams]}'
+        Remove-ConnectorPolicy $client
+        (Invoke-Check $client).Output | Should -BeLike "*x business-lines/finance.yaml: connector 'shared_teams' cannot be blocked*group nonprod and prod*"
     }
 
     It 'rejects <Name>' -ForEach @(
         @{ Name = 'a connector that no business line may allow'; Change = 'connectors: {allow: [shared_gmail]}'; Expected = "connector 'shared_gmail' is in neverAllowConnectors*" }
         @{ Name = 'a connector that is allowed and blocked'; Change = 'connectors: {allow: [shared_sql], block: [shared_sql]}'; Expected = "connector 'shared_sql' is in both*" }
         @{ Name = 'a list of connectors without a file'; Change = "connectors: {allow: ['@set:nope']}"; Expected = "'@set:nope' has no file*" }
-        @{ Name = 'a connector that a data policy cannot block'; Change = 'connectors: {block: [shared_teams]}'; Expected = "connector 'shared_teams' cannot be blocked*group nonprod*" }
         @{ Name = 'rules for a group it does not have'; Change = 'groupRules: {acc: {backupRetentionDays: 7}}'; Expected = 'groupRules.acc has no effect*nonprod, prod.*' }
         @{ Name = 'another key for a group'; Change = 'groupRules: {prod: {key: other}}'; Expected = '*key*' }
         @{ Name = 'settings for a stage it does not have'; Change = 'environmentSettings: {acc: {administrationMode: true}}'; Expected = 'environmentSettings.acc has no effect*' }

@@ -373,7 +373,9 @@ foreach ($name in $policies.Keys) {
     if ($policy.baseline -and -not $coversTenant) { Add-RuleFinding GAC004 "${file}: a baseline policy must apply to AllEnvironments." }
     if ($policy.baseline -and $policy.defaultClassification -ne 'blocked') { Add-RuleFinding GAC004 "${file}: a baseline policy must block connectors that are not listed." }
     if ($businessLines.Files.Contains($file) -and $policy.defaultClassification -ne 'blocked' -and ($policies.Values | Where-Object { $_.baseline -and $_.scope.exceptBusinessLines })) {
-        Add-RuleFinding GAC004 "${file}: the baseline leaves out the business lines, so their own policies must block connectors that are not listed."
+        # An advanced connector policy blocks everything that it does not list.
+        $open = $policy.scope.environmentGroups | Where-Object { $_ -notin $connectorPolicies.Values.environmentGroup }
+        if ($open) { Add-RuleFinding GAC004 "${file}: the baseline leaves out the business lines, so their own policies must block connectors that are not listed. Group $($open -join ', ') has no advanced connector policy." }
     }
 }
 

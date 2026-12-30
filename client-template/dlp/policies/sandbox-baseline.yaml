@@ -17,6 +17,10 @@ connectorGroups:
     - shared_dropbox
     - shared_gmail
     - shared_googledrive
+    # HTTP requests, and flows that start with one
+    - Http
+    - HttpRequestReceived
+    - HttpWebhook
 # Checked in this order. The last pattern must be *, so that every custom connector is classified.
 customConnectorPatterns:
   - pattern: 'https://*.contoso.com/*'

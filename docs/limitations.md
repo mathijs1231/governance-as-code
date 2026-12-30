@@ -24,6 +24,10 @@ simulated providers or without a sign-in:
   tested against a simulated tenant. For a change, Microsoft may still refuse the value that the group locks. The run then names
   the setting. A new environment gets the defaults of the tenant, so there is only a change when your files differ from those.
 - **Developer environments with the name of their owner.** `{ownerDisplayName}` is tested with a simulated Entra.
+- **Advanced connector policies,** and the ids of the HTTP connectors in a DLP policy. Those ids come from Microsoft's PowerShell
+  module and the tests of the Terraform provider.
+- **A DLP policy with `defaultClassification: blocked`.** The plan adds the connectors that cannot be blocked. The list comes from
+  the service, at an address that the Terraform provider uses but Microsoft does not document.
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
@@ -49,6 +53,10 @@ simulated providers or without a sign-in:
 
 ## Limits
 
+- **Some connectors stay available when a DLP policy blocks the rest.** Microsoft has
+  [a list of connectors that cannot be blocked](https://learn.microsoft.com/power-platform/admin/dlp-connector-classification#list-of-connectors-that-you-cant-block),
+  such as Excel, OneDrive and Planner. The ones that the policy does not list are in the group `nonBusiness`, and the plan shows them
+  there. An app or flow cannot combine them with the connectors in `business`. To block them too, use an advanced connector policy.
 - **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
 - **Some group rules have to be set by hand once.** Microsoft has no list of the names, so for
@@ -59,6 +67,10 @@ simulated providers or without a sign-in:
   it from each environment in the admin center.
 - **Roles have to exist.** Copilot Studio adds roles such as Bot Author when it is first used in an environment. Assigning
   one before that fails.
+
+- **Copilot Studio features that only a DLP policy covers,** such as event triggers and Application Insights. The blueprint of the
+  client template does not block them. Channels, skills and chat without signing in have [their own rules of the environment
+  group](runbooks/settings.md#the-other-rules-of-an-environment-group).
 
 ## Not built yet
 

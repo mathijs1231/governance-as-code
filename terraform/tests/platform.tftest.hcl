@@ -13,6 +13,19 @@ mock_provider "powerplatform" {
   mock_resource "powerplatform_application_user" {
     defaults = { system_user_id = "99999999-0000-0000-0000-000000000013" }
   }
+  mock_data "powerplatform_rest_query" {
+    defaults = {
+      output = {
+        body = <<-JSON
+          [
+            { "id": "/providers/Microsoft.PowerApps/apis/shared_teams", "metadata": { "unblockable": true } },
+            { "id": "/providers/Microsoft.PowerApps/apis/shared_yammer", "metadata": { "unblockable": true } },
+            { "id": "/providers/Microsoft.PowerApps/apis/shared_dropbox", "metadata": { "unblockable": false } }
+          ]
+        JSON
+      }
+    }
+  }
 }
 
 mock_provider "azuread" {
@@ -47,6 +60,18 @@ run "client_template" {
       alltrue([for policy in powerplatform_data_loss_prevention_policy.this : policy.environment_type == "OnlyEnvironments"])
     )
     error_message = "The template must not change anything outside its own sandbox."
+  }
+
+  assert {
+    condition     = length(powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].non_business_connectors) == 0 && length(data.powerplatform_rest_query.unblockable_connectors) == 0
+    error_message = "A policy that does not block everything else must only have the connectors that it lists."
+  }
+
+  assert {
+    condition = alltrue([for id in ["Http", "/providers/Microsoft.PowerApps/apis/shared_gmail"] :
+      contains([for connector in powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].blocked_connectors : connector.id], id)
+    ])
+    error_message = "The HTTP connectors have an id without a path, and all others have one."
   }
 
   assert {
@@ -165,6 +190,14 @@ run "complete_example" {
       length(powerplatform_data_loss_prevention_policy.this["tenant-baseline"].business_connectors) == 14
     )
     error_message = "The baseline must cover the tenant and contain the connectors of both sets."
+  }
+
+  assert {
+    condition = (
+      toset([for connector in powerplatform_data_loss_prevention_policy.this["tenant-baseline"].non_business_connectors : basename(connector.id)]) ==
+      toset(["shared_msnweather", "shared_rss", "shared_yammer"])
+    )
+    error_message = "A policy that blocks everything else must have the connectors that cannot be blocked in nonBusiness, unless it lists them."
   }
 
   assert {

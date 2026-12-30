@@ -84,7 +84,8 @@ function Edit-LineConnector {
         foreach ($class in 'business', 'nonBusiness', 'blocked') {
             $classified[$class] = @(Resolve-ConnectorSet $policy.connectorGroups[$class] $connectorSets | Where-Object { $_ -notin $Allow -and $_ -notin $Block })
         }
-        $classified.business += $Allow
+        # Without connectors in business, everything that is not blocked can be used together.
+        if ($classified.business -or $policy.defaultClassification -eq 'blocked') { $classified.business += $Allow }
         $classified.blocked += @($Block | Where-Object { -not (Test-UnblockableConnector $_) })
         $policy.connectorGroups = [ordered]@{}
         foreach ($class in $classified.Keys | Where-Object { $classified[$_] }) { $policy.connectorGroups[$class] = @($classified[$class] | Select-Object -Unique) }

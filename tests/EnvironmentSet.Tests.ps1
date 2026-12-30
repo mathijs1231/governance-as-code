@@ -82,6 +82,7 @@ Describe 'New-EnvironmentSet.ps1' {
             'configuration/environment-groups/developers.yaml'
             'dlp/policies/developers.yaml'
             'environments/jdoe-developer.yaml'
+            'policies/advanced-connector-policies/developers.yaml'
         )
         $environment = Read-Yaml $client 'environments/jdoe-developer.yaml'
         $environment.lifecycle.owner | Should -Be 'jdoe@contoso.com'
