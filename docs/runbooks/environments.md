@@ -89,13 +89,15 @@ Edit the file, on a branch or directly in Azure Repos, and open a pull request.
 | Managed Environment settings of one group | `overrides` in `configuration/environment-groups/<group>.yaml` |
 | [Other rules](settings.md#the-other-rules-of-an-environment-group) of one group | `otherRules` in the same file |
 | Managed Environment settings of every group with a profile | `policies/managed-environment/<profile>.yaml` |
-| Connectors in a data policy | `dlp/policies/<group>.yaml` |
-| Connectors in an advanced connector policy | `policies/advanced-connector-policies/<group>.yaml` |
+| Connectors that can be used in a group | `policies/advanced-connector-policies/<group>.yaml` |
+| HTTP and custom connectors, which an advanced connector policy does not cover | `dlp/policies/<group>.yaml` |
 | One connector in one data policy, for a limited time | A file in `dlp/exceptions/`, see [the example](../../examples/contoso/dlp/exceptions/EXC-0001-azureblob-poc.yaml) |
 | Roles of a security group | `configuration/security/role-assignments/<name>.yaml` |
 | Members of a security group | Microsoft Entra, not the files |
 
-In the policies, a connector has to be allowed in both the data policy and the advanced connector policy of its group.
+Both policies apply, and [the strictest one
+wins](https://learn.microsoft.com/power-platform/admin/advanced-connector-policies#how-conflicts-are-resolved). So a connector that
+the data policy blocks stays blocked, even when the advanced connector policy allows it.
 Settings that you started with in one file, such as `configuration/environment-groups.yaml`, stay in that file.
 
 Do not rename a file or change a `key`: Terraform then deletes the old one and creates a new one.

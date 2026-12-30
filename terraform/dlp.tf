@@ -46,7 +46,8 @@ locals {
     for name, groups in local.classified_connectors : name => {
       for group, connectors in groups : group => [
         for connector in connectors : {
-          id                           = "/providers/Microsoft.PowerApps/apis/${connector}"
+          # The HTTP connectors are built in, and have an id without a path.
+          id                           = startswith(connector, "shared_") ? "/providers/Microsoft.PowerApps/apis/${connector}" : connector
           default_action_rule_behavior = try(local.dlp_policies[name].connectorRules[connector].actions.default, "")
           action_rules = concat(
             [for action in try(local.dlp_policies[name].connectorRules[connector].actions.deny, []) : { action_id = action, behavior = "Block" }],

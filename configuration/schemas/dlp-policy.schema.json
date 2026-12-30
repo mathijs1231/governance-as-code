@@ -6,10 +6,10 @@
   "required": ["name", "defaultClassification", "scope", "connectorGroups", "customConnectorPatterns"],
   "$defs": {
     "connectors": {
-      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups.",
+      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups. Http, HttpRequestReceived and HttpWebhook are the HTTP connectors.",
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|@set:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook|@set:[a-z0-9-]+)$" }
     },
     "actions": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
   },
@@ -75,7 +75,7 @@
     "connectorRules": {
       "description": "Limits on a connector that is in the business or nonBusiness group.",
       "type": "object",
-      "propertyNames": { "pattern": "^shared_[A-Za-z0-9_]+$" },
+      "propertyNames": { "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook)$" },
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

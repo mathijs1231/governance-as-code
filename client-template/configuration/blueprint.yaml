@@ -132,7 +132,8 @@ stages:
         owner: __owner__
 
 # Only created when an environment above needs the group and it does not exist yet.
-# advancedConnectorPolicy is optional.
+# advancedConnectorPolicy lists the connectors that can be used in the group, and blocks all others. It does not cover HTTP and
+# custom connectors, so those are in dataPolicy. Both apply, and the strictest one wins.
 environmentGroups:
   # All developer environments share this group and its policy.
   - environmentGroup:
@@ -146,23 +147,27 @@ environmentGroups:
         displayName: CON-DEVELOPER-{ownerDisplayName}
     dataPolicy:
       name: GaC-Developers
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [developers]
       connectorGroups:
-        business:
-          - shared_commondataserviceforapps # Microsoft Dataverse
-          - shared_office365 # Office 365 Outlook
-          - shared_office365users
-          - shared_sharepointonline
-          - shared_teams
-          - shared_approvals
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: 'https://*.contoso.com/*'
-          classification: business
+          classification: nonBusiness
         - pattern: '*'
           classification: blocked
+    advancedConnectorPolicy:
+      environmentGroup: developers
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
   - environmentGroup:
       key: __group__-nonprod
       displayName: GaC __GROUP__ Non-Production
@@ -171,23 +176,27 @@ environmentGroups:
         profile: standard
     dataPolicy:
       name: GaC-__GROUP__-NonProd
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [__group__-nonprod]
       connectorGroups:
-        business:
-          - shared_commondataserviceforapps # Microsoft Dataverse
-          - shared_office365 # Office 365 Outlook
-          - shared_office365users
-          - shared_sharepointonline
-          - shared_teams
-          - shared_approvals
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: 'https://*.contoso.com/*'
-          classification: business
+          classification: nonBusiness
         - pattern: '*'
           classification: blocked
+    advancedConnectorPolicy:
+      environmentGroup: __group__-nonprod
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
   - environmentGroup:
       key: __group__-acc
       displayName: GaC __GROUP__ Acceptance
@@ -199,24 +208,17 @@ environmentGroups:
       backupRetentionDays: 14
     dataPolicy:
       name: GaC-__GROUP__-Acc
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [__group__-acc]
       connectorGroups:
-        business:
-          - shared_commondataserviceforapps
-          - shared_office365
-          - shared_office365users
-          - shared_sharepointonline
-          - shared_teams
-          - shared_approvals
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: 'https://*.contoso.com/*'
-          classification: business
+          classification: nonBusiness
         - pattern: '*'
           classification: blocked
-    # Also blocks the connectors that a DLP policy cannot block.
     advancedConnectorPolicy:
       environmentGroup: __group__-acc
       enforceAdvancedConnectorPoliciesOnly: false
@@ -236,21 +238,15 @@ environmentGroups:
       backupRetentionDays: 28
     dataPolicy:
       name: GaC-__GROUP__-Prod
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [__group__-prod]
       connectorGroups:
-        business:
-          - shared_commondataserviceforapps
-          - shared_office365
-          - shared_office365users
-          - shared_sharepointonline
-          - shared_teams
-          - shared_approvals
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: 'https://*.contoso.com/*'
-          classification: business
+          classification: nonBusiness
         - pattern: '*'
           classification: blocked
     advancedConnectorPolicy:

@@ -85,8 +85,11 @@ Apply stage would then run straight away.
      Only `eu-efta` stays inside the EU Data Boundary.
    - **A datacenter region**, such as `europe`, for a tenant that has it.
 3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox. It needs 1 GB of free Dataverse
-   storage. A [developer environment](environments.md#developer-environments) does not.
-4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
+   storage. A [developer environment](environments.md#developer-environments) does not. The sandbox is in the group of
+   `configuration/environment-groups/sandbox.yaml`, which makes it a Managed Environment. Everyone who runs an app there needs a
+   [premium licence](https://learn.microsoft.com/power-platform/admin/managed-environment-licensing).
+4. In `policies/advanced-connector-policies/sandbox.yaml`, set the connectors that can be used. In
+   `dlp/policies/sandbox-baseline.yaml`, set the URL patterns of your custom connectors. That file also blocks HTTP.
 5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that every
    [business line](business-lines.md) gets. You can do this later, but before you add the first one.
 6. Check the files with the product's script:
@@ -109,9 +112,10 @@ Apply stage would then run straight away.
 
 ## 8. Test the first change
 
-1. Open a pull request. The plan should show one environment and one DLP policy to add, and nothing to change or delete.
+1. Open a pull request. The plan should show an environment, its group with rules, and a DLP policy to add, and nothing to change or
+   delete.
 2. Merge it, read the plan again in `platform-provision` and approve.
-3. Check the environment and the policy in the Power Platform admin center.
+3. Check the environment, the rules of its group and the DLP policy in the Power Platform admin center.
 4. Run `platform-provision` once more. The plan should show no changes, and the Apply stage should be skipped.
 
 If step 2 fails while creating the environment, read the first point in [Limitations](../limitations.md).

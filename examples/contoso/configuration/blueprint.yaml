@@ -60,6 +60,8 @@ stages:
         membershipType: Members
         roles: [Basic User]
 
+# The connectors that can be used are in advancedConnectorPolicy. dataPolicy is for what that does not cover: HTTP and custom
+# connectors.
 environmentGroups:
   - environmentGroup:
       key: __group__-nonprod
@@ -69,17 +71,25 @@ environmentGroups:
         profile: standard
     dataPolicy:
       name: GaC-__GROUP__-NonProd
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [__group__-nonprod]
       connectorGroups:
-        business:
-          - '@set:m365-core'
-          - '@set:dataverse'
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: '*'
           classification: blocked
+    advancedConnectorPolicy:
+      environmentGroup: __group__-nonprod
+      enforceAdvancedConnectorPoliciesOnly: false
+      allowedConnectors:
+        - connector: shared_commondataserviceforapps
+        - connector: shared_office365
+        - connector: shared_office365users
+        - connector: shared_sharepointonline
+        - connector: shared_teams
+        - connector: shared_approvals
   - environmentGroup:
       key: __group__-prod
       displayName: GaC __GROUP__ Production
@@ -89,18 +99,15 @@ environmentGroups:
       backupRetentionDays: 28
     dataPolicy:
       name: GaC-__GROUP__-Prod
-      defaultClassification: blocked
+      defaultClassification: nonBusiness
       scope:
         type: OnlyEnvironments
         environmentGroups: [__group__-prod]
       connectorGroups:
-        business:
-          - '@set:m365-core'
-          - '@set:dataverse'
+        blocked: [Http, HttpRequestReceived, HttpWebhook]
       customConnectorPatterns:
         - pattern: '*'
           classification: blocked
-    # Also blocks the connectors that a DLP policy cannot block.
     advancedConnectorPolicy:
       environmentGroup: __group__-prod
       enforceAdvancedConnectorPoliciesOnly: false

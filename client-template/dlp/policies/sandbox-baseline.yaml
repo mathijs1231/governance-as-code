@@ -1,25 +1,19 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
-# Applies to the dev environment only, so the first apply does not touch the rest of the tenant.
+# Only what an advanced connector policy does not cover: HTTP and custom connectors. The connectors that can be used are in
+# policies/advanced-connector-policies/sandbox.yaml.
+# Applies to the group of the sandbox only, so the first apply does not touch the rest of the tenant.
 name: GaC-Sandbox-Baseline
-# Connectors that are not listed below.
+# Everything that is not listed below. The advanced connector policy decides about those.
 defaultClassification: nonBusiness
 scope:
   type: OnlyEnvironments
-  # Names of files in environments/, without .yaml
-  environments: [dev]
+  environmentGroups: [sandbox]
 connectorGroups:
-  business:
-    - shared_commondataserviceforapps # Microsoft Dataverse
-    - shared_office365 # Office 365 Outlook
-    - shared_sharepointonline # SharePoint
-    - shared_teams # Microsoft Teams
-  blocked:
-    - shared_dropbox
-    - shared_gmail
-    - shared_googledrive
+  # HTTP requests, and flows that start with one
+  blocked: [Http, HttpRequestReceived, HttpWebhook]
 # Checked in this order. The last pattern must be *, so that every custom connector is classified.
 customConnectorPatterns:
   - pattern: 'https://*.contoso.com/*'
-    classification: business
+    classification: nonBusiness
   - pattern: '*'
     classification: blocked

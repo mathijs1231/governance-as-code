@@ -42,11 +42,28 @@ run "client_template" {
   assert {
     condition = (
       length(powerplatform_tenant_settings.this) == 0 &&
-      length(powerplatform_environment_group.this) == 0 &&
+      keys(powerplatform_environment_group.this) == ["sandbox"] &&
       length(azuread_group.this) == 0 &&
       alltrue([for policy in powerplatform_data_loss_prevention_policy.this : policy.environment_type == "OnlyEnvironments"])
     )
     error_message = "The template must not change anything outside its own sandbox."
+  }
+
+  assert {
+    condition = (
+      length(powerplatform_environment_group_rule_set.this["sandbox"].rules.advanced_connector_policies.allowed_connectors) == 6 &&
+      powerplatform_environment_group_rule_set.this["sandbox"].rules.advanced_connector_policies_only.enabled == false
+    )
+    error_message = "The connectors that can be used must be in the advanced connector policy, next to the DLP policy."
+  }
+
+  assert {
+    condition = (
+      toset([for connector in powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].blocked_connectors : connector.id]) == toset(["Http", "HttpRequestReceived", "HttpWebhook"]) &&
+      length(powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].business_connectors) == 0 &&
+      length(powerplatform_data_loss_prevention_policy.this["sandbox-baseline"].non_business_connectors) == 0
+    )
+    error_message = "The DLP policy must only have the HTTP connectors, with their ids without a path."
   }
 
   assert {
