@@ -6,3 +6,4 @@ type: Sandbox
 domain: contoso-gac-dev
 # Object ID of the Entra group whose members can open the environment. All zeros means everyone.
 securityGroup: 00000000-0000-0000-0000-000000000000
+environmentGroup: sandbox

@@ -141,7 +141,7 @@ environmentSettings:
             (Read-Yaml $combined "policies/advanced-connector-policies/hr-$group.yaml").allowedConnectors.connector | Should -Not -Contain 'shared_azureblob'
             $connectors = (Read-Yaml $combined "dlp/policies/finance-$group.yaml").connectorGroups
             $connectors.Keys | Should -Be 'blocked' -Because 'one connector in business could not be used together with the others'
-            $connectors.blocked | Should -Be 'Http', 'HttpRequestReceived', 'HttpWebhook', 'shared_rss'
+            $connectors.blocked | Should -Be 'Http', 'HttpRequestReceived', 'HttpWebhook' -Because 'the advanced connector policy blocks shared_rss'
         }
         (Invoke-Check $client).Failed | Should -BeFalse
     }
@@ -152,6 +152,7 @@ environmentSettings:
         $blueprint = Join-Path $client 'configuration/blueprint.yaml'
         Edit-File $blueprint 'defaultClassification: nonBusiness' 'defaultClassification: blocked'
         Edit-File $blueprint 'blocked: [Http, HttpRequestReceived, HttpWebhook]' "nonBusiness: [shared_rss, shared_azureblob]`n        business: [shared_teams]"
+        Remove-ConnectorPolicy $client
 
         $combined = Get-Combined $client
         foreach ($group in 'nonprod', 'prod') {

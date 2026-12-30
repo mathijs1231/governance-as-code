@@ -63,7 +63,7 @@ production environments in all cases.
 
 | Path | Content |
 |---|---|
-| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox, one DLP policy, the blueprint for business lines and the pipelines |
+| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox with its group and policies, the blueprint for business lines and the pipelines |
 | [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
 | [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |

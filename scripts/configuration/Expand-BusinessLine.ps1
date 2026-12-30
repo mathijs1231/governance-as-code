@@ -79,14 +79,17 @@ function Read-BusinessLine {
 function Edit-LineConnector {
     param([object[]] $LineFiles, [string[]] $Allow, [string[]] $Block, [string] $Source)
 
-    foreach ($policy in $LineFiles | Where-Object Kind -EQ 'dataPolicy' | ForEach-Object Content) {
+    $withoutConnectorPolicy = @(($LineFiles | Where-Object Kind -EQ 'environmentGroup').Part | Where-Object { $_ -notin ($LineFiles | Where-Object Kind -EQ 'connectorPolicy').Part })
+    foreach ($file in $LineFiles | Where-Object Kind -EQ 'dataPolicy') {
+        $policy = $file.Content
         $classified = [ordered]@{}
         foreach ($class in 'business', 'nonBusiness', 'blocked') {
             $classified[$class] = @(Resolve-ConnectorSet $policy.connectorGroups[$class] $connectorSets | Where-Object { $_ -notin $Allow -and $_ -notin $Block })
         }
         # Without connectors in business, everything that is not blocked can be used together.
         if ($classified.business -or $policy.defaultClassification -eq 'blocked') { $classified.business += $Allow }
-        $classified.blocked += @($Block | Where-Object { -not (Test-UnblockableConnector $_) })
+        # An advanced connector policy blocks them already.
+        if ($file.Part -in $withoutConnectorPolicy) { $classified.blocked += @($Block | Where-Object { -not (Test-UnblockableConnector $_) }) }
         $policy.connectorGroups = [ordered]@{}
         foreach ($class in $classified.Keys | Where-Object { $classified[$_] }) { $policy.connectorGroups[$class] = @($classified[$class] | Select-Object -Unique) }
         foreach ($connector in $Block | Where-Object { $policy.connectorRules -and $policy.connectorRules.Contains($_) }) { $policy.connectorRules.Remove($connector) }
@@ -97,7 +100,6 @@ function Edit-LineConnector {
         $policy.allowedConnectors = $kept + @($Allow | Where-Object { $_ -notin $kept.connector } | ForEach-Object { [ordered]@{ connector = $_ } })
     }
 
-    $withoutConnectorPolicy = @(($LineFiles | Where-Object Kind -EQ 'environmentGroup').Part | Where-Object { $_ -notin ($LineFiles | Where-Object Kind -EQ 'connectorPolicy').Part })
     foreach ($connector in $Block | Where-Object { $withoutConnectorPolicy -and (Test-UnblockableConnector $_) }) {
         $problems.Add("${Source}: connector '$connector' cannot be blocked by a data policy. First give the group $($withoutConnectorPolicy -join ' and ') an advancedConnectorPolicy in configuration/blueprint.yaml.")
     }

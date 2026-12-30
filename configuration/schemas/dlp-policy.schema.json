@@ -20,7 +20,7 @@
       "type": "boolean"
     },
     "defaultClassification": {
-      "description": "Data group of every connector that is not listed, including new ones. With blocked, the ones that cannot be blocked are in nonBusiness.",
+      "description": "Data group of every connector that is not listed, including new ones.",
       "enum": ["business", "nonBusiness", "blocked"]
     },
     "scope": {
