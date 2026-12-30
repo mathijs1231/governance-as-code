@@ -67,8 +67,9 @@ if ($PackageDirectory) {
     if (-not $requests) { Write-Host 'No solution in this run has agentTests.'; return }
 } else {
     . (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
-    $settings = (Read-EnvironmentFile (Resolve-Path $ConfigurationRoot).Path)[$EnvironmentName]
-    if (-not $settings) { throw "There is no environment '$EnvironmentName' in environments/ or business-lines/." }
+    $files = Read-EnvironmentFile (Resolve-Path $ConfigurationRoot).Path
+    $settings = $files[$EnvironmentName]
+    if (-not $settings) { throw "There is no environment '$EnvironmentName' in environments/ or business-lines/. There is: $(($files.Keys | Sort-Object) -join ', ')." }
     # A question can make the agent do something, such as sending a message.
     if ($settings.stage -eq 'prod') { throw "$EnvironmentName is a production environment. Test the agent in another one." }
     $requests = @(@{

@@ -581,7 +581,7 @@ Describe 'Solutions' {
 
         It 'does not test by hand when <Name>' -ForEach @(
             @{ Name = 'the environment is production'; Change = @{ EnvironmentName = 'prod' }; Expected = 'prod is a production environment*' }
-            @{ Name = 'the environment does not exist'; Change = @{ EnvironmentName = 'other' }; Expected = "There is no environment 'other'*" }
+            @{ Name = 'the environment does not exist'; Change = @{ EnvironmentName = 'other' }; Expected = "There is no environment 'other'*There is: acc, dev, *" }
             @{ Name = 'the agent does not exist'; Change = @{ AgentName = "Help'desk" }; Expected = "dev has 0 agents with the name 'Help'desk', instead of one. It has: HR (con_hr), Helpdesk (con_helpdesk)." }
         ) {
             $request = @{ ConfigurationRoot = "$root/examples/contoso"; EnvironmentName = 'dev'; AgentName = 'Helpdesk'; TestSetName = 'Release check' }
