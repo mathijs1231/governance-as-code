@@ -155,7 +155,7 @@
           "description": "Unmanaged customizations.",
           "type": "object",
           "minProperties": 1,
-          "properties": { "IsLockdownOfUnmanagedCustomizationEnabled": { "description": "true: nobody can change something outside a managed solution.", "type": "boolean" } }
+          "properties": { "IsLockdownOfUnmanagedCustomizationEnabled": { "description": "true: nobody can change something outside a managed solution. Publishing an agent does not work then either.", "type": "boolean" } }
         }
       }
     },

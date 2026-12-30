@@ -32,7 +32,7 @@
         "required": ["agent", "testSet"],
         "properties": {
           "agent": { "description": "Schema name of the agent, which is the name of its folder in src/bots.", "type": "string", "minLength": 1 },
-          "testSet": { "description": "Name of the test set on the Evaluation page of the agent in TEST.", "type": "string", "minLength": 1 },
+          "testSet": { "description": "Name of the test set on the Evaluation page of the agent. Make it in DEV: it goes to TEST with the solution.", "type": "string", "minLength": 1 },
           "passRate": { "description": "Percentage of the test cases that has to pass. Default: 100.", "type": "integer", "minimum": 1, "maximum": 100 },
           "connectionId": {
             "description": "ID of the Copilot Studio connection in TEST whose user asks the questions. Without it, nobody is signed in.",

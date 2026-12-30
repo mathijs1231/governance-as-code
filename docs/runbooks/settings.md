@@ -205,7 +205,7 @@ through Microsoft's API, in a step of its own after Terraform:
       CopilotTranscripts:
         BlockTranscriptRecordingForCopilotStudio: true
       BlockUnmanagedCustomization:
-        IsLockdownOfUnmanagedCustomizationEnabled: true
+        IsLockdownOfUnmanagedCustomizationEnabled: false # true also stops deploy-solutions from publishing agents
       Sharing (AuthoringBot):
         CanShareWithSecurityGroups: excludeSharingToSecurityGroups
 ```

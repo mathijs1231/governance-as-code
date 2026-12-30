@@ -234,7 +234,7 @@ Describe 'Export-Settings.ps1' {
         $groups[2]['generativeAi']['bingSearch'] | Should -BeTrue
         $groups[2]['backupRetentionDays'] | Should -Be 28
         $groups[2]['otherRules'].Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CopilotEnablePrompts', 'Knowledge', 'Sharing (AuthoringBot)', 'Sharing (UsersBot)'
-        $groups[2]['otherRules']['BlockUnmanagedCustomization']['IsLockdownOfUnmanagedCustomizationEnabled'] | Should -BeTrue
+        $groups[2]['otherRules']['BlockUnmanagedCustomization']['IsLockdownOfUnmanagedCustomizationEnabled'] | Should -BeFalse -Because 'the file wins from the tenant'
         $groups[2]['otherRules']['CopilotEnablePrompts']['AiPromptsEnabled'] | Should -BeOfType [bool]
         $groups[2]['otherRules']['Knowledge']['Sites'][0]['Access'] | Should -Be 'Allow'
         $groups[2]['otherRules']['Sharing (UsersBot)']['MaximumShareLimit'] | Should -Be 5 -Because 'the file wins from the tenant'

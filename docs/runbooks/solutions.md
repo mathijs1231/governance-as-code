@@ -17,6 +17,9 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
   user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System Administrator in each of
   those environments.
 - Put the agent and everything it uses in one unmanaged solution in DEV.
+- Keep **Block unmanaged customizations** off in TEST, ACC and PROD when a solution has an agent. With that setting on, [an agent
+  cannot be published](https://learn.microsoft.com/power-platform/alm/block-unmanaged-customizations#known-limitations), so the
+  stage fails.
 
 ## Get solutions from DEV
 
@@ -115,10 +118,12 @@ Platform](https://learn.microsoft.com/power-platform/admin/programmability-authe
 pipelines has that role. So we do not know yet whether it works. If Copilot Studio refuses, the run says so before it asks
 a question, and before it costs anything.
 
-1. In Copilot Studio, open the agent in the **TEST** environment and make a [test
-   set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page, if it is
-   not there yet. A test set belongs to one agent in one environment. Run it there once, to see that the answers pass.
-2. Add the test set to `solutions/<name>/solution.yaml`:
+1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
+   set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
+   there once, to see that the answers pass.
+2. Export the solution with `export-solutions`. A test set is part of the agent and [goes to TEST with the
+   solution](https://microsoft.github.io/CopilotStudioSamples/testing/evaluation/EvalGateADO/), so do not make it in TEST itself.
+3. Add the test set to `solutions/<name>/solution.yaml`, in the pull request of the export:
 
    ```yaml
    agentTests:
@@ -127,11 +132,13 @@ a question, and before it costs anything.
        passRate: 90 # percentage of the test cases, 100 when you leave this out
    ```
 
-3. Merge the change. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
+4. Merge the pull request. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
    methods. For each one that fails, the log has the reason.
 
 Good to know:
 
+- **When the test set is not in TEST** after the deployment, the run says which ones are. In DEV, open the solution, select the
+  agent, choose **Advanced** > **Add required objects**, and export again.
 - **Each run costs Copilot Credits**, also after **Rerun failed jobs**. All tests together can take 45 minutes.
 - **Nobody is signed in** during the test. An agent that reads SharePoint or uses other connections then gives other answers than
   a user gets. To test as a user, make a Copilot Studio connection in TEST with a test account, and add [its
