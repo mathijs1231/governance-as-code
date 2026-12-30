@@ -276,6 +276,14 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`ndependsOn: [Shared]" }
         }
         @{
+            Name = 'a test for an agent that is not in the solution'; Expected = "x solutions/HelpdeskAgent/solution.yaml: agentTests has agent 'con_other', which is not in src/bots/*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'agent: con_helpdesk' 'agent: con_other' }
+        }
+        @{
+            Name = 'agent tests without a TEST environment'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: agentTests needs a test environment*'
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '' }
+        }
+        @{
             Name = 'solution settings that are not valid JSON'; Expected = 'x solutions/HelpdeskAgent/settings/prod.json: not valid JSON*'
             Change = { Set-Content solutions/HelpdeskAgent/settings/prod.json '{ "EnvironmentVariables": [' }
         }

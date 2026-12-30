@@ -92,7 +92,8 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |
 | Pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
-| Import and publish agents | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
+| Import, publish agents and check the result | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
+| Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Test stage | Starts tests in Copilot Studio, in TEST |
 
 The scripts use the [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) and not
 the Power Platform Build Tools, Microsoft's tasks for Azure DevOps. The CLI can use the service connection that is already
@@ -113,7 +114,7 @@ checks that by name, because Azure DevOps skips a stage, and does not fail it, w
 
 The pipelines use one Azure service connection with workload identity federation, so there is no stored secret. The same
 identity signs in to Power Platform and Microsoft Entra, imports the solutions, and signs in to Azure Storage if the state
-is kept there.
+is kept there. PROD can have [another service connection](runbooks/solutions.md#a-separate-identity-for-prod) for solutions.
 
 ## State
 

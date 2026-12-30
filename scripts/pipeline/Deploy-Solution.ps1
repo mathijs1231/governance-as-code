@@ -5,6 +5,9 @@
 .DESCRIPTION
     Runs from Azure Pipelines. Looks at every environment first, and changes nothing when one of them has a newer or an
     unmanaged version. A solution that already has this version is not imported again, so a stage can be repeated.
+    Afterwards it checks what the import does not report: agents that are not published and flows that are off make the
+    stage fail, so that later stages do not run. A connection reference without a connection gives a warning, because an
+    agent can also ask each user to sign in.
 .PARAMETER PackageDirectory
     The output of Build-Solution.ps1.
 #>
@@ -39,6 +42,7 @@ foreach ($solution in $solutions) {
     $installed[$solution.name] = [version]$current.version
 }
 
+$problems = [System.Collections.Generic.List[string]]::new()
 foreach ($solution in $solutions) {
     $target = $solution.environments.$Stage
     $url = $urls[$target.domain]
@@ -57,5 +61,32 @@ foreach ($solution in $solutions) {
         Write-Host "Imported $($solution.name) $($solution.version) in $($target.name)."
     }
     # Users keep the previous version of an agent until it is published.
-    foreach ($agent in $solution.agents) { pac copilot publish --environment $url --bot $agent | Write-Host }
+    foreach ($agent in $solution.agents) {
+        $result = pac copilot publish --environment $url --bot $agent
+        $result | Write-Host
+        # The CLI gives no error when publishing fails. Its last line is then Fail or Unknown.
+        if (-not ($result -match '^\s*Success\s*$')) { $problems.Add("Agent $agent is not published in $($target.name). Publish it in Copilot Studio to see why.") }
+    }
 }
+
+# --- Check what is in the environments now ---------------------------------------------------------------------------
+$tokens.Clear() # An import can take longer than the tokens from before it are valid.
+foreach ($solution in $solutions) {
+    $target = $solution.environments.$Stage
+    $url = $urls[$target.domain]
+    if ($solution.flows) {
+        $on = @(Read-ApiList "$url/api/data/v9.2/workflows?`$select=workflowid&`$filter=category eq 5 and statecode eq 1" $url | ForEach-Object workflowid)
+        foreach ($flow in $solution.flows | Where-Object id -NotIn $on) {
+            $problems.Add("Flow '$($flow.name)' is off in $($target.name). Check its connections and turn it on there.")
+        }
+    }
+    if ($solution.connectionReferences) {
+        $bound = @(Read-ApiList "$url/api/data/v9.2/connectionreferences?`$select=connectionreferencelogicalname&`$filter=connectionid ne null" $url |
+                ForEach-Object connectionreferencelogicalname)
+        foreach ($reference in $solution.connectionReferences | Where-Object { $_ -notin $bound }) {
+            Write-Host "##vso[task.logissue type=warning]$reference has no connection in $($target.name)."
+        }
+    }
+}
+if ($problems) { throw "The import is done, but not everything works. Correct this and rerun the failed job:`n$($problems -join "`n")" }
+Write-Host "All flows are on and all agents are published in $($Stage.ToUpperInvariant())."

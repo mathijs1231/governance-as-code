@@ -5,7 +5,7 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
 1. You start `export-solutions`. It gets the solutions from DEV, unpacks them and opens a pull request.
 2. `pr-validate` builds the solutions in the pull request and runs Microsoft's solution checker on them.
 3. After the merge, `deploy-solutions` builds them as managed solutions and deploys them to TEST straight away. Then it waits
-   for approval before ACC, and again before PROD.
+   for approval before ACC, and again before PROD. It can also [test the agents](#test-the-agents) in TEST.
 
 ## Before you start
 
@@ -13,6 +13,9 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
   a stage of a [business line](business-lines.md). `new-environments` adds them. For an environment that already exists, see
   step 9 of [Set up a client](bootstrap.md#9-add-the-rest).
 - Create both pipelines, as described in step 7 of [Set up a client](bootstrap.md#7-create-the-pipelines).
+- The app registration of the pipelines must be an [application
+  user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System Administrator in each of
+  those environments.
 - Put the agent and everything it uses in one unmanaged solution in DEV.
 
 ## Get solutions from DEV
@@ -54,8 +57,8 @@ The pull request lists every environment variable and connection reference, with
   ID](https://learn.microsoft.com/power-platform/alm/conn-ref-env-variables-build-tools#get-the-connection-reference-information).
   Then [share the
   connection](https://learn.microsoft.com/power-apps/maker/data-platform/create-connection-reference#share-connections-with-another-user-so-flows-can-be-enabled)
-  with the app registration of the pipelines. When `ConnectionId` is empty, the run gives a warning and goes on, and flows
-  that use the connection stay off.
+  with the app registration of the pipelines. When `ConnectionId` is empty, flows that use the connection stay off, and the
+  run stops after that stage. You can also choose the connection in the environment and then rerun the failed job.
 
 `pr-validate` lists what is still empty.
 
@@ -72,9 +75,6 @@ such a solution. Correct it in DEV and export again. The number of other issues 
 The full report is an artifact of the run, with a name that starts with `solution-check`. It is a SARIF file. There are [viewers
 for it](https://sarifweb.azurewebsites.net/), such as an extension for Visual Studio Code.
 
-The checker needs the same rights in DEV as the export: the app registration must be an application user there with the role
-System Administrator.
-
 ## Deploy
 
 A merge that changes a solution starts `deploy-solutions` for the solutions in that merge. TEST needs no approval, because
@@ -90,6 +90,8 @@ For each solution the pipeline:
 2. Stops if the environment has a newer version, or an unmanaged one.
 3. Imports the solution. For an existing solution this is an upgrade, which also removes what is no longer in it.
 4. Turns on the flows and publishes the agents.
+5. Checks the result. The stage fails when an agent is not published, or when a flow is off that was on in DEV. The log
+   names them. A connection reference without a connection gives a warning, because an agent can also ask each user to sign in.
 
 **Go back to an earlier version:** revert the pull request in Azure Repos and merge that. The old content then gets a new
 version number and goes through the same stages.
@@ -99,6 +101,67 @@ skipped. A change in the settings needs a new pull request and a new run.
 
 **Other approvers for production:** create another Azure DevOps environment with its own approval, and put its name in
 `prodApprovalEnvironment` in `variables.yml`. ACC has such a line too.
+
+## Test the agents
+
+`deploy-solutions` can ask an agent in TEST a fixed set of questions, and only go on to ACC when enough answers are good. It uses
+the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
+
+**Try this with one small test set first.** Microsoft [describes this for a signed-in
+user](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-rest-api#prerequisites), and [writes that
+there is no way in for an app](https://microsoft.github.io/mcscatblog/posts/copilot-studio-eval-gate-azure-devops/). The same
+service does accept [apps with a role in Power
+Platform](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2), and the app registration of the
+pipelines has that role. So we do not know yet whether it works. If Copilot Studio refuses, the run says so before it asks
+a question, and before it costs anything.
+
+1. In Copilot Studio, open the agent in the **TEST** environment and make a [test
+   set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page, if it is
+   not there yet. A test set belongs to one agent in one environment. Run it there once, to see that the answers pass.
+2. Add the test set to `solutions/<name>/solution.yaml`:
+
+   ```yaml
+   agentTests:
+     - agent: con_helpdesk # the folder in src/bots
+       testSet: Release check
+       passRate: 90 # percentage of the test cases, 100 when you leave this out
+   ```
+
+3. Merge the change. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
+   methods. For each one that fails, the log has the reason.
+
+Good to know:
+
+- **Each run costs Copilot Credits**, also after **Rerun failed jobs**. All tests together can take 45 minutes.
+- **Nobody is signed in** during the test. An agent that reads SharePoint or uses other connections then gives other answers than
+  a user gets. To test as a user, make a Copilot Studio connection in TEST with a test account, and add [its
+  ID](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-automate-tools#find-the-copilot-studio-connection-id)
+  as `connectionId`. The data policy of TEST has to allow that connector.
+- **Agents with manual authentication** cannot be tested this way, and neither can agents that do not use the [standard
+  harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
+- **The answers themselves** are not in Copilot Studio for you, because only the one who starts a test can see them. Run
+  the test set yourself to read them.
+
+**When Copilot Studio refuses the service connection,** share the agent in TEST with the app registration, with the role [Agent
+viewer](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#share-evaluations-using-the-agent-viewer-role),
+and rerun the failed job. If that does not help, remove `agentTests` and run the test set yourself before you approve ACC.
+
+## A separate identity for PROD
+
+All stages use the same app registration, and so do the checks of a pull request. You can use another one for PROD, which only
+`deploy-solutions` on `main` may use.
+
+1. Repeat [step 2 of Set up a client](bootstrap.md#2-create-the-service-connection) with the name `governance-as-code-prod`. Skip the
+   permissions for Microsoft Graph and the role for environment groups.
+2. Make the new app registration an application user with the role System Administrator in PROD, with
+   `configuration/security/app-users.yaml`, and share the connections in PROD with it.
+3. In the new service connection, allow only the pipeline `deploy-solutions`. Under **Approvals and checks**, add [Branch
+   control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control). Allow `refs/heads/main` and the
+   `ref` of the product in the pipeline file, such as `refs/tags/v0.1.0`, because the check looks at both repositories.
+4. Put its name in `prodServiceConnection` in `variables.yml`.
+
+This does not take rights away from the first app registration. It stays an administrator of the whole tenant, because Terraform
+manages the PROD environment too.
 
 ## What you still do by hand
 

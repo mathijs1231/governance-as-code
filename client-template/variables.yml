@@ -3,6 +3,8 @@
 variables:
   # Azure Resource Manager service connection that uses workload identity federation
   azureServiceConnection: governance-as-code
+  # The one that deploy-solutions uses for PROD. It can be another one, for an app registration that only deploys there.
+  prodServiceConnection: governance-as-code
   # Azure DevOps environment with the approval check
   approvalEnvironment: governance-as-code
   # The same for ACC and PROD in deploy-solutions. TEST has no approval. Give a stage its own Azure DevOps environment

@@ -46,7 +46,7 @@ YAML files kept their folders and most of their fields.
 
 These parts have no Terraform resource or belong to releases of agents:
 
-- Agent manifests, and tests after a deployment, such as conversation tests
+- Agent manifests. Conversation tests are now test sets in Copilot Studio, see [Test the agents](runbooks/solutions.md#test-the-agents)
 - Custom connectors
 - The form that requests a personal sandbox with an end date. `new-developer-environment` creates a developer
   environment for one person, but does not ask for a date

@@ -6,7 +6,7 @@
     Has no access to the tenant. Writes to OutputDirectory:
       <name>.zip            the managed solution, with the number of the run as the last part of its version
       <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
-      solutions.json        the solutions in the order to import them, with their agents, DEV environment and environments
+      solutions.json        the solutions in the order to import them, with their environments and what to check after the import
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
     first stage where one is missing, with a warning for each. Sets the output variables test, acc and prod to true or false.
 .PARAMETER ConfigurationRoot
@@ -97,17 +97,25 @@ $built = @(foreach ($name in $ordered) {
                 $missing[$stage] += @("${file}: environment variable $($variable.SchemaName) has no value.")
             }
             foreach ($reference in $required.ConnectionReferences | Where-Object LogicalName -NotIn $connections.LogicalName) {
-                Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off until someone chooses one in the environment."
+                Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off, and the run stops there, until someone chooses one in the environment."
             }
             [ordered]@{ EnvironmentVariables = $variables; ConnectionReferences = $connections } | ConvertTo-Json -Depth 5 | Set-Content "$output/$name.$stage.json"
             $environments[$stage] = [ordered]@{ name = $environment; domain = $environmentFiles[$environment].domain }
         }
+        # Category 5 is a cloud flow. One that is off in DEV may stay off.
+        $flows = Get-ChildItem "$folder/src/Workflows" -Filter *.data.xml -File -ErrorAction Ignore | ForEach-Object {
+            $flow = ([xml](Get-Content $_ -Raw)).Workflow
+            if ($flow.Category -eq '5' -and $flow.StateCode -eq '1') { [ordered]@{ id = $flow.WorkflowId.Trim('{}'); name = $flow.GetAttribute('Name') } }
+        }
         [ordered]@{
-            name         = $name
-            version      = $xml.ImportExportXml.SolutionManifest.Version
-            source       = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
-            agents       = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
-            environments = $environments
+            name                 = $name
+            version              = $xml.ImportExportXml.SolutionManifest.Version
+            source               = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
+            agents               = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
+            flows                = @($flows)
+            connectionReferences = @($required.ConnectionReferences | ForEach-Object LogicalName)
+            agentTests           = @($definitions[$name].agentTests | Where-Object { $_ })
+            environments         = $environments
         }
     })
 ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"

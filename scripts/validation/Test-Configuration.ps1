@@ -384,6 +384,10 @@ foreach ($name in $solutions.Keys) {
     foreach ($dependency in $solutions[$name].dependsOn | Where-Object { $_ -and $_ -cnotin $solutions.Keys }) {
         $problems.Add("${file}: dependsOn '$dependency' has no folder in solutions/.")
     }
+    foreach ($test in $solutions[$name].agentTests | Where-Object { $_ }) {
+        if (-not (Test-Path (Join-Path $repository "solutions/$name/src/bots/$($test.agent)"))) { $problems.Add("${file}: agentTests has agent '$($test.agent)', which is not in src/bots/.") }
+        if (-not $solutions[$name].environments.test) { $problems.Add("${file}: agentTests needs a test environment, because the tests run there.") }
+    }
     foreach ($stage in $solutions[$name].environments.Keys) {
         $target = $solutions[$name].environments[$stage]
         if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' is not in environments/ or business-lines/."); continue }

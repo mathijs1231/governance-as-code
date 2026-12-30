@@ -32,8 +32,11 @@ simulated providers or without a sign-in:
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
 - **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
-  agent, a flow and settings. The sign-in, the export, the solution checker, the import and publishing an agent have not run.
+  agent, a flow and settings. The sign-in, the export, the solution checker, the import, publishing an agent and the check
+  after it have not run.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
+- **Testing agents.** Microsoft documents this for signed-in users only, so Copilot Studio may refuse the service connection. See
+  [Test the agents](runbooks/solutions.md#test-the-agents).
 
 ## Known risks
 

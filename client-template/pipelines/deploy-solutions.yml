@@ -39,5 +39,6 @@ stages:
   - template: templates/stages/deploy-solutions.yml@product
     parameters:
       azureServiceConnection: ${{ variables.azureServiceConnection }}
+      prodServiceConnection: ${{ variables.prodServiceConnection }}
       accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
       prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}

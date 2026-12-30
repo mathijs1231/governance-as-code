@@ -45,7 +45,8 @@ or only some of them. `new-developer-environment` has a shorter form, for a deve
 
 Start the `export-solutions` pipeline with the names of one or more solutions. It gets them from DEV, unpacks them and opens a
 pull request, where `pr-validate` builds them and runs the solution checker. After the merge, `deploy-solutions` deploys them to
-TEST, and then to ACC and PROD with an approval before each.
+TEST, and then to ACC and PROD with an approval before each. It checks that flows are on and agents are published, and can test
+the agents in TEST.
 [Export and deploy solutions](docs/runbooks/solutions.md) explains the steps.
 
 ## See and change all settings

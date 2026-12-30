@@ -1,4 +1,5 @@
-# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage. Uses the files of the Build stage, not the repository.
+# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage, and in TEST also the tests of the agents. Uses the files of the
+# Build stage, not the repository.
 parameters:
   - name: stage
     type: string
@@ -17,6 +18,7 @@ steps:
     inputs:
       azureSubscription: ${{ parameters.azureServiceConnection }}
       addSpnToEnvironment: true
+      keepAzSessionActive: true # an import can take longer than the sign-in is valid
       scriptType: pscore
       scriptLocation: scriptPath
       scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
@@ -24,3 +26,13 @@ steps:
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - ${{ if eq(parameters.stage, 'test') }}:
+      # A task of its own, so that the run shows whether the deployment or a test failed.
+      - task: AzureCLI@2
+        displayName: Test the agents
+        inputs:
+          azureSubscription: ${{ parameters.azureServiceConnection }}
+          scriptType: pscore
+          scriptLocation: scriptPath
+          scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
+          arguments: -PackageDirectory $(Pipeline.Workspace)/solutions

@@ -50,6 +50,7 @@ Describe 'Solutions' {
                     Compress-Archive "TestDrive:/$name.sarif" (Join-Path $option['--outputDirectory'] "$name.zip")
                     $global:checkerResult[$name] ?? @('Critical High Medium Low Informational', '       0    3     12   0             1')
                 }
+                'copilot publish' { '....'; "Published. $($option['--bot'])"; $global:publishResult }
             }
         }
 
@@ -75,6 +76,14 @@ Describe 'Solutions' {
             git -C $Client push --quiet origin main 2>$null
         }
 
+        # Adds a flow to a solution, in the form in which the Power Platform CLI unpacks it.
+        function Add-Flow {
+            param([string] $Client, [string] $Solution, [string] $Name, [string] $Id, [int] $State = 1)
+
+            $folder = New-Item "$Client/solutions/$Solution/src/Workflows" -ItemType Directory -Force
+            "<Workflow WorkflowId=`"{$Id}`" Name=`"$Name`"><Category>5</Category><StateCode>$State</StateCode></Workflow>" | Set-Content "$folder/$Name-$Id.json.data.xml"
+        }
+
         # Adds a copy of the example under another name.
         function Add-Solution {
             param([string] $Client, [string] $Name, [string] $Definition)
@@ -97,20 +106,23 @@ Describe 'Solutions' {
     AfterAll {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
         Remove-Item function:global:az, function:global:pac
-        Remove-Variable pacCalls, exportedSource, checkerResult -Scope Global
+        Remove-Variable pacCalls, exportedSource, checkerResult, publishResult -Scope Global
     }
 
     BeforeEach {
         $global:pacCalls = [System.Collections.Generic.List[string]]::new()
         $global:exportedSource = $example
         $global:checkerResult = @{}
+        $global:publishResult = 'Success'
         $script:versionInTenant = @{}
+        $script:flowsOn = @('aaaaaaaa-0000-0000-0000-000000000001')
+        $script:connected = @('con_sharepoint_1')
         Mock Invoke-RestMethod { @{ pullRequestId = 12 } } -ParameterFilter { $Uri -like '*/pullrequests?*' }
         Mock Invoke-RestMethod {
             # Two pages, to check that both are read.
             $second = "$Uri" -like '*page=2'
             $names = $second ? @('agents-test', 'agents-acc', 'agents-prod') : @('agents-dev', 'finance-dev')
-            $page = @{ value = @($names | ForEach-Object { @{ properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-$_"; instanceUrl = "https://$($_ -replace '^agents-').crm4.dynamics.com/" } } } }) }
+            $page = @{ value = @($names | ForEach-Object { @{ name = "id-$_"; properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-$_"; instanceUrl = "https://$($_ -replace '^agents-').crm4.dynamics.com/" } } } }) }
             if (-not $second) { $page.nextLink = "$Uri&page=2" }
             [pscustomobject]$page
         } -ParameterFilter { "$Uri" -like 'https://api.bap.microsoft.com/*' }
@@ -118,6 +130,8 @@ Describe 'Solutions' {
             $name = [regex]::Match([uri]::UnescapeDataString("$Uri"), "uniquename eq '(\w+)'").Groups[1].Value
             @{ value = @($versionInTenant[$name] | Where-Object { $_ }) }
         } -ParameterFilter { "$Uri" -like '*/api/data/v9.2/solutions*' }
+        Mock Invoke-RestMethod { @{ value = @($flowsOn | ForEach-Object { @{ workflowid = $_ } }) } } -ParameterFilter { "$Uri" -like '*/api/data/v9.2/workflows*statecode eq 1' }
+        Mock Invoke-RestMethod { @{ value = @($connected | ForEach-Object { @{ connectionreferencelogicalname = $_ } }) } } -ParameterFilter { "$Uri" -like '*/api/data/v9.2/connectionreferences*connectionid ne null' }
     }
 
     Context 'Connect-PowerPlatform.ps1' {
@@ -378,6 +392,8 @@ Describe 'Solutions' {
         BeforeAll {
             $client = New-ClientRepository
             Add-Solution $client Agent "environments: { dev: dev, test: test }`ndependsOn: [HelpdeskAgent]"
+            Add-Flow $client HelpdeskAgent Notify 'aaaaaaaa-0000-0000-0000-000000000001'
+            Add-Flow $client HelpdeskAgent Archive 'aaaaaaaa-0000-0000-0000-000000000002' -State 0
             $script:package = Join-Path $TestDrive ([guid]::NewGuid())
             $global:pacCalls = [System.Collections.Generic.List[string]]::new()
             & "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution Agent, HelpdeskAgent 6>$null
@@ -412,6 +428,131 @@ Describe 'Solutions' {
             $versionInTenant.Agent = $Version
             { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
             $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Check after a deployment' {
+        BeforeAll {
+            $client = New-ClientRepository
+            Add-Flow $client HelpdeskAgent Notify 'aaaaaaaa-0000-0000-0000-000000000001'
+            Add-Flow $client HelpdeskAgent Archive 'aaaaaaaa-0000-0000-0000-000000000002' -State 0
+            $script:package = Join-Path $TestDrive ([guid]::NewGuid())
+            $global:pacCalls = [System.Collections.Generic.List[string]]::new()
+            & "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution HelpdeskAgent 6>$null
+        }
+
+        It 'only looks at flows that are on in DEV' {
+            (Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json).flows.name | Should -Be 'Notify'
+            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -Be 'All flows are on and all agents are published in TEST.'
+            $log | Should -Not -BeLike '*type=warning*'
+        }
+
+        It 'warns about a connection reference without a connection, because an agent can ask each user to sign in' {
+            $script:connected = @()
+            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
+            $log | Should -Contain '##vso[task.logissue type=warning]con_sharepoint_1 has no connection in test.'
+        }
+
+        It 'fails after the import when <Name>' -ForEach @(
+            @{ Name = 'a flow is off'; Change = { $script:flowsOn = @() }; Expected = "*Flow 'Notify' is off in test*" }
+            @{ Name = 'publishing an agent fails'; Change = { $global:publishResult = 'Fail' }; Expected = '*Agent con_helpdesk is not published in test*' }
+            @{ Name = 'publishing an agent has no result'; Change = { $global:publishResult = 'Unknown' }; Expected = '*Agent con_helpdesk is not published in test*' }
+        ) {
+            . $Change
+            { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
+            $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -HaveCount 1
+        }
+    }
+
+    Context 'Test-Agent.ps1' {
+        BeforeAll {
+            $script:package = New-Item (Join-Path $TestDrive ([guid]::NewGuid())) -ItemType Directory
+
+            function New-TestCase {
+                param([string[]] $Status)
+
+                @{ testCaseId = "$([guid]::NewGuid())"; metricsResults = @($Status | ForEach-Object { @{ type = 'CompareMeaning'; result = @{ status = $_; aiResultReason = "Not what was`nexpected ###vso[task.complete]" } } }) }
+            }
+
+            function Set-Package {
+                param([hashtable[]] $Test)
+
+                ConvertTo-Json -Depth 5 -InputObject @(@{ name = 'HelpdeskAgent'; version = '1.2.0.77'; agentTests = @($Test); environments = @{ test = @{ name = 'test'; domain = 'contoso-agents-test' } } }) |
+                    Set-Content "$package/solutions.json"
+            }
+        }
+
+        BeforeEach {
+            Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check'; passRate = 75 }
+            $script:evaluationRun = @{ state = 'Completed'; totalTestCases = 4; testCasesResults = @((New-TestCase Pass, Pass), (New-TestCase Pass), (New-TestCase Pass), (New-TestCase Pass, Fail)) }
+            $script:states = [System.Collections.Generic.Queue[string]]::new([string[]]('Queued', 'InProgress'))
+            $script:refused = $null
+            $script:started = [System.Collections.Generic.List[object]]::new()
+            Mock Start-Sleep {}
+            Mock Invoke-RestMethod { @{ value = @(@{ botid = 'bot-id' }) } } -ParameterFilter { "$Uri" -like "https://test.crm4.dynamics.com/api/data/v9.2/bots*schemaname eq 'con_helpdesk'" }
+            Mock Invoke-RestMethod {
+                $path = "$Uri" -replace '^.*/copilotstudio/environments/id-agents-test/bots/bot-id/api/makerevaluation/' -replace '\?api-version=2024-10-01$'
+                if ($path -eq $refused) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Forbidden', [System.Net.Http.HttpResponseMessage]::new('Forbidden')) }
+                switch ($path) {
+                    'testsets' {
+                        return @{ value = @(
+                                @{ id = 'set-1'; displayName = 'Release check'; state = 'Active' }, @{ id = 'set-2'; displayName = 'Release check'; state = 'Draft' }
+                                @{ id = 'set-3'; displayName = 'Safety'; state = 'Active' })
+                        }
+                    }
+                    'testsets/set-1/run' { $started.Add(($Body | ConvertFrom-Json)); return @{ runId = 'run-1' } }
+                    'testruns/run-1' { return $states.Count ? @{ state = $states.Dequeue() } : $evaluationRun }
+                }
+                throw "Unexpected call to $Uri"
+            } -ParameterFilter { "$Uri" -like 'https://api.powerplatform.com/*' }
+        }
+
+        It 'tests the published agent, waits for the result and passes when enough answers are good' {
+            $log = & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -Be 'con_helpdesk, Release check: 3 of 4 test cases passed (75%), and 75% is needed. State: Completed.'
+            $log | Where-Object { $_ -like 'FAILED*' } | Should -HaveCount 1
+            $log | Where-Object { $_ -like '  *' } | Should -Be '  CompareMeaning Fail: Not what was expected #vso[task.complete]'
+            $started | Should -HaveCount 1
+            $started[0].runOnPublishedBot | Should -BeTrue
+            $started[0].psobject.Properties.Name | Should -Not -Contain 'mcsConnectionId'
+            Should -Invoke Start-Sleep -Times 3 -Exactly
+        }
+
+        It 'asks the questions as the user of the connection' {
+            Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check'; passRate = 75; connectionId = 'connection-of-a-test-user' }
+            & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null
+            $started[0].mcsConnectionId | Should -Be 'connection-of-a-test-user'
+        }
+
+        It 'fails when <Name>' -ForEach @(
+            @{ Name = 'too few answers are good'; Change = { Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check' } }; Expected = 'These tests did not pass: con_helpdesk, Release check.*' }
+            @{ Name = 'a test case has no result'; Change = { $evaluationRun.testCasesResults[0] = @{ testCaseId = 'x'; metricsResults = @() } }; Expected = 'These tests did not pass*' }
+            @{ Name = 'a result has no status'; Change = { $evaluationRun.testCasesResults[0] = New-TestCase $null }; Expected = 'These tests did not pass*' }
+            @{ Name = 'the evaluation breaks off'; Change = { $evaluationRun.state = 'Failed' }; Expected = 'These tests did not pass*' }
+            @{ Name = 'the test set is empty'; Change = { $script:evaluationRun = @{ state = 'Completed'; totalTestCases = 0; testCasesResults = @() } }; Expected = 'These tests did not pass*' }
+            @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio does not let the service connection test this agent*' }
+        ) {
+            . $Change
+            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw $Expected
+        }
+
+        It 'starts nothing when <Name>' -ForEach @(
+            @{ Name = 'Copilot Studio refuses the service connection'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio does not let the service connection test this agent*' }
+            @{
+                Name = 'one of the test sets does not exist'; Expected = "con_helpdesk has 0 active test sets with the name 'Other' in test*It has: Release check, Safety."
+                Change = { Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check' }, @{ agent = 'con_helpdesk'; testSet = 'Other' } }
+            }
+        ) {
+            . $Change
+            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw $Expected
+            $started | Should -BeNullOrEmpty
+        }
+
+        It 'does not sign in when no solution has tests' {
+            Set-Package
+            & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>&1 | Should -Be 'No solution in this run has agentTests.'
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly
         }
     }
 
@@ -457,6 +598,21 @@ Describe 'Solutions' {
         It 'deploys to TEST without approval' {
             $jobs = ($stages | Where-Object { $_['stage'] -eq 'Test' })['jobs']
             $jobs | Where-Object { $_.Contains('deployment') -or $_.Contains('environment') } | Should -BeNullOrEmpty
+        }
+
+        It 'uses the service connection for production only in PROD' {
+            foreach ($stage in $stages) {
+                $connection = $stage['stage'] -eq 'Prod' ? 'prodServiceConnection' : 'azureServiceConnection'
+                $steps = $stage['jobs'][0]['steps'] ?? $stage['jobs'][0]['strategy']['runOnce']['deploy']['steps']
+                $steps[0]['parameters']['azureServiceConnection'] | Should -Be "`${{ parameters.$connection }}"
+            }
+        }
+
+        It 'tests the agents only in TEST, after the deployment' {
+            $steps = (Get-Content (Join-Path $root 'templates/steps/deploy-solutions.yml') -Raw | ConvertFrom-Yaml)['steps']
+            $steps[-2]['inputs']['scriptPath'] | Should -BeLike '*/Deploy-Solution.ps1'
+            $steps[-1].Keys | Should -Be "`${{ if eq(parameters.stage, 'test') }}"
+            @($steps[-1].Values)[0][0]['inputs']['scriptPath'] | Should -BeLike '*/Test-Agent.ps1'
         }
 
         It 'deploys to ACC and PROD only through an environment that can require approval' {

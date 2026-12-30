@@ -4,9 +4,12 @@
 #
 # A stage only runs when the stages before it succeeded, or have no solution to deploy. The conditions check that by
 # name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
+# PROD can have a service connection of its own. docs/runbooks/solutions.md explains how to make one.
 # Runs wait for each other, because an environment accepts one import at a time.
 parameters:
   - name: azureServiceConnection
+    type: string
+  - name: prodServiceConnection
     type: string
   - name: accApprovalEnvironment
     type: string
@@ -89,4 +92,4 @@ stages:
                 - template: ../steps/deploy-solutions.yml
                   parameters:
                     stage: prod
-                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+                    azureServiceConnection: ${{ parameters.prodServiceConnection }}

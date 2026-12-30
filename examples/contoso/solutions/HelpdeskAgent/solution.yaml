@@ -5,3 +5,8 @@ environments:
   test: test
   acc: acc
   prod: prod
+# Test sets that the agent has to pass in TEST before the solution goes on to ACC.
+agentTests:
+  - agent: con_helpdesk
+    testSet: Release check
+    passRate: 90
