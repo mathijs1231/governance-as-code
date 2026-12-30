@@ -490,15 +490,17 @@ Describe 'Solutions' {
             $script:refused = $null
             $script:started = [System.Collections.Generic.List[object]]::new()
             Mock Start-Sleep {}
-            Mock Invoke-RestMethod { @{ value = @(@{ botid = 'bot-id' }) } } -ParameterFilter { "$Uri" -like "https://test.crm4.dynamics.com/api/data/v9.2/bots*schemaname eq 'con_helpdesk'" }
             Mock Invoke-RestMethod {
-                $path = "$Uri" -replace '^.*/copilotstudio/environments/id-agents-test/bots/bot-id/api/makerevaluation/' -replace '\?api-version=2024-10-01$'
+                @{ value = @(@{ botid = 'other-id'; name = 'HR'; schemaname = 'con_hr' }, @{ botid = 'bot-id'; name = 'Helpdesk'; schemaname = 'con_helpdesk' }) }
+            } -ParameterFilter { "$Uri" -match '^https://(test|dev)\.crm4\.dynamics\.com/api/data/v9\.2/bots\?' }
+            Mock Invoke-RestMethod {
+                $path = "$Uri" -replace '^.*/copilotstudio/environments/id-agents-(test|dev)/bots/bot-id/api/makerevaluation/' -replace '\?api-version=2024-10-01$'
                 if ($path -eq $refused) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Forbidden', [System.Net.Http.HttpResponseMessage]::new('Forbidden')) }
                 switch ($path) {
                     'testsets' {
                         return @{ value = @(
-                                @{ id = 'set-1'; displayName = 'Release check'; state = 'Active' }, @{ id = 'set-2'; displayName = 'Release check'; state = 'Draft' }
-                                @{ id = 'set-3'; displayName = 'Safety'; state = 'Active' })
+                                @{ id = 'set-1'; displayName = 'Release check'; state = 'Active'; totalTestCases = 4 }, @{ id = 'set-2'; displayName = 'Release check'; state = 'Draft' }
+                                @{ id = 'set-3'; displayName = 'Safety'; state = 'Active'; totalTestCases = 9 })
                         }
                     }
                     'testsets/set-1/run' { $started.Add(($Body | ConvertFrom-Json)); return @{ runId = 'run-1' } }
@@ -555,6 +557,37 @@ Describe 'Solutions' {
             } -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
             { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw '*Unavailable*'
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
+        }
+
+        It 'lists the test sets of an agent in DEV without starting one' {
+            $log = & "$scripts/Test-Agent.ps1" -ConfigurationRoot "$root/examples/contoso" -EnvironmentName dev -AgentName Helpdesk 6>&1 | ForEach-Object { "$_" }
+            $log | Should -Be 'The service connection can read the test sets of Helpdesk in dev. There are 2:', '  Release check (4 test cases)', '  Safety (9 test cases)'
+            $started | Should -BeNullOrEmpty
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { "$Uri" -like '*id-agents-test/bots*' }
+        }
+
+        It 'tests the <Version> of one agent in DEV' -ForEach @(
+            @{ Version = 'draft'; Option = @{}; Published = $false }
+            @{ Version = 'published version'; Option = @{ Published = $true; ConnectionId = 'connection-of-a-test-user' }; Published = $true }
+        ) {
+            $evaluationRun.testCasesResults[3] = New-TestCase Pass
+            $log = & "$scripts/Test-Agent.ps1" -ConfigurationRoot "$root/examples/contoso" -EnvironmentName dev -AgentName con_helpdesk -TestSetName 'Release check' @Option 6>&1 |
+                ForEach-Object { "$_" }
+            $log[-1] | Should -Be 'con_helpdesk, Release check: 4 of 4 test cases passed (100%), and 100% is needed. State: Completed.'
+            $started | Should -HaveCount 1
+            $started[0].runOnPublishedBot | Should -Be $Published
+            $started[0].mcsConnectionId | Should -Be $Option['ConnectionId']
+        }
+
+        It 'does not test by hand when <Name>' -ForEach @(
+            @{ Name = 'the environment is production'; Change = @{ EnvironmentName = 'prod' }; Expected = 'prod is a production environment*' }
+            @{ Name = 'the environment does not exist'; Change = @{ EnvironmentName = 'other' }; Expected = "There is no environment 'other'*" }
+            @{ Name = 'the agent does not exist'; Change = @{ AgentName = "Help'desk" }; Expected = "dev has 0 agents with the name 'Help'desk', instead of one. It has: HR (con_hr), Helpdesk (con_helpdesk)." }
+        ) {
+            $request = @{ ConfigurationRoot = "$root/examples/contoso"; EnvironmentName = 'dev'; AgentName = 'Helpdesk'; TestSetName = 'Release check' }
+            foreach ($key in $Change.Keys) { $request[$key] = $Change[$key] }
+            { & "$scripts/Test-Agent.ps1" @request 6>$null } | Should -Throw $Expected
+            $started | Should -BeNullOrEmpty
         }
 
         It 'does not sign in when no solution has tests' {

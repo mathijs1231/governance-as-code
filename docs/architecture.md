@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, seven short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, eight short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -94,6 +94,7 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
 | Import, publish agents and check the result | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
 | Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Test stage | Starts tests in Copilot Studio, in TEST |
+| Test one agent by hand | `Test-Agent.ps1` in `test-agent` | Starts a test in Copilot Studio, not in production |
 
 The scripts use the [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) and not
 the Power Platform Build Tools, Microsoft's tasks for Azure DevOps. The CLI can use the service connection that is already

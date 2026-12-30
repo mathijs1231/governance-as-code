@@ -110,7 +110,7 @@ skipped. A change in the settings needs a new pull request and a new run.
 `deploy-solutions` can ask an agent in TEST a fixed set of questions, and only go on to ACC when enough answers are good. It uses
 the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
 
-**Try this with one small test set first.** Microsoft [describes this for a signed-in
+**Try this in DEV first**, with the [`test-agent` pipeline](#try-it-in-dev). Microsoft [describes this for a signed-in
 user](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-rest-api#prerequisites), and [writes that
 there is no way in for an app](https://microsoft.github.io/mcscatblog/posts/copilot-studio-eval-gate-azure-devops/). The same
 service does accept [apps with a role in Power
@@ -120,7 +120,7 @@ a question, and before it costs anything.
 
 1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
    set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
-   there once, to see that the answers pass.
+   there once, to see that the answers pass, or use the `test-agent` pipeline.
 2. Export the solution with `export-solutions`. A test set is part of the agent and [goes to TEST with the
    solution](https://microsoft.github.io/CopilotStudioSamples/testing/evaluation/EvalGateADO/), so do not make it in TEST itself.
 3. Add the test set to `solutions/<name>/solution.yaml`, in the pull request of the export:
@@ -135,7 +135,20 @@ a question, and before it costs anything.
 4. Merge the pull request. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
    methods. For each one that fails, the log has the reason.
 
-Good to know:
+### Try it in DEV
+
+The `test-agent` pipeline runs one test set with the same service connection, without a deployment. Choose **Run pipeline**:
+
+1. Fill in the environment, such as `dev`, and the name of the agent. Leave the test set on `only list them`. The run then lists
+   the test sets of the agent, which costs nothing. If it fails with *Copilot Studio does not let the service connection test this
+   agent*, see [the end of this section](#when-copilot-studio-refuses-the-service-connection).
+2. Run it again with the name of a small test set. That tests the draft of the agent, unless you choose the published version. The
+   service connection works when the log has a line for each test case, also when the run fails because an answer is not good.
+
+The app registration must be an application user with the role System Administrator in that environment, like for an export. The
+pipeline refuses production, because a question can make the agent do something, such as sending a message.
+
+### Good to know
 
 - **When the test set is not in TEST** after the deployment, the run says which ones are. In DEV, open the solution, select the
   agent, choose **Advanced** > **Add required objects**, and export again.
@@ -149,9 +162,13 @@ Good to know:
 - **The answers themselves** are not in Copilot Studio for you, because only the one who starts a test can see them. Run
   the test set yourself to read them.
 
-**When Copilot Studio refuses the service connection,** share the agent in TEST with the app registration, with the role [Agent
+### When Copilot Studio refuses the service connection
+
+First check that the app registration has both roles: Power Platform contributor, from [step 2 of Set up a
+client](bootstrap.md#2-create-the-service-connection), and System Administrator in that environment. If it has them, share the
+agent in that environment with the app registration, with the role [Agent
 viewer](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#share-evaluations-using-the-agent-viewer-role),
-and rerun the failed job. If that does not help, remove `agentTests` and run the test set yourself before you approve ACC.
+and try again. If that does not help, remove `agentTests` and run the test set yourself before you approve ACC.
 
 ## A separate identity for PROD
 

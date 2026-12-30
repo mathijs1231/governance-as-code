@@ -103,8 +103,8 @@ Apply stage would then run straight away.
 ## 7. Create the pipelines
 
 1. Create `pr-validate`, `platform-provision`, `new-environments`, `new-developer-environment`, `export-settings`,
-   `export-solutions` and `deploy-solutions` from the files in `pipelines/`. Allow each of them to use the service connections
-   and the environment when Azure DevOps asks. You can leave the last two out until you have a solution to move.
+   `export-solutions`, `deploy-solutions` and `test-agent` from the files in `pipelines/`. Allow each of them to use the service
+   connections and the environment when Azure DevOps asks. You can leave the last three out until you have a solution to move.
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
    **Contribute to pull requests**. `platform-provision` needs them to save the state, and the pipelines
    that start with `new-` or `export-` to open a pull request. Microsoft explains

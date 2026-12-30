@@ -1,0 +1,45 @@
+# Started by hand, with a form. Runs one test set of an agent in Copilot Studio, for example in DEV before you export the
+# solution. Without the name of a test set it lists the ones that the agent has, which costs nothing.
+trigger: none
+
+parameters:
+  - name: environment
+    displayName: Environment (not production)
+    type: string
+    default: dev
+  - name: agent
+    displayName: Agent (its name in Copilot Studio, or its schema name)
+    type: string
+  - name: testSet
+    displayName: Test set (its name on the Evaluation page. Running one costs Copilot Credits)
+    type: string
+    default: only list them
+  - name: published
+    displayName: Test the published version instead of the draft
+    type: boolean
+    default: false
+  - name: connectionId
+    displayName: Ask the questions as (ID of a Copilot Studio connection)
+    type: string
+    default: nobody
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/test-agent.yml@product
+    parameters:
+      environment: ${{ parameters.environment }}
+      agent: ${{ parameters.agent }}
+      testSet: ${{ parameters.testSet }}
+      published: ${{ parameters.published }}
+      connectionId: ${{ parameters.connectionId }}
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
