@@ -365,11 +365,12 @@ Describe 'Solutions' {
             { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw '*gave no result for Ledger*'
         }
 
-        It 'does not sign in when the pull request only removes solutions' {
+        It 'does not sign in when the pull request only removes solutions, and still has a report to publish' {
             $empty = New-Item (Join-Path $TestDrive ([guid]::NewGuid())) -ItemType Directory
             '[]' | Set-Content "$empty/solutions.json"
             & "$scripts/Test-Solution.ps1" -PackageDirectory $empty -ReportDirectory $reports 6>$null
             $pacCalls | Should -BeNullOrEmpty
+            Get-ChildItem $reports -File | Should -HaveCount 1
         }
     }
 

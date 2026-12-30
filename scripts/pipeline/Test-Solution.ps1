@@ -23,7 +23,9 @@ $package = (Resolve-Path $PackageDirectory).Path
 
 $solutions = @(Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json)
 if (-not $solutions) {
-    Write-Host 'The pull request only removes solutions, so there is nothing to check.'
+    # Also in the report, because the next step publishes that folder and it would be empty.
+    $null = New-Item $ReportDirectory -ItemType Directory -Force
+    'The pull request only removes solutions, so there is nothing to check.' | Tee-Object "$ReportDirectory/nothing-to-check.txt" | Write-Host
     return
 }
 $urls = & (Join-Path $PSScriptRoot 'Connect-PowerPlatform.ps1') -Domain $solutions.source.domain
