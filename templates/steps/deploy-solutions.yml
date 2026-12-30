@@ -6,6 +6,9 @@ parameters:
     values: [test, acc, prod]
   - name: azureServiceConnection
     type: string
+  - name: agentTestClientId
+    type: string
+    default: ''
 
 steps:
   - download: current
@@ -36,3 +39,6 @@ steps:
           scriptLocation: scriptPath
           scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
           arguments: -PackageDirectory $(Pipeline.Workspace)/solutions
+        env:
+          AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
+          AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)

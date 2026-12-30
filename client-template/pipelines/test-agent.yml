@@ -43,3 +43,4 @@ stages:
       published: ${{ parameters.published }}
       connectionId: ${{ parameters.connectionId }}
       azureServiceConnection: ${{ variables.azureServiceConnection }}
+      agentTestClientId: ${{ variables.agentTestClientId }}

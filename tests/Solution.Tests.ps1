@@ -8,7 +8,7 @@ Describe 'Solutions' {
             servicePrincipalId = 'app-id'; tenantId = 'tenant-id'; AZURESUBSCRIPTION_SERVICE_CONNECTION_ID = 'connection-id'
             SYSTEM_OIDCREQUESTURI = 'https://dev.azure.com/oidc'; SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'
             SYSTEM_TEAMPROJECTID = 'project'; BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '77'
-            BUILD_REQUESTEDFOR = 'Jane Doe'; PAC_ADO_ID_TOKEN_REQUEST_URL = ''; PAC_ADO_ID_TOKEN_REQUEST_TOKEN = ''
+            BUILD_REQUESTEDFOR = 'Jane Doe'; AGENT_TEST_CLIENT_ID = ''; AGENT_TEST_REFRESH_TOKEN = ''; PAC_ADO_ID_TOKEN_REQUEST_URL = ''; PAC_ADO_ID_TOKEN_REQUEST_TOKEN = ''
         }
         $script:saved = @{}
         foreach ($name in $variables.Keys) {
@@ -489,7 +489,12 @@ Describe 'Solutions' {
             $script:states = [System.Collections.Generic.Queue[string]]::new([string[]]('Queued', 'InProgress'))
             $script:refused = $null
             $script:started = [System.Collections.Generic.List[object]]::new()
+            $env:AGENT_TEST_CLIENT_ID = 'test-app-id'
+            $env:AGENT_TEST_REFRESH_TOKEN = 'refresh-token'
             Mock Start-Sleep {}
+            Mock Invoke-RestMethod { @{ access_token = 'token-of-the-test-account' } } -ParameterFilter {
+                $Uri -eq 'https://login.microsoftonline.com/azure-token/oauth2/v2.0/token' -and $Body.client_id -eq 'test-app-id' -and $Body.refresh_token -eq 'refresh-token'
+            }
             Mock Invoke-RestMethod {
                 @{ value = @(@{ botid = 'other-id'; name = 'HR'; schemaname = 'con_hr' }, @{ botid = 'bot-id'; name = 'Helpdesk'; schemaname = 'con_helpdesk' }) }
             } -ParameterFilter { "$Uri" -match '^https://(test|dev)\.crm4\.dynamics\.com/api/data/v9\.2/bots\?' }
@@ -521,6 +526,13 @@ Describe 'Solutions' {
             Should -Invoke Start-Sleep -Times 3 -Exactly
         }
 
+        It 'uses the test account only for Copilot Studio' {
+            & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null
+            Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer token-of-the-test-account' -and "$Uri" -like 'https://api.powerplatform.com/copilotstudio/*' }
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer token-of-the-test-account' -and "$Uri" -notlike 'https://api.powerplatform.com/copilotstudio/*' }
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer azure-token' -and "$Uri" -like 'https://api.powerplatform.com/*' }
+        }
+
         It 'asks the questions as the user of the connection' {
             Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check'; passRate = 75; connectionId = 'connection-of-a-test-user' }
             & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null
@@ -533,14 +545,20 @@ Describe 'Solutions' {
             @{ Name = 'a result has no status'; Change = { $evaluationRun.testCasesResults[0] = New-TestCase $null }; Expected = 'These tests did not pass*' }
             @{ Name = 'the evaluation breaks off'; Change = { $evaluationRun.state = 'Failed' }; Expected = 'These tests did not pass*' }
             @{ Name = 'the test set is empty'; Change = { $script:evaluationRun = @{ state = 'Completed'; totalTestCases = 0; testCasesResults = @() } }; Expected = 'These tests did not pass*' }
-            @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio only lets a signed-in user test an agent*' }
+            @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio does not let the test account test this agent*' }
         ) {
             . $Change
             { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw $Expected
         }
 
         It 'starts nothing when <Name>' -ForEach @(
-            @{ Name = 'Copilot Studio refuses the service connection'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio only lets a signed-in user test an agent*' }
+            @{ Name = 'Copilot Studio refuses the test account'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio does not let the test account test this agent*' }
+            @{ Name = 'there is no test account'; Change = { $env:AGENT_TEST_CLIENT_ID = '' }; Expected = '*Fill in agentTestClientId in variables.yml*' }
+            @{ Name = 'the secret does not exist'; Change = { $env:AGENT_TEST_REFRESH_TOKEN = '$(agentTestRefreshToken)' }; Expected = 'The variable group agent-tests has no agentTestRefreshToken*' }
+            @{
+                Name = 'the sign-in has ended'; Expected = 'The pipeline cannot sign in as the test account: *Run New-AgentTestSignIn.ps1 again*'
+                Change = { Mock Invoke-RestMethod { throw 'AADSTS700082: The refresh token has expired' } -ParameterFilter { "$Uri" -like 'https://login.microsoftonline.com/*' } }
+            }
             @{
                 Name = 'one of the test sets does not exist'; Expected = "con_helpdesk has 0 active test sets with the name 'Other' in test*It has: Release check, Safety."
                 Change = { Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check' }, @{ agent = 'con_helpdesk'; testSet = 'Other' } }
@@ -561,7 +579,7 @@ Describe 'Solutions' {
 
         It 'lists the test sets of an agent in DEV without starting one' {
             $log = & "$scripts/Test-Agent.ps1" -ConfigurationRoot "$root/examples/contoso" -EnvironmentName dev -AgentName Helpdesk 6>&1 | ForEach-Object { "$_" }
-            $log | Should -Be 'The service connection can read the test sets of Helpdesk in dev. There are 2:', '  Release check (4 test cases)', '  Safety (9 test cases)'
+            $log | Should -Be 'The test account can read the test sets of Helpdesk in dev. There are 2:', '  Release check (4 test cases)', '  Safety (9 test cases)'
             $started | Should -BeNullOrEmpty
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { "$Uri" -like '*id-agents-test/bots*' }
         }
@@ -594,6 +612,47 @@ Describe 'Solutions' {
             Set-Package
             & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>&1 | Should -Be 'No solution in this run has agentTests.'
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+        }
+    }
+
+    Context 'New-AgentTestSignIn.ps1' {
+        BeforeAll {
+            $script:signIn = @{ TenantId = 'contoso.onmicrosoft.com'; ClientId = '11111111-2222-3333-4444-555555555555' }
+        }
+
+        BeforeEach {
+            $script:seen = @{}
+            $script:answer = 'code=the-code'
+            # Does what the browser does after a sign-in: it goes to the address that the script listens on.
+            Mock Start-Process {
+                $sent = $seen.Address = [System.Web.HttpUtility]::ParseQueryString(([uri]$FilePath).Query)
+                $client = [System.Net.Http.HttpClient]::new()
+                $null = $client.GetAsync("$($sent['redirect_uri'])/favicon.ico")
+                $null = $client.GetAsync("$($sent['redirect_uri'])/?$answer&state=$($sent['state'])")
+            }
+            Mock Set-Clipboard { $seen.Copied = "$Value" }
+            Mock Invoke-RestMethod {
+                $seen.TokenRequest = $Body
+                $claims = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('{"preferred_username":"svc-agent-test@contoso.com"}')).TrimEnd('=')
+                @{ refresh_token = 'new-refresh-token'; id_token = "header.$claims.signature" }
+            } -ParameterFilter { $Uri -eq 'https://login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/token' }
+        }
+
+        It 'copies the sign-in to the clipboard, and shows who signed in but not the secret' {
+            $log = & "$root/scripts/configuration/New-AgentTestSignIn.ps1" @signIn 6>&1 | ForEach-Object { "$_" }
+            $seen.Copied | Should -Be 'new-refresh-token'
+            $log -join "`n" | Should -BeLike '*Signed in as svc-agent-test@contoso.com.*'
+            $log -join "`n" | Should -Not -BeLike '*new-refresh-token*'
+            $seen.Address['scope'] | Should -Be 'https://api.powerplatform.com/.default offline_access openid profile'
+            $seen.TokenRequest.code | Should -Be 'the-code'
+            $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::ASCII.GetBytes($seen.TokenRequest.code_verifier))
+            $seen.Address['code_challenge'] | Should -Be ([Convert]::ToBase64String($hash).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
+        }
+
+        It 'stops with the reason when the sign-in fails' {
+            $script:answer = 'error=access_denied&error_description=AADSTS65004:+User+declined'
+            { & "$root/scripts/configuration/New-AgentTestSignIn.ps1" @signIn 6>$null } | Should -Throw 'The sign-in failed: AADSTS65004: User declined'
+            $seen.Copied | Should -BeNullOrEmpty
         }
     }
 
@@ -646,6 +705,13 @@ Describe 'Solutions' {
                 $connection = $stage['stage'] -eq 'Prod' ? 'prodServiceConnection' : 'azureServiceConnection'
                 $steps = $stage['jobs'][0]['steps'] ?? $stage['jobs'][0]['strategy']['runOnce']['deploy']['steps']
                 $steps[0]['parameters']['azureServiceConnection'] | Should -Be "`${{ parameters.$connection }}"
+            }
+        }
+
+        It 'gives only TEST the sign-in of the test account' {
+            foreach ($stage in $stages) {
+                $groups = "$($stage | ConvertTo-Json -Depth 20)" -like '*agent-tests*'
+                $groups | Should -Be ($stage['stage'] -eq 'Test')
             }
         }
 

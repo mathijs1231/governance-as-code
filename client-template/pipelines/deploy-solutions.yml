@@ -42,3 +42,4 @@ stages:
       prodServiceConnection: ${{ variables.prodServiceConnection }}
       accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
       prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}
+      agentTestClientId: ${{ variables.agentTestClientId }}

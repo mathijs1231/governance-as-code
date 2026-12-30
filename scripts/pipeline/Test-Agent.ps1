@@ -7,10 +7,14 @@
       deploy-solutions   after Deploy-Solution.ps1, in TEST, for the solutions with agentTests in their solution.yaml. Tests the
                          published version, which is the one that users get.
       test-agent         by hand, for one agent in any environment except production. Without the name of a test set it only
-                         lists the test sets, which is free and shows whether the service connection has access.
+                         lists the test sets, which is free and shows whether the test account has access.
     Every test costs Copilot Credits.
+    Copilot Studio only lets a signed-in user test an agent. The script signs in as the test account with the refresh token
+    from New-AgentTestSignIn.ps1, and uses the service connection for everything else. These environment variables hold it:
+      AGENT_TEST_CLIENT_ID       client ID of the app registration for the tests
+      AGENT_TEST_REFRESH_TOKEN   the refresh token
     The log has the outcome of each test case, and the reason when it failed. Copilot Studio shows the answers only to the
-    one who started the test, which is the pipeline here.
+    one who started the test, which is the test account here.
 .PARAMETER PackageDirectory
     The output of Build-Solution.ps1.
 .PARAMETER ConfigurationRoot
@@ -22,7 +26,7 @@
 .PARAMETER TestSetName
     Name of the test set. Leave it out to list the test sets of the agent.
 .PARAMETER ConnectionId
-    Copilot Studio connection of the user who asks the questions. Without it, nobody is signed in.
+    Copilot Studio connection of the user who asks the questions. Without it, the agent does not know who asks.
 .PARAMETER Published
     Tests the published version of the agent instead of the draft.
 #>
@@ -42,6 +46,21 @@ $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
 $api = 'https://api.powerplatform.com'
 
+function Get-TestAccountToken {
+    $help = "See 'Test the agents' in docs/runbooks/solutions.md."
+    if (-not $env:AGENT_TEST_CLIENT_ID) { throw "Testing an agent needs a test account. Fill in agentTestClientId in variables.yml. $help" }
+    # Azure Pipelines leaves $(name) as it is when the variable does not exist.
+    if (-not $env:AGENT_TEST_REFRESH_TOKEN -or $env:AGENT_TEST_REFRESH_TOKEN.StartsWith('$(')) {
+        throw "The variable group agent-tests has no agentTestRefreshToken. $help"
+    }
+    $tenant = az account get-access-token --resource https://service.powerapps.com --query tenant --output tsv
+    try {
+        (Invoke-RestMethod "https://login.microsoftonline.com/$tenant/oauth2/v2.0/token" -Method Post -Body @{
+            client_id = $env:AGENT_TEST_CLIENT_ID; grant_type = 'refresh_token'; refresh_token = $env:AGENT_TEST_REFRESH_TOKEN; scope = "$api/.default"
+        }).access_token
+    } catch { throw "The pipeline cannot sign in as the test account: $_`nRun New-AgentTestSignIn.ps1 again and replace agentTestRefreshToken. $help" }
+}
+
 function Invoke-Evaluation {
     param([string] $Path, [string] $Method = 'Get', $Body)
 
@@ -49,7 +68,7 @@ function Invoke-Evaluation {
     $attempts = $Method -eq 'Post' ? 1 : 4
     try { Invoke-Api "$api/copilotstudio/environments/${Path}?api-version=2024-10-01" $api $Method $Body $attempts } catch {
         if ([int]$_.Exception.Response.StatusCode -notin 401, 403) { throw }
-        throw "Copilot Studio only lets a signed-in user test an agent, not a service connection: $_`nSee 'Test the agents' in docs/runbooks/solutions.md."
+        throw "Copilot Studio does not let the test account test this agent: $_`nShare the agent with the account. See 'Test the agents' in docs/runbooks/solutions.md."
     }
 }
 
@@ -79,6 +98,7 @@ if ($PackageDirectory) {
 }
 
 # --- Find all test sets before the first one starts ------------------------------------------------------------------
+$tokens[$api] = Get-TestAccountToken
 $environments = Get-Environment
 $tests = @(foreach ($request in $requests) {
         $target = $request.Target
@@ -93,7 +113,7 @@ $tests = @(foreach ($request in $requests) {
         $path = "$($environment.name)/bots/$($agent[0].botid)/api/makerevaluation"
         $sets = @((Invoke-Evaluation "$path/testsets").value | Where-Object state -EQ 'Active')
         if (-not $request.TestSet) {
-            Write-Host "The service connection can read the test sets of $($request.Agent) in $($target.name). There are $($sets.Count):"
+            Write-Host "The test account can read the test sets of $($request.Agent) in $($target.name). There are $($sets.Count):"
             foreach ($set in $sets) { Write-Host "  $($set.displayName) ($($set.totalTestCases) test cases)" }
             return
         }

@@ -108,13 +108,59 @@ skipped. A change in the settings needs a new pull request and a new run.
 ## Test the agents
 
 `deploy-solutions` can ask an agent in TEST a fixed set of questions, and only go on to ACC when enough answers are good. It uses
-the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
+the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro). Every
+test costs Copilot Credits.
 
-**This does not work with a service connection.** In a trial, Copilot Studio refused the app registration of the pipelines: *This API
-requires a delegated user token. App-only or service-principal tokens are not supported for this endpoint.* Only a signed-in user
-can read and start test sets, so other roles or sharing the agent do not help. Until the pipelines have another way in, leave
-`agentTests` out of `solution.yaml`. Otherwise the run stops after the deployment to TEST. Run the test set yourself in Copilot
-Studio before you approve ACC. The rest of this section describes how the pipelines use a test set when they do have access.
+Copilot Studio only lets a signed-in user do this, and refuses the service connection of the pipelines. So for this part, the
+pipelines sign in as a test account, like [Microsoft's own
+example](https://microsoft.github.io/CopilotStudioSamples/testing/evaluation/EvalGateADO/) does. You sign in once as that account,
+and the pipelines keep that sign-in as a secret.
+
+### Set up the test account
+
+1. **Make a user in Entra** that only does this, such as `svc-agent-test`. It needs access to [Copilot
+   Studio](https://learn.microsoft.com/microsoft-copilot-studio/billing-licensing#get-started-in-copilot-studio) and to the
+   environments you test in. Multifactor authentication can stay on.
+2. **Share the agent** with the account in each of those environments, with the role [Agent
+   viewer](https://learn.microsoft.com/microsoft-copilot-studio/admin-share-bots#share-an-agent's-evaluations). It can then run tests,
+   and not change the agent.
+3. **Make an app registration** in the tenant of the environments, for the tests only. Do not use the one of the service connection.
+   - **API permissions:** add the **delegated** permissions `CopilotStudio.MakerOperations.Read` and
+     `CopilotStudio.MakerOperations.ReadWrite` of the **Power Platform API**, and grant admin consent.
+   - **Authentication:** add the platform **Mobile and desktop applications** with the redirect URI `http://localhost`. It needs no
+     client secret.
+4. **Sign in** as the test account, on your own computer:
+
+   ```powershell
+   ./scripts/configuration/New-AgentTestSignIn.ps1 -TenantId <tenant ID> -ClientId <client ID of step 3>
+   ```
+
+   The script shows who signed in, and copies the secret to the clipboard.
+5. **Make a variable group** `agent-tests` in Azure DevOps, under **Pipelines > Library**. Add the variable
+   `agentTestRefreshToken`, paste the secret and choose the lock. With an Azure subscription you can [keep it in a Key
+   Vault](https://learn.microsoft.com/azure/devops/pipelines/library/link-variable-groups-to-key-vaults) instead, under the same name.
+6. **Protect the variable group.** Who has the secret can act as the test account. Under **Pipeline permissions**, only allow
+   `deploy-solutions` and `test-agent`. Under **Approvals and checks**, add [Branch
+   control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) with `refs/heads/main, refs/tags/*`,
+   so that nobody can read it with a changed pipeline on another branch. The tags are for the version of the product.
+7. **Fill in `agentTestClientId`** in `variables.yml` with the client ID of step 3.
+
+**Sign in again within 90 days**, so put it in your calendar. After that the secret no longer works, and neither does it when the
+account gets another password or somebody ends its sessions. The run then says so. Repeat steps 4 and 5.
+
+### Try it in DEV
+
+The `test-agent` pipeline runs one test set without a deployment. Choose **Run pipeline**:
+
+1. Fill in the environment, such as `dev`, and the name of the agent. Leave the test set on `only list them`. The run then lists
+   the test sets of the agent, which costs nothing.
+2. Run it again with the name of a small test set. That tests the draft of the agent, unless you choose the published version. The
+   pipeline works when the log has a line for each test case, also when the run fails because an answer is not good.
+
+The app registration of the service connection must be an application user with the role System Administrator in that environment,
+like for an export. The pipeline refuses production, because a question can make the agent do something, such as sending a message.
+
+### Test every release
 
 1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
    set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
@@ -133,31 +179,22 @@ Studio before you approve ACC. The rest of this section describes how the pipeli
 4. Merge the pull request. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
    methods. For each one that fails, the log has the reason.
 
-### Try it in DEV
-
-The `test-agent` pipeline runs one test set with the same service connection, without a deployment. Choose **Run pipeline**:
-
-1. Fill in the environment, such as `dev`, and the name of the agent. Leave the test set on `only list them`. The run then lists
-   the test sets of the agent, which costs nothing.
-2. Run it again with the name of a small test set. That tests the draft of the agent, unless you choose the published version. The
-   service connection works when the log has a line for each test case, also when the run fails because an answer is not good.
-
-The app registration must be an application user with the role System Administrator in that environment, like for an export. The
-pipeline refuses production, because a question can make the agent do something, such as sending a message.
+For a new agent, the first run stops at the tests, because nobody can share an agent that is not in TEST yet. Share it with the test
+account and choose **Rerun failed jobs**.
 
 ### Good to know
 
 - **When the test set is not in TEST** after the deployment, the run says which ones are. In DEV, open the solution, select the
   agent, choose **Advanced** > **Add required objects**, and export again.
-- **Each run costs Copilot Credits**, also after **Rerun failed jobs**. All tests together can take 45 minutes.
-- **Nobody is signed in** during the test. An agent that reads SharePoint or uses other connections then gives other answers than
-  a user gets. To test as a user, make a Copilot Studio connection in TEST with a test account, and add [its
+- **Rerun failed jobs** runs the tests again, and that costs Copilot Credits again. All tests together can take 45 minutes.
+- **The agent does not know who asks.** An agent that reads SharePoint or uses other connections then gives other answers than
+  a user gets. To test as a user, sign in to Power Automate as the test account, make a Copilot Studio connection in TEST, and add [its
   ID](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-automate-tools#find-the-copilot-studio-connection-id)
   as `connectionId`. The data policy of TEST has to allow that connector.
 - **Agents with manual authentication** cannot be tested this way, and neither can agents that do not use the [standard
   harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
-- **The answers themselves** are not in Copilot Studio for you, because only the one who starts a test can see them. Run
-  the test set yourself to read them.
+- **The answers themselves** are only in Copilot Studio for the one who started the test. Sign in there as the test account to read
+  them.
 
 ## A separate identity for PROD
 

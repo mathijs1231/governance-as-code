@@ -35,8 +35,9 @@ simulated providers or without a sign-in:
   agent, a flow and settings. The sign-in, the export, the solution checker, the import, publishing an agent and the check
   after it have not run.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
-- **Testing agents with `agentTests`.** Copilot Studio refused the service connection in a trial, because only a signed-in user can
-  test an agent. See [Test the agents](runbooks/solutions.md#test-the-agents).
+- **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
+  Signing in as a test account follows Microsoft's example, and has not run yet. See [Test the
+  agents](runbooks/solutions.md#test-the-agents).
 
 ## Known risks
 

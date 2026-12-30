@@ -15,6 +15,9 @@ parameters:
     type: string
   - name: prodApprovalEnvironment
     type: string
+  - name: agentTestClientId
+    type: string
+    default: ''
 
 stages:
   - stage: Test
@@ -28,6 +31,9 @@ stages:
     jobs:
       - job: Test
         timeoutInMinutes: 0 # as long as Azure DevOps allows
+        ${{ if ne(parameters.agentTestClientId, '') }}:
+          variables:
+            - group: agent-tests # with the secret agentTestRefreshToken, which only this stage gets
         pool:
           vmImage: ubuntu-24.04
         steps:
@@ -35,6 +41,7 @@ stages:
             parameters:
               stage: test
               azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              agentTestClientId: ${{ parameters.agentTestClientId }}
 
   - stage: Acc
     dependsOn: [Build, Test]
