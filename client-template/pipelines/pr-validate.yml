@@ -1,5 +1,5 @@
 # Runs on every pull request, through a build validation policy on the main branch.
-# Checks the files and shows what would change in the tenant.
+# Checks the files, shows what would change in the tenant, and builds and checks the solutions that changed.
 trigger: none
 
 resources:
@@ -25,3 +25,6 @@ stages:
       # Shows deletions as warnings, so that a pull request with one can be merged. After the merge, platform-provision stops
       # until somebody starts it with "Allow deletions".
       allowDelete: true
+  - template: templates/stages/check-solutions.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}

@@ -3,8 +3,9 @@
 Solutions hold agents, flows and apps. Two pipelines move them from DEV to production, through the client's repository:
 
 1. You start `export-solutions`. It gets the solutions from DEV, unpacks them and opens a pull request.
-2. After the merge, `deploy-solutions` builds them as managed solutions. It deploys them to TEST, then ACC, then PROD, and
-   waits for approval before each.
+2. `pr-validate` builds the solutions in the pull request and runs Microsoft's solution checker on them.
+3. After the merge, `deploy-solutions` builds them as managed solutions and deploys them to TEST straight away. Then it waits
+   for approval before ACC, and again before PROD.
 
 ## Before you start
 
@@ -58,11 +59,27 @@ The pull request lists every environment variable and connection reference, with
 
 `pr-validate` lists what is still empty.
 
+## Check before the merge
+
+When a pull request changes a solution, `pr-validate` does two more things in the stage **Solutions**:
+
+1. It builds the solution in the same way as after the merge. An error in the source shows up here instead of after the merge.
+2. It runs the [solution checker](https://learn.microsoft.com/power-apps/maker/data-platform/use-powerapps-checker) in the
+   DEV environment of the solution. This sends the solution to Microsoft's checker service in the region of that environment.
+
+The run fails when the solution checker finds a critical issue, because an environment with `solutionCheckerMode: block` refuses
+such a solution. Correct it in DEV and export again. The number of other issues is in the log, and they do not stop the run.
+The full report is an artifact of the run, with a name that starts with `solution-check`. It is a SARIF file. There are [viewers
+for it](https://sarifweb.azurewebsites.net/), such as an extension for Visual Studio Code.
+
+The checker needs the same rights in DEV as the export: the app registration must be an application user there with the role
+System Administrator.
+
 ## Deploy
 
-A merge that changes a solution starts `deploy-solutions` for the solutions in that merge. Approve each stage in the run,
-after you have tested the stage before it. When nobody approves TEST or ACC in time, or somebody rejects it, the later
-stages do not run.
+A merge that changes a solution starts `deploy-solutions` for the solutions in that merge. TEST needs no approval, because
+somebody already approved the pull request. Test the solution there, approve ACC in the run, and do the same for PROD. When
+TEST fails, or nobody approves ACC in time, or somebody rejects it, the later stages do not run.
 
 You can also start the pipeline by hand, with the names of the solutions and the last stage you want. It always deploys
 what is on `main`, and always passes through the earlier stages.
@@ -81,7 +98,7 @@ version number and goes through the same stages.
 skipped. A change in the settings needs a new pull request and a new run.
 
 **Other approvers for production:** create another Azure DevOps environment with its own approval, and put its name in
-`prodApprovalEnvironment` in `variables.yml`. Every stage has such a line.
+`prodApprovalEnvironment` in `variables.yml`. ACC has such a line too.
 
 ## What you still do by hand
 

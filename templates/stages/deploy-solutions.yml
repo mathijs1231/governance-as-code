@@ -1,13 +1,12 @@
-# Deploys the solutions of the Build stage to TEST, ACC and PROD, one after the other. The approval is a check on
-# the Azure DevOps environment of each stage. Without that check a stage runs straight away.
+# Deploys the solutions of the Build stage to TEST, ACC and PROD, one after the other. TEST runs straight away, because the
+# pull request was already approved. For ACC and PROD the approval is a check on the Azure DevOps environment of the stage.
+# Without that check they run straight away too.
 #
 # A stage only runs when the stages before it succeeded, or have no solution to deploy. The conditions check that by
 # name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
 # Runs wait for each other, because an environment accepts one import at a time.
 parameters:
   - name: azureServiceConnection
-    type: string
-  - name: testApprovalEnvironment
     type: string
   - name: accApprovalEnvironment
     type: string
@@ -24,19 +23,15 @@ stages:
       )
     lockBehavior: sequential
     jobs:
-      - deployment: Test
-        environment: ${{ parameters.testApprovalEnvironment }}
+      - job: Test
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         pool:
           vmImage: ubuntu-24.04
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - template: ../steps/deploy-solutions.yml
-                  parameters:
-                    stage: test
-                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+        steps:
+          - template: ../steps/deploy-solutions.yml
+            parameters:
+              stage: test
+              azureServiceConnection: ${{ parameters.azureServiceConnection }}
 
   - stage: Acc
     dependsOn: [Build, Test]

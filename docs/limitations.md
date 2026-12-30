@@ -32,8 +32,8 @@ simulated providers or without a sign-in:
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
 - **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
-  agent, a flow and settings. The sign-in, the export, the import and publishing an agent have not run. Start with a
-  solution that you can miss, and compare the first pull request with what is in DEV.
+  agent, a flow and settings. The sign-in, the export, the solution checker, the import and publishing an agent have not run.
+  Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 
 ## Known risks
 
@@ -44,7 +44,7 @@ simulated providers or without a sign-in:
 - **Pull requests use that identity too.** The plan runs with files from the pull request's branch, including the pipeline
   file. Only let people create branches in a client's repository if you would trust them with the tenant.
 - **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies or deploys
-  straight away.
+  straight away. Solutions always go to TEST without an approval.
 - **`export-solutions` publishes the work of everyone** in the DEV environment, also changes that a maker had not published yet.
 - **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
   lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not

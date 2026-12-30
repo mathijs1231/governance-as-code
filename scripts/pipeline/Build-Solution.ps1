@@ -6,22 +6,26 @@
     Has no access to the tenant. Writes to OutputDirectory:
       <name>.zip            the managed solution, with the number of the run as the last part of its version
       <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
-      solutions.json        the solutions in the order to import them, with their agents and environments
+      solutions.json        the solutions in the order to import them, with their agents, DEV environment and environments
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
     first stage where one is missing, with a warning for each. Sets the output variables test, acc and prod to true or false.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository. For 'changed' it needs the last two commits.
 .PARAMETER Solution
-    Unique names, or 'changed' for the solutions that the last commit on main changed.
+    Unique names, or 'changed' for the solutions that the last commit on main changed. In a pull request, that commit is the
+    merge that Azure DevOps prepares.
 .PARAMETER LastStage
     Stages after this one are left out.
+.PARAMETER CheckOnly
+    For a pull request: also builds another branch than main, and only warns about missing values.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [Parameter(Mandatory)] [string[]] $Solution,
-    [ValidateSet('test', 'acc', 'prod')] [string] $LastStage = 'prod'
+    [ValidateSet('test', 'acc', 'prod')] [string] $LastStage = 'prod',
+    [switch] $CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +34,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path $ConfigurationRoot).Path
 $output = (New-Item $OutputDirectory -ItemType Directory -Force).FullName
 
-if ($env:BUILD_SOURCEBRANCH -ne 'refs/heads/main') { throw 'Only the branch main can be deployed. Merge the change first.' }
+if (-not $CheckOnly -and $env:BUILD_SOURCEBRANCH -ne 'refs/heads/main') { throw 'Only the branch main can be deployed. Merge the change first.' }
 if (-not $env:BUILD_BUILDID) { throw 'Environment variable BUILD_BUILDID is missing. Run this script from templates/stages/build-solutions.yml.' }
 
 function Write-PipelineWarning {
@@ -101,6 +105,7 @@ $built = @(foreach ($name in $ordered) {
         [ordered]@{
             name         = $name
             version      = $xml.ImportExportXml.SolutionManifest.Version
+            source       = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
             agents       = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
             environments = $environments
         }
@@ -109,12 +114,13 @@ ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"
 
 # --- Which stages can go on ------------------------------------------------------------------------------------------
 $used = @($stages | Where-Object { $_ -in $built.environments.Keys })
+foreach ($stage in $used) { $missing[$stage] | Where-Object { $_ } | ForEach-Object { Write-PipelineWarning $_ } }
+if ($CheckOnly) { return }
 $ready = @(foreach ($stage in $used) {
         if ($missing[$stage]) { break }
         $stage
     })
 if ($ready.Count -lt $used.Count) {
-    foreach ($stage in $used) { $missing[$stage] | Where-Object { $_ } | ForEach-Object { Write-PipelineWarning $_ } }
     if (-not $ready) { throw "$($used[0].ToUpperInvariant()) cannot be deployed yet. Fill in the values in the warnings above." }
     Write-PipelineWarning "The run stops after $($ready[-1].ToUpperInvariant()), because later stages miss a value."
     Write-Host '##vso[task.complete result=SucceededWithIssues]'

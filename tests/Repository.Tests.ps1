@@ -77,7 +77,7 @@ Describe 'Pipeline files' {
     It 'never applies or deploys from a pull request' {
         $path = Join-Path $script:root 'client-template/pipelines/pr-validate.yml'
         (Get-TemplateReference (Get-Content $path -Raw | ConvertFrom-Yaml)).Template | Sort-Object |
-            Should -Be '../variables.yml', 'templates/stages/plan.yml@product', 'templates/stages/validate.yml@product'
+            Should -Be '../variables.yml', 'templates/stages/check-solutions.yml@product', 'templates/stages/plan.yml@product', 'templates/stages/validate.yml@product'
     }
 
     It 'stops at deletions after the merge, and only shows them in a pull request' {

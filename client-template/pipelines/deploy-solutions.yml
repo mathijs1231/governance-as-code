@@ -1,4 +1,4 @@
-# Runs after a merge to main that changes a solution: check, build, then TEST, ACC and PROD with an approval
+# Runs after a merge to main that changes a solution: check, build, TEST, and then ACC and PROD with an approval
 # for each. Can also be started by hand, for one or more solutions.
 trigger:
   branches:
@@ -39,6 +39,5 @@ stages:
   - template: templates/stages/deploy-solutions.yml@product
     parameters:
       azureServiceConnection: ${{ variables.azureServiceConnection }}
-      testApprovalEnvironment: ${{ variables.testApprovalEnvironment }}
       accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
       prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}

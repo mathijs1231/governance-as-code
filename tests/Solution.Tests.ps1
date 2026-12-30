@@ -44,6 +44,12 @@ Describe 'Solutions' {
                                 ForEach-Object { @{ LogicalName = $_.connectionreferencelogicalname; ConnectionId = ''; ConnectorId = $_.connectorid } })
                     } | ConvertTo-Json -Depth 5 | Set-Content $option['--settings-file']
                 }
+                'solution check' {
+                    $name = [System.IO.Path]::GetFileNameWithoutExtension($option['--path'])
+                    '{ "runs": [] }' | Set-Content "TestDrive:/$name.sarif"
+                    Compress-Archive "TestDrive:/$name.sarif" (Join-Path $option['--outputDirectory'] "$name.zip")
+                    $global:checkerResult[$name] ?? @('Critical High Medium Low Informational', '       0    3     12   0             1')
+                }
             }
         }
 
@@ -91,12 +97,13 @@ Describe 'Solutions' {
     AfterAll {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
         Remove-Item function:global:az, function:global:pac
-        Remove-Variable pacCalls, exportedSource -Scope Global
+        Remove-Variable pacCalls, exportedSource, checkerResult -Scope Global
     }
 
     BeforeEach {
         $global:pacCalls = [System.Collections.Generic.List[string]]::new()
         $global:exportedSource = $example
+        $global:checkerResult = @{}
         $script:versionInTenant = @{}
         Mock Invoke-RestMethod { @{ pullRequestId = 12 } } -ParameterFilter { $Uri -like '*/pullrequests?*' }
         Mock Invoke-RestMethod {
@@ -295,6 +302,77 @@ Describe 'Solutions' {
         }
     }
 
+    Context 'Check of a pull request' {
+        BeforeAll {
+            # A pull request with two commits, merged into main the way Azure DevOps does it for the check.
+            $script:client = New-ClientRepository
+            git -C $client checkout --quiet -b feature
+            Add-Solution $client Shared
+            Save-Client $client
+            Add-Solution $client Ledger 'environments: { dev: finance-dev, prod: finance-prod }'
+            Save-Client $client
+            git -C $client checkout --quiet main
+            git -C $client -c user.name=test -c user.email=test@contoso.com merge --quiet --no-ff -m 'Merge pull request 12' feature
+
+            $script:package = Join-Path $TestDrive ([guid]::NewGuid())
+            $global:pacCalls = [System.Collections.Generic.List[string]]::new()
+            $env:BUILD_SOURCEBRANCH = 'refs/pull/12/merge'
+            try {
+                $script:log = (& "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution changed -CheckOnly 6>&1 | ForEach-Object { "$_" }) -join "`n"
+            } finally { $env:BUILD_SOURCEBRANCH = 'refs/heads/main' }
+        }
+
+        BeforeEach { $script:reports = Join-Path $TestDrive ([guid]::NewGuid()) }
+
+        It 'only runs when the pull request changes a solution' {
+            $validate = (Get-Content "$root/templates/stages/validate.yml" -Raw | ConvertFrom-Yaml)['stages'][0]
+            $check = (Get-Content "$root/templates/stages/check-solutions.yml" -Raw | ConvertFrom-Yaml)['stages'][0]
+            $step = $validate['jobs'][0]['steps'] | Where-Object { $_['name'] -eq 'solutions' }
+            $check['condition'].Contains("dependencies.$($validate['stage']).outputs['$($validate['jobs'][0]['job']).$($step['name']).changed']") | Should -BeTrue
+
+            Push-Location $client
+            try {
+                & ([scriptblock]::Create($step['pwsh'])) 6>&1 | Should -Be '##vso[task.setvariable variable=changed;isOutput=true]true'
+                git -C $client reset --quiet --hard 'HEAD^1'
+                Save-Client $client
+                & ([scriptblock]::Create($step['pwsh'])) 6>&1 | Should -Be '##vso[task.setvariable variable=changed;isOutput=true]false'
+            } finally { Pop-Location }
+        }
+
+        It 'builds what all commits of the pull request changed, and only warns about missing values' {
+            (Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json).name | Should -Be 'Ledger', 'Shared'
+            $log | Should -BeLike '*type=warning]solutions/Ledger/settings/finance-prod.json: environment variable con_ApiUrl has no value.*'
+            $log | Should -Not -BeLike '*isOutput=true*'
+        }
+
+        It 'checks every solution in its own DEV environment and keeps the reports' {
+            & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null
+            $calls = $pacCalls | Select-Object -Skip 1
+            $calls | Should -HaveCount 2
+            $calls[0] | Should -BeLike 'solution check --environment https://finance-dev.crm4.dynamics.com --path *Ledger.zip *'
+            $calls[1] | Should -BeLike 'solution check --environment https://dev.crm4.dynamics.com --path *Shared.zip *'
+            (Get-ChildItem $reports -Recurse -File).Name | Sort-Object | Should -Be 'Ledger.sarif', 'Shared.sarif'
+        }
+
+        It 'fails when a solution has a critical issue, after checking all of them' {
+            $checkerResult.Ledger = 'Critical High Medium Low Informational', '       2    0      0   0             0'
+            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw 'Correct the critical issues*: Ledger.'
+            "$reports/Shared/Shared.sarif" | Should -Exist
+        }
+
+        It 'fails when the solution checker gives no result' {
+            $checkerResult.Ledger = 'The analysis is still running.'
+            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw '*gave no result for Ledger*'
+        }
+
+        It 'does not sign in when the pull request only removes solutions' {
+            $empty = New-Item (Join-Path $TestDrive ([guid]::NewGuid())) -ItemType Directory
+            '[]' | Set-Content "$empty/solutions.json"
+            & "$scripts/Test-Solution.ps1" -PackageDirectory $empty -ReportDirectory $reports 6>$null
+            $pacCalls | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Deploy-Solution.ps1' {
         BeforeAll {
             $client = New-ClientRepository
@@ -369,14 +447,19 @@ Describe 'Solutions' {
             @{ Name = 'a client has no ACC'; Build = 'Succeeded'; Selected = 'test', 'prod'; Result = @{}; Expected = 'Test', 'Prod' }
             @{ Name = 'a client only has PROD'; Build = 'Succeeded'; Selected = 'prod'; Result = @{}; Expected = 'Prod' }
             @{ Name = 'nobody approves ACC in time'; Build = 'Succeeded'; Selected = 'test', 'acc', 'prod'; Result = @{ Acc = 'Skipped' }; Expected = 'Test' }
-            @{ Name = 'somebody rejects TEST'; Build = 'Succeeded'; Selected = 'test', 'acc', 'prod'; Result = @{ Test = 'Failed' }; Expected = @() }
+            @{ Name = 'the deployment to TEST fails'; Build = 'Succeeded'; Selected = 'test', 'acc', 'prod'; Result = @{ Test = 'Failed' }; Expected = @() }
             @{ Name = 'the build failed'; Build = 'Failed'; Selected = 'test', 'acc', 'prod'; Result = @{}; Expected = @() }
         ) {
             @(Get-DeployedStage $Build $Selected $Result) | Should -Be $Expected
         }
 
-        It 'deploys only through an environment that can require approval' {
-            foreach ($stage in $stages) {
+        It 'deploys to TEST without approval' {
+            $jobs = ($stages | Where-Object { $_['stage'] -eq 'Test' })['jobs']
+            $jobs | Where-Object { $_.Contains('deployment') -or $_.Contains('environment') } | Should -BeNullOrEmpty
+        }
+
+        It 'deploys to ACC and PROD only through an environment that can require approval' {
+            foreach ($stage in $stages | Where-Object { $_['stage'] -ne 'Test' }) {
                 foreach ($job in $stage['jobs']) {
                     $job.Contains('deployment') | Should -BeTrue
                     $job['environment'] | Should -Be "`${{ parameters.$($stage['stage'].ToLowerInvariant())ApprovalEnvironment }}"
