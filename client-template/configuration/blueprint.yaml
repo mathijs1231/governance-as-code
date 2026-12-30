@@ -3,7 +3,7 @@
 #
 # A file in business-lines/ gets its environments, groups and policies from here, in every run. So a change in this file
 # changes all business lines, except where their own files say something else.
-# Files in environments/ that the new-environments pipeline made do not change with it: edit those yourself.
+# Files in environments/ that a pipeline made do not change with it: edit those yourself.
 #
 # Filled in for each business line: __name__ (hr), __NAME__ (HR), __group__ (the business line that owns the environment
 # groups, normally the same as the name), __GROUP__, __purpose__ and __owner__. Every part has the format of the
@@ -123,8 +123,7 @@ stages:
   # For one person, and without Dataverse storage. The owner is the sign-in name of that person.
   developer:
     environment:
-      displayName: CON-__NAME__-DEVELOPER
-      description: __purpose__ (developer environment)
+      description: Personal developer environment of __owner__
       stage: dev
       type: Developer
       domain: contoso-__name__-developer
@@ -142,6 +141,9 @@ environmentGroups:
       description: Developer environments
       managedEnvironment:
         profile: standard
+      # Every environment in this group gets this name, with the name of its owner in Entra. So the stage has no displayName.
+      environmentSettings:
+        displayName: CON-DEVELOPER-{ownerDisplayName}
     dataPolicy:
       name: GaC-Developers
       defaultClassification: blocked

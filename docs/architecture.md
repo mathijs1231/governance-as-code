@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, four short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, five short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -17,8 +17,8 @@ identity or state is shared between clients.
 
 ## From file to tenant
 
-The files come from a person who edits them, or from the `new-environments` pipeline, which has no access to the tenant. Both
-end in a pull request, and from there the steps are the same:
+The files come from a person who edits them, or from the pipelines `new-environments` and `new-developer-environment`, which have
+no access to the tenant. All of them end in a pull request, and from there the steps are the same:
 
 | Step | Where | Access to the tenant |
 |---|---|---|

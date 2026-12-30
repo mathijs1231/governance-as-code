@@ -20,7 +20,7 @@ mock_provider "azuread" {
     defaults = { object_id = "99999999-0000-0000-0000-000000000001" }
   }
   mock_data "azuread_user" {
-    defaults = { object_id = "99999999-0000-0000-0000-000000000002" }
+    defaults = { object_id = "99999999-0000-0000-0000-000000000002", display_name = "Jane Doe" }
   }
   mock_data "azuread_client_config" {
     defaults = { client_id = "99999999-0000-0000-0000-000000000003" }
@@ -246,6 +246,11 @@ run "special_cases" {
       toset([for connector in powerplatform_data_loss_prevention_policy.this["all-but-prod"].blocked_connectors : basename(connector.id)]) == toset(["shared_box"])
     )
     error_message = "An active exception must move its connector, and an expired one must not."
+  }
+
+  assert {
+    condition     = powerplatform_environment.nonproduction["developer"].display_name == "Contoso Developer Jane Doe"
+    error_message = "The name of a developer environment must get the name of its owner in Entra."
   }
 
   assert {

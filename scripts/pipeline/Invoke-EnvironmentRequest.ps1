@@ -45,7 +45,7 @@ $pullRequest = @{
     ConfigurationRoot = $ConfigurationRoot
     Branch            = "new-environments/$Name-$env:BUILD_BUILDID"
     Title             = "Add $($Stage.ToUpperInvariant() -join ', ') for $Name"
-    Description       = "$Purpose`n`nRequested by $env:BUILD_REQUESTEDFOR with the new-environments pipeline.`n`n" +
+    Description       = "$Purpose`n`nRequested by $env:BUILD_REQUESTEDFOR with the $env:BUILD_DEFINITIONNAME pipeline.`n`n" +
     'Change the files in this branch if something has to be different. For a business line, that is one file in business-lines/. After the merge, platform-provision makes a plan and waits for approval.'
 }
 git -C $ConfigurationRoot add --all

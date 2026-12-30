@@ -1,0 +1,27 @@
+# Started by hand, with a form. Makes a developer environment for one person, without Dataverse storage. Opens a pull request
+# with the files. After the merge, platform-provision creates the environment.
+trigger: none
+
+parameters:
+  - name: owner
+    displayName: Sign-in name of the person (jdoe@contoso.com). Each person can have one developer environment
+    type: string
+  - name: name
+    displayName: Short name for the web address, 2 to 15 lowercase letters or digits (jdoe)
+    type: string
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+stages:
+  - template: templates/stages/new-environments.yml@product
+    parameters:
+      name: ${{ parameters.name }}
+      purpose: Developer environment of ${{ parameters.owner }}
+      owner: ${{ parameters.owner }}
+      developer: true

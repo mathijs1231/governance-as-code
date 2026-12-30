@@ -69,6 +69,12 @@
             "additionalProperties": false,
             "minProperties": 1,
             "properties": {
+              "displayName": {
+                "description": "The name of every environment in a group with only developer environments, such as DEV-{ownerDisplayName}. That part becomes the name of the owner in Entra.",
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "\\{ownerDisplayName\\}"
+              },
               "administrationMode": { "$ref": "environment.schema.json#/properties/administrationMode" },
               "backgroundOperations": { "$ref": "environment.schema.json#/properties/backgroundOperations" },
               "updateCadence": { "$ref": "environment.schema.json#/properties/updateCadence" },
