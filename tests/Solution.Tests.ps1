@@ -549,6 +549,14 @@ Describe 'Solutions' {
             $started | Should -BeNullOrEmpty
         }
 
+        It 'does not start a test again when the service gives an error, because it can be running already' {
+            Mock Invoke-RestMethod {
+                throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Unavailable', [System.Net.Http.HttpResponseMessage]::new('ServiceUnavailable'))
+            } -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
+            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw '*Unavailable*'
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
+        }
+
         It 'does not sign in when no solution has tests' {
             Set-Package
             & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>&1 | Should -Be 'No solution in this run has agentTests.'
