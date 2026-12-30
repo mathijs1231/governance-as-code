@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Signs in as the account that tests agents, and copies the sign-in to the clipboard, as a secret for the pipelines.
