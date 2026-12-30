@@ -22,3 +22,6 @@ stages:
       stateStorageAccount: ${{ variables.stateStorageAccount }}
       stateContainer: ${{ variables.stateContainer }}
       stateKey: ${{ variables.stateKey }}
+      # Shows deletions as warnings, so that a pull request with one can be merged. After the merge, platform-provision stops
+      # until somebody starts it with "Allow deletions".
+      allowDelete: true

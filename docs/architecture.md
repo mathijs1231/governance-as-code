@@ -83,8 +83,9 @@ a list.
 
 ## Protection against deletion
 
-- **All resources:** a plan with a deletion fails, unless someone starts `platform-provision` with *Allow deletions*. A
-  change that makes Terraform delete and recreate an environment counts as a deletion.
+- **All resources:** `platform-provision` stops at a plan with a deletion, unless someone starts it with *Allow deletions*. A
+  change that makes Terraform delete and recreate an environment counts as a deletion. `pr-validate` shows deletions as
+  warnings, because it changes nothing.
 - **Production environments:** these use a separate Terraform resource with `prevent_destroy`. Removing the file, or
   allowing deletions, does not delete the environment. The plan fails instead.
 

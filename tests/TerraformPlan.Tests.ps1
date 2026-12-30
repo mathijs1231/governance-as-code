@@ -30,8 +30,9 @@ Describe 'Test-TerraformPlan.ps1' {
         { & $script:check -PlanJsonPath (New-PlanFile $Actions) 6>$null } | Should -Throw '*deletes 1 resource*'
     }
 
-    It 'accepts a deletion when that is allowed' {
-        { & $script:check -PlanJsonPath (New-PlanFile (, @('delete'))) -AllowDelete 6>$null } | Should -Not -Throw
+    It 'accepts a deletion when that is allowed, with a warning' {
+        $output = & $script:check -PlanJsonPath (New-PlanFile (, @('delete'))) -AllowDelete 6>&1
+        "$output" | Should -Match 'type=warning\]The plan will delete '
     }
 
     It 'accepts a plan without any resources' {

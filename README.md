@@ -57,7 +57,7 @@ request with an overview, and adds the settings to the YAML files so that you ca
 `platform-provision` also runs every day. If somebody changed the tenant by hand, or an exception expired, it asks for
 approval to correct that.
 
-A plan that deletes something stops the pipeline unless you allow deletions for that run. Terraform refuses to delete
+A plan that deletes something stops `platform-provision` unless you allow deletions for that run. Terraform refuses to delete
 production environments in all cases.
 
 ## Repository structure
