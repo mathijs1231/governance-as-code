@@ -507,7 +507,7 @@ $description = @(
         $added.Keys | Select-Object -First 20 | ForEach-Object { "- ``$_``: $($added[$_].Count) setting(s)" }
         if ($added.Count -gt 20) { "- and $($added.Count - 20) more" }
     }
-    if ($AddToFiles -and $businessLines.Lines.Count) {
+    if ($AddToFiles -and $businessLines.Files.Count) {
         ''
         'Nothing was added to `business-lines/`. When an environment there differs from its settings, the next apply changes it back.'
     }

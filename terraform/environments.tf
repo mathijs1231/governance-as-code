@@ -128,13 +128,23 @@ resource "powerplatform_environment_group_rule_set" "this" {
     } : null
 
     advanced_connector_policies = can(local.advanced_connector_policies[each.key]) ? {
-      allowed_connectors = [
-        for allowed in local.advanced_connector_policies[each.key].allowedConnectors : {
-          connector_id    = allowed.connector
-          actions_mode    = can(allowed.actions) ? "some_allowed" : "all_allowed"
-          allowed_actions = try(allowed.actions, null)
-        }
-      ]
+      allowed_connectors = concat(
+        [
+          for allowed in local.advanced_connector_policies[each.key].allowedConnectors : {
+            connector_id    = allowed.connector
+            actions_mode    = can(allowed.actions) ? "some_allowed" : "all_allowed"
+            allowed_actions = try(allowed.actions, null)
+          }
+        ],
+        [
+          for exception in local.active_connector_exceptions : {
+            connector_id    = exception.connector
+            actions_mode    = "all_allowed"
+            allowed_actions = null
+          }
+          if exception.environmentGroup == each.key && !contains(local.advanced_connector_policies[each.key].allowedConnectors[*].connector, exception.connector)
+        ],
+      )
     } : null
     advanced_connector_policies_only = can(local.advanced_connector_policies[each.key]) ? {
       enabled = local.advanced_connector_policies[each.key].enforceAdvancedConnectorPoliciesOnly

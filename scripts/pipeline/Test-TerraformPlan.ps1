@@ -24,7 +24,7 @@ $changes = @($plan.resource_changes | Where-Object { $_ -and $_.mode -eq 'manage
 $deletions = @($changes | Where-Object { $_.change.actions -contains 'delete' })
 foreach ($deletion in $deletions) {
     $kind = $deletion.change.actions -contains 'create' ? 'delete and recreate' : 'delete'
-    Write-Host "  ! $kind $($deletion.address)"
+    Write-Host "##vso[task.logissue type=warning]The plan will $kind $($deletion.address)"
 }
 
 if ($deletions -and -not $AllowDelete) {

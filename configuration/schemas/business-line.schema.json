@@ -10,7 +10,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|@set:[a-z0-9-]+)$" }
+      "items": { "type": "string", "pattern": "^(shared_[A-Za-z0-9_]+|Http|HttpRequestReceived|HttpWebhook|@set:[a-z0-9-]+)$" }
     }
   },
   "properties": {
@@ -24,7 +24,7 @@
       "items": { "enum": ["dev", "test", "acc", "prod"] }
     },
     "connectors": {
-      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups. For all environments of the business line.",
+      "description": "Connector names, or @set:<file> for a file in dlp/connector-groups. Http, HttpRequestReceived and HttpWebhook are the HTTP connectors. For all environments of the business line.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -34,10 +34,10 @@
       }
     },
     "groupRules": {
-      "description": "Rules that differ from the standard, for each environment group of the business line, such as nonprod or prod. The format is the one of a group in configuration/environment-groups.",
+      "description": "Rules that differ from the standard, for the environment group of the business line. The format is the one of a group in configuration/environment-groups.",
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": { "type": "object", "minProperties": 1, "properties": { "key": false } }
+      "properties": { "key": false }
     },
     "environmentSettings": {
       "description": "Settings that differ from the standard, for each stage. The format is the one of a file in environments/.",

@@ -33,6 +33,15 @@ locals {
     ] : policy.environmentGroup => policy
   }
 
+  # An exception counts until the end of its last day (UTC). The next plan after that takes it out.
+  active_connector_exceptions = [
+    for exception in [
+      for path in fileset(var.configuration_root, "policies/connector-exceptions/*.yaml") :
+      yamldecode(file("${var.configuration_root}/${path}"))
+    ] : exception
+    if timecmp("${exception.expires}T23:59:59Z", plantimestamp()) >= 0
+  ]
+
   tenant_settings = {
     for path in fileset(var.configuration_root, "configuration/tenant-settings.yaml") :
     "tenant" => yamldecode(file("${var.configuration_root}/${path}")).settings
@@ -59,22 +68,8 @@ locals {
     ]) : user.name => user
   }
 
-  connector_groups = tomap({
-    for path in fileset(var.configuration_root, "dlp/connector-groups/*.yaml") :
-    "@set:${trimsuffix(basename(path), ".yaml")}" => tolist(yamldecode(file("${var.configuration_root}/${path}")).connectors)
-  })
-
   dlp_policies = {
     for path in fileset(var.configuration_root, "dlp/policies/*.yaml") :
     trimsuffix(basename(path), ".yaml") => yamldecode(file("${var.configuration_root}/${path}"))
   }
-
-  # An exception counts until the end of its last day (UTC). The next plan after that takes it out.
-  active_dlp_exceptions = [
-    for exception in [
-      for path in fileset(var.configuration_root, "dlp/exceptions/*.yaml") :
-      yamldecode(file("${var.configuration_root}/${path}"))
-    ] : exception
-    if timecmp("${exception.expires}T23:59:59Z", plantimestamp()) >= 0
-  ]
 }

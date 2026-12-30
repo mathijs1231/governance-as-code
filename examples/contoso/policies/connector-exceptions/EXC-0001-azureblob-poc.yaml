@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/connector-exception.schema.json
+# Allows one connector in one environment group, on top of its advanced connector policy, until and including the expiry date.
+# For a business line, environmentGroup is its short name.
+id: EXC-0001
+environmentGroup: agents-nonprod
+connector: shared_azureblob
+justification: Proof of concept for document ingestion into agent knowledge from Azure Blob storage
+ticket: SEC-0001
+owner: jdoe@contoso.com
+approvedBy: security-office@contoso.com
+# Keep the quotes around dates.
+expires: '2027-02-10'

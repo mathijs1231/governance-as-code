@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/managed-environment.schema.json
-description: Managed Environment settings for DEV, TEST and sandboxes
+description: Managed Environment settings for sandboxes and developer environments
 limitSharingMode: excludeSharingToSecurityGroups
 maxLimitUserSharing: 20
 solutionCheckerMode: warn

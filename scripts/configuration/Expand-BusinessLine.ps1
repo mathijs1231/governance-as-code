@@ -6,7 +6,7 @@
     groups with their environments.
 .DESCRIPTION
     Copies the settings of a client to an empty folder and adds the files that each business line stands for, such as
-    environments/finance-dev.yaml and dlp/policies/finance-nonprod.yaml. The check, Terraform and the other scripts read that
+    environments/finance-dev.yaml and dlp/policies/finance.yaml. The check, Terraform and the other scripts read that
     folder, so for them a business line is the same as files that somebody wrote.
 
     An environment also gets the environmentSettings of its environment group. When both have a setting, the group decides.
@@ -20,7 +20,6 @@
 .PARAMETER PassThru
     Returns what was made:
       Files  the path of each new file, with the business line that it comes from
-      Lines  Source, Environments, Groups and Allowed (the connectors it adds) of each business line
       Overlaps  File, Group, Setting and IsSame (whether the values are equal) of each setting that an environment and its
                 group both have
 .EXAMPLE
@@ -40,7 +39,6 @@ $root = (Resolve-Path $ConfigurationRoot).Path
 $schemaFile = Join-Path $PSScriptRoot '../../configuration/schemas/business-line.schema.json'
 $problems = [System.Collections.Generic.List[string]]::new()
 $files = [ordered]@{}
-$lines = [System.Collections.Generic.List[object]]::new()
 
 # Puts the values of Extra on top of Base. A list replaces the whole list.
 function Merge-Setting {
@@ -76,20 +74,18 @@ function Read-BusinessLine {
 }
 
 # Moves connectors in the policies of a business line. Allow and Block hold names, without references to a set.
+# HTTP is in the data policy. All other connectors are in the advanced connector policy.
 function Edit-LineConnector {
-    param([object[]] $LineFiles, [string[]] $Allow, [string[]] $Block, [string] $Source)
+    param([object[]] $LineFiles, [string[]] $Allow, [string[]] $Block)
 
-    $withoutConnectorPolicy = @(($LineFiles | Where-Object Kind -EQ 'environmentGroup').Part | Where-Object { $_ -notin ($LineFiles | Where-Object Kind -EQ 'connectorPolicy').Part })
-    foreach ($file in $LineFiles | Where-Object Kind -EQ 'dataPolicy') {
-        $policy = $file.Content
+    foreach ($policy in $LineFiles | Where-Object Kind -EQ 'dataPolicy' | ForEach-Object Content) {
         $classified = [ordered]@{}
         foreach ($class in 'business', 'nonBusiness', 'blocked') {
-            $classified[$class] = @(Resolve-ConnectorSet $policy.connectorGroups[$class] $connectorSets | Where-Object { $_ -notin $Allow -and $_ -notin $Block })
+            $classified[$class] = @($policy.connectorGroups[$class] | Where-Object { $_ -and $_ -notin $Allow -and $_ -notin $Block })
         }
         # Without connectors in business, everything that is not blocked can be used together.
-        if ($classified.business -or $policy.defaultClassification -eq 'blocked') { $classified.business += $Allow }
-        # An advanced connector policy blocks them already.
-        if ($file.Part -in $withoutConnectorPolicy) { $classified.blocked += @($Block | Where-Object { -not (Test-UnblockableConnector $_) }) }
+        if ($classified.business) { $classified.business += $Allow }
+        $classified.blocked += @($Block | Where-Object { Test-DataPolicyConnector $_ })
         $policy.connectorGroups = [ordered]@{}
         foreach ($class in $classified.Keys | Where-Object { $classified[$_] }) { $policy.connectorGroups[$class] = @($classified[$class] | Select-Object -Unique) }
         foreach ($connector in $Block | Where-Object { $policy.connectorRules -and $policy.connectorRules.Contains($_) }) { $policy.connectorRules.Remove($connector) }
@@ -97,11 +93,8 @@ function Edit-LineConnector {
     }
     foreach ($policy in $LineFiles | Where-Object Kind -EQ 'connectorPolicy' | ForEach-Object Content) {
         $kept = @($policy.allowedConnectors | Where-Object { $_.connector -notin $Block })
-        $policy.allowedConnectors = $kept + @($Allow | Where-Object { $_ -notin $kept.connector } | ForEach-Object { [ordered]@{ connector = $_ } })
-    }
-
-    foreach ($connector in $Block | Where-Object { $withoutConnectorPolicy -and (Test-UnblockableConnector $_) }) {
-        $problems.Add("${Source}: connector '$connector' cannot be blocked by a data policy. First give the group $($withoutConnectorPolicy -join ' and ') an advancedConnectorPolicy in configuration/blueprint.yaml.")
+        $new = @($Allow | Where-Object { $_ -notin $kept.connector -and -not (Test-DataPolicyConnector $_) })
+        $policy.allowedConnectors = $kept + @($new | ForEach-Object { [ordered]@{ connector = $_ } })
     }
 }
 
@@ -144,12 +137,10 @@ foreach ($file in $lineFiles) {
 
     # Only the groups that belong to this business line alone.
     $own = @($set.Groups | Where-Object { $_.OfSet -and -not $_.Exists })
-    foreach ($part in $line.groupRules.Keys) {
-        if ($part -in $own.Part) {
-            Merge-Setting ($set.Files | Where-Object { $_.Kind -eq 'environmentGroup' -and $_.Part -eq $part }).Content.groups[0] $line.groupRules[$part]
-        } else {
-            $problems.Add("${source}: groupRules.$part has no effect. The groups of this business line are: $($own.Part -join ', ').")
-        }
+    $ownFiles = @($set.Files | Where-Object { $_.Kind -in 'environmentGroup', 'dataPolicy', 'connectorPolicy' -and $_.Part -in $own.Key })
+    if ($line.groupRules) {
+        if ($own) { $ownFiles | Where-Object Kind -EQ 'environmentGroup' | ForEach-Object { Merge-Setting $_.Content.groups[0] $line.groupRules } }
+        else { $problems.Add("${source}: groupRules has no effect, because this business line has no environment group of its own.") }
     }
 
     $allow = @(Resolve-ConnectorSet $line.connectors.allow $connectorSets)
@@ -159,36 +150,23 @@ foreach ($file in $lineFiles) {
     foreach ($connector in $allow | Where-Object { $_ -in $neverAllowed }) {
         $problems.Add("${source}: connector '$connector' is in neverAllowConnectors of configuration/blueprint.yaml, so no business line may allow it.")
     }
-    if ($allow -or $block) {
-        $ownFiles = @($set.Files | Where-Object { $_.Kind -in 'environmentGroup', 'dataPolicy', 'connectorPolicy' -and $_.Part -in $own.Part })
-        $changeable = @($own | Where-Object { $_.Part -in ($ownFiles | Where-Object Kind -NE 'environmentGroup').Part })
-        $notChangeable = @($set.Files | Where-Object { $_.Kind -eq 'environment' -and $_.Content.environmentGroup -notin $changeable.Key })
-        if ($notChangeable) {
-            $problems.Add("${source}: connectors has no effect in $($notChangeable.Part -join ' and '), because this business line has no data policy or connector policy of its own there.")
-        } else {
-            Edit-LineConnector $ownFiles $allow $block $source
-        }
+    # Every connector needs a policy that it can be changed in, for every environment.
+    foreach ($kind in @{ Kind = 'connectorPolicy'; Name = 'advanced connector policy'; IsData = $false }, @{ Kind = 'dataPolicy'; Name = 'data policy'; IsData = $true }) {
+        $names = @(@($allow) + @($block) | Where-Object { $_ -and (Test-DataPolicyConnector $_) -eq $kind.IsData })
+        $changeable = @(($ownFiles | Where-Object Kind -EQ $kind.Kind).Part)
+        $without = @(($set.Files | Where-Object { $_.Kind -eq 'environment' -and $_.Content.environmentGroup -notin $changeable }).Part)
+        if ($names -and $without) { $problems.Add("${source}: $($names -join ', ') under connectors has no effect in $($without -join ' and '), because this business line has no $($kind.Name) of its own there.") }
     }
+    if ($allow -or $block) { Edit-LineConnector $ownFiles $allow $block }
 
     foreach ($new in $set.Files) {
         Write-SettingsFile $combined $new.Path $new.Schema $new.Content
         $files[$new.Path] = $source
     }
     $environments = @($set.Files | Where-Object Kind -EQ 'environment' | ForEach-Object { "$($file.BaseName)-$($_.Part)" })
-    $lines.Add([pscustomobject]@{ Source = $source; Environments = $environments; Groups = @(($set.Groups | Where-Object Exists -EQ $false).Key); Allowed = $allow })
     Write-Host "  $source stands for $($environments -join ', ')"
 }
 if ($problems.Count) { throw $problems -join "`n" }
-
-# --- Policies that leave out the business lines ----------------------------------------------------------------------
-foreach ($file in $lines.Groups ? (Get-ChildItem (Join-Path $combined 'dlp/policies/*.yaml') -File -ErrorAction Ignore) : @()) {
-    # A file that cannot be read is for the check to report.
-    try { $policy = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered } catch { continue }
-    if (-not $policy.scope.exceptBusinessLines) { continue }
-    $policy.scope.type = 'ExceptEnvironments'
-    $policy.scope.environmentGroups = @(@($policy.scope.environmentGroups) + @($lines.Groups) | Where-Object { $_ } | Select-Object -Unique)
-    Write-SettingsFile $combined "dlp/policies/$($file.Name)" 'dlp-policy.schema.json' $policy
-}
 
 # --- Environments that get settings from their group -----------------------------------------------------------------
 $settingsByGroup = @{}
@@ -211,4 +189,4 @@ $overlaps = @(
     }
 )
 
-if ($PassThru) { [pscustomobject]@{ Files = $files; Lines = $lines; Overlaps = $overlaps } }
+if ($PassThru) { [pscustomobject]@{ Files = $files; Overlaps = $overlaps } }

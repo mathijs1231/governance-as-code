@@ -1,0 +1,4 @@
+environmentGroup: locked
+enforceAdvancedConnectorPoliciesOnly: false
+allowedConnectors:
+  - connector: shared_teams

@@ -245,6 +245,10 @@ Describe 'Export-Settings.ps1' {
         # Strict mode without sources is something that the provider does not see.
         $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets += @{ id = 'PowerAppsContentSecurityPolicy'; version = '1.0'; inputs = @{ IsContentSecurityPolicyEnabled = $true; ContentSecurityPolicyOptions = 1 } }
         $tenant['https://api.powerplatform.com/governance/ruleBasedPolicies/p1'].ruleSets[0].inputs.AllowedConnectorList = @()
+        git -C $client rm --quiet policies/advanced-connector-policies/agents-acc.yaml
+        $null = New-Item (Join-Path $client 'policies/compliance/rules.yaml') -Force -Value 'rules: [{ id: GAC011, severity: warning, reason: Used by the tests }]'
+        git -C $client add --all
+        git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'No connector policy'
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
         $groups = (Get-Exported 'configuration/environment-groups.yaml')['groups']
         $groups.Count | Should -Be 3
@@ -312,12 +316,12 @@ Describe 'Export-Settings.ps1' {
 
     It 'recognises the environments and groups of a business line, and adds nothing to its file' {
         $bap = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform'
-        $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE Production'
+        $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE'
         $tenant["$bap/scopes/admin/environments"].value[1].properties.linkedEnvironmentMetadata.domainName = 'contoso-finance-prod'
         & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
         (Get-Exported 'inventory/environments/finance-prod.yaml')['file'] | Should -Be 'business-lines/finance.yaml'
-        (Get-Exported 'inventory/environments/finance-prod.yaml')['environmentGroup'] | Should -Be 'finance-prod'
-        (Get-Exported 'inventory/environment-groups/finance-prod.yaml')['key'] | Should -Be 'finance-prod'
+        (Get-Exported 'inventory/environments/finance-prod.yaml')['environmentGroup'] | Should -Be 'finance'
+        (Get-Exported 'inventory/environment-groups/finance.yaml')['key'] | Should -Be 'finance'
         git -C $remote diff --name-only main export-settings/7 | Where-Object { $_ -notlike 'inventory/*' } | Should -Be 'environments/dev.yaml'
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' -and $Body -like '*Nothing was added to*business-lines/*' }
     }

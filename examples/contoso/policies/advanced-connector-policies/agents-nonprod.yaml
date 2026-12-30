@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/acp.schema.json
+# DEV, TEST and sandboxes. Every connector that is not listed is blocked. See agents-prod.yaml for what each part means.
+environmentGroup: agents-nonprod
+enforceAdvancedConnectorPoliciesOnly: false
+allowedConnectors:
+  - connector: shared_commondataserviceforapps
+  - connector: shared_powervirtualagents
+  - connector: shared_office365
+  - connector: shared_office365users
+  - connector: shared_office365groups
+  - connector: shared_sharepointonline
+  - connector: shared_onedriveforbusiness
+  - connector: shared_teams
+  - connector: shared_excelonlinebusiness
+  - connector: shared_planner
+  - connector: shared_approvals
+  - connector: shared_todo
+  - connector: shared_webcontents
+  - connector: shared_sql

@@ -1,14 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DLP exception",
+  "title": "Connector exception",
+  "description": "Allows one connector in an environment group until a date, on top of the advanced connector policy of that group.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "policy", "connector", "classification", "justification", "ticket", "owner", "approvedBy", "expires"],
+  "required": ["id", "environmentGroup", "connector", "justification", "owner", "expires"],
   "properties": {
     "id": { "type": "string", "pattern": "^EXC-\\d{4}$" },
-    "policy": { "description": "File in dlp/policies, without .yaml.", "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "environmentGroup": {
+      "description": "Key of an environment group. For a business line, that is its short name.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
     "connector": { "type": "string", "pattern": "^shared_[A-Za-z0-9_]+$" },
-    "classification": { "enum": ["business", "nonBusiness", "blocked"] },
     "justification": { "type": "string", "minLength": 20 },
     "ticket": { "type": "string", "minLength": 1 },
     "owner": { "type": "string", "minLength": 1 },

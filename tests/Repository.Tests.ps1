@@ -77,6 +77,16 @@ Describe 'Pipeline files' {
         (Get-TemplateReference (Get-Content $path -Raw | ConvertFrom-Yaml)).Template | Should -Not -Contain 'templates/stages/apply.yml@product'
     }
 
+    It 'stops at deletions after the merge, and only shows them in a pull request' {
+        $allowed = foreach ($name in 'platform-provision.yml', 'pr-validate.yml') {
+            $pipeline = Get-Content (Join-Path $script:root "client-template/pipelines/$name") -Raw | ConvertFrom-Yaml
+            (Get-TemplateReference $pipeline | Where-Object Template -EQ 'templates/stages/plan.yml@product').Parameters['allowDelete']
+        }
+        $allowed | Should -Be '${{ parameters.allowDelete }}', $true
+        $form = (Get-Content (Join-Path $script:root 'client-template/pipelines/platform-provision.yml') -Raw | ConvertFrom-Yaml)['parameters']
+        ($form | Where-Object { $_['name'] -eq 'allowDelete' })['default'] | Should -BeFalse
+    }
+
     It 'applies only through an environment that can require approval' {
         $stage = (Get-Content (Join-Path $script:root 'templates/stages/apply.yml') -Raw | ConvertFrom-Yaml)['stages'][0]
         $stage['dependsOn'] | Should -Be 'Plan'

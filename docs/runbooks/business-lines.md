@@ -26,13 +26,14 @@ stands for the environments `finance-dev`, `finance-test` and `finance-prod`, an
 
 | Part | One for each |
 |---|---|
-| Environment with audit settings | Stage |
+| Environment | Stage |
 | Entra group that gives access, with its Dataverse roles | Stage |
-| Environment group with Managed Environment settings | DEV and TEST together, ACC, PROD |
-| Advanced connector policy, with the connectors that can be used | Environment group |
-| Data policy (DLP), for what that one does not cover: HTTP and custom connectors | Environment group |
+| Environment group with its rules | Business line |
+| Advanced connector policy, with the connectors that can be used | Business line |
+| Data policy, for what that one does not cover: HTTP and custom connectors | Business line |
 
-This is what the blueprint in the client template has. Yours can be different.
+So DEV, TEST, ACC and PROD have the same rules and connectors. PROD cannot be stricter than DEV there. Settings that are not a
+rule of the group, such as how long audit logs are kept, can differ for each stage.
 
 ## Say what is different
 
@@ -41,15 +42,15 @@ All three parts are optional. [The example](../../examples/contoso/business-line
 ```yaml
 # Connectors, for all environments of this business line.
 connectors:
-  allow: [shared_sql]
-  block: [shared_rss]
+  allow: [shared_sql, Http]
+  block: [shared_teams]
 
-# Rules of an environment group, in the format of configuration/environment-groups/.
+# Rules of its environment group, in the format of configuration/environment-groups/.
 groupRules:
-  nonprod:
-    managedEnvironment:
-      overrides:
-        maxLimitUserSharing: 5
+  managedEnvironment:
+    overrides:
+      limitSharingMode: excludeSharingToSecurityGroups
+      maxLimitUserSharing: 50
 
 # Settings of one environment, in the format of environments/.
 environmentSettings:
@@ -58,10 +59,11 @@ environmentSettings:
       auditretentionperiodv2: 2555
 ```
 
-- **Connectors.** `allow` adds to the standard, in the advanced connector policies and in data policies that list connectors.
-  `block` takes away.
-  Both accept `@set:<file>` for a list in `dlp/connector-groups/`.
-- **Groups.** The names are the ones in the blueprint without `__group__-`: `nonprod`, `acc` and `prod` in the client template.
+- **Connectors.** `allow` adds to the standard, and `block` takes away. Both accept `@set:<file>` for a list in
+  `dlp/connector-groups/`. For a connector that is only needed for a while, use [an
+  exception](environments.md#allow-a-connector-for-a-limited-time).
+- **HTTP.** `Http` stands for HTTP requests. `HttpRequestReceived` and `HttpWebhook` are for flows that start with one. These three
+  change the data policy, because an advanced connector policy does not cover them.
 - **Values.** What you write here wins from the standard, and the rest of the standard stays. A list replaces the whole list.
 - **Settings of a group.** When a group sets [a setting for all its
   environments](settings.md#set-a-setting-once-for-all-environments-of-a-group), change it under `groupRules`, and not under
@@ -74,33 +76,18 @@ environment and create a new one. The pipeline stops at such a plan.
 
 ## Connectors that nobody may add
 
-List them in the blueprint. The check then refuses every business line that allows one:
+List them in the blueprint. The check then refuses every business line that allows one, and every exception for one:
 
 ```yaml
 neverAllowConnectors:
   - '@set:high-risk'
+  - HttpWebhook
 ```
-
-## A policy for the whole tenant
-
-When more than one data policy applies to an environment, [the strictest one
-wins](https://learn.microsoft.com/power-platform/admin/dlp-combined-effect-multiple-policies). A connector that is blocked for the
-whole tenant then stays blocked, whatever a business line allows. The check reports that. To let the business lines decide for
-themselves, leave them out of the policy for the tenant:
-
-```yaml
-scope:
-  type: AllEnvironments
-  exceptBusinessLines: true
-```
-
-This also goes for business lines that you add later. They have their own policies, and rule GAC004 checks that every group has an
-advanced connector policy, or a data policy that blocks every connector that is not listed.
 
 ## Add one more environment
 
-For an environment next to DEV, TEST, ACC and PROD, such as a lab, use the form with the name of the business line under *Groups and
-policies*. The environment gets files of its own and joins the groups of the business line, so the same rules and
+For an environment next to DEV, TEST, ACC and PROD, such as a lab, use the form with the name of the business line under *Group and
+policies*. The environment gets files of its own and joins the group of the business line, so the same rules and
 connectors apply to it.
 
 ## See what a business line stands for
@@ -116,10 +103,10 @@ Do not add these files to the repository.
 
 ## Turn existing environments into a business line
 
-This works for environments that the form made earlier, such as `hr-dev` and `hr-prod`, with groups of their own:
+This works for environments that the form made earlier, such as `hr-dev` and `hr-prod`, with a group of their own:
 
 1. Add `business-lines/hr.yaml` with the same purpose, owner and stages.
-2. Delete the files that it replaces: everything with the names of these environments and their groups.
+2. Delete the files that it replaces: everything with the names of these environments and their group.
 3. Compare the plan. If you changed those files earlier, add these changes to `business-lines/hr.yaml` until the plan shows no
    changes.
 
