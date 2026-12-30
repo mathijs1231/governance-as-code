@@ -63,10 +63,6 @@ BeforeAll {
         [pscustomobject]@{ Failed = $failed; Output = $output -join "`n" }
     }
 
-    $script:tenantPolicy = @(
-        'name: GaC-Tenant', 'baseline: true', 'defaultClassification: blocked', 'scope:', '  type: AllEnvironments'
-        'connectorGroups:', '  business: [shared_office365]', 'customConnectorPatterns:', "  - pattern: '*'", '    classification: blocked'
-    ) -join "`n"
 }
 
 Describe 'Expand-BusinessLine.ps1' {
@@ -100,135 +96,126 @@ Describe 'Expand-BusinessLine.ps1' {
     It 'puts the settings of the business line on top of the standard' {
         $client = New-Client @'
 groupRules:
-  nonprod:
-    managedEnvironment:
-      overrides:
-        maxLimitUserSharing: 5
-    backupRetentionDays: 21
+  managedEnvironment:
+    overrides:
+      solutionCheckerMode: warn
+  backupRetentionDays: 21
 environmentSettings:
   prod:
     organizationSettings:
       auditretentionperiodv2: 2555
 '@
         $combined = Get-Combined $client
-        $group = (Read-Yaml $combined 'configuration/environment-groups/finance-nonprod.yaml').groups[0]
-        $group.managedEnvironment.overrides.maxLimitUserSharing | Should -Be 5
-        $group.managedEnvironment.profile | Should -Be 'standard' -Because 'the business line does not change it'
+        $group = (Read-Yaml $combined 'configuration/environment-groups/finance.yaml').groups[0]
+        $group.managedEnvironment.overrides.solutionCheckerMode | Should -Be 'warn'
+        $group.managedEnvironment.profile | Should -Be 'business-line' -Because 'the business line does not change it'
         $group.backupRetentionDays | Should -Be 21
-        (Read-Yaml $combined 'configuration/environment-groups/finance-prod.yaml').groups[0].backupRetentionDays | Should -Be 28
         $settings = (Read-Yaml $combined 'environments/finance-prod.yaml').organizationSettings
         $settings.auditretentionperiodv2 | Should -Be 2555
         $settings.isauditenabled | Should -BeTrue
         (Read-Yaml $combined 'environments/finance-dev.yaml').organizationSettings.auditretentionperiodv2 | Should -Be 90
     }
 
+    It 'gives all stages of a business line the same group and policies' {
+        $combined = Get-Combined (New-Client -Stages 'dev, test, acc, prod')
+        foreach ($stage in 'dev', 'test', 'acc', 'prod') { (Read-Yaml $combined "environments/finance-$stage.yaml").environmentGroup | Should -Be 'finance' }
+        foreach ($folder in 'configuration/environment-groups', 'dlp/policies', 'policies/advanced-connector-policies') {
+            (Get-ChildItem (Join-Path $combined $folder) -Filter 'finance*').BaseName | Should -Be 'finance'
+        }
+    }
+
     It 'allows and blocks connectors for one business line only' {
-        $client = New-Client "connectors:`n  allow: [shared_sql, '@set:files']`n  block: [shared_rss]"
+        $client = New-Client "connectors:`n  allow: [shared_sql, '@set:files']`n  block: [shared_teams]"
         Set-Line $client hr "purpose: HR apps`nowner: jdoe@contoso.com`nstages: [dev, prod]"
         $null = New-Item (Join-Path $client 'dlp/connector-groups') -ItemType Directory
         Set-Content (Join-Path $client 'dlp/connector-groups/files.yaml') "description: Files`nconnectors: [shared_sql, shared_azureblob]"
-        $blueprint = Join-Path $client 'configuration/blueprint.yaml'
-        Edit-File $blueprint "        business:`n" "        nonBusiness: [shared_rss, shared_azureblob]`n        business:`n"
 
         $combined = Get-Combined $client
-        foreach ($group in 'nonprod', 'prod') {
-            $connectors = (Read-Yaml $combined "dlp/policies/finance-$group.yaml").connectorGroups
-            $connectors.business | Where-Object { $_ -in 'shared_sql', 'shared_azureblob' } | Should -Be 'shared_sql', 'shared_azureblob'
-            $connectors.Keys | Should -Not -Contain 'nonBusiness' -Because 'one connector is now business and the other blocked'
-            $connectors.blocked | Should -Be 'shared_rss'
-            (Read-Yaml $combined "dlp/policies/hr-$group.yaml").connectorGroups.business | Should -Not -Contain 'shared_sql'
-        }
-        (Read-Yaml $combined 'policies/advanced-connector-policies/finance-prod.yaml').allowedConnectors.connector | Should -Contain 'shared_azureblob'
-        (Read-Yaml $combined 'policies/advanced-connector-policies/hr-prod.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_azureblob'
+        (Read-Yaml $combined 'policies/advanced-connector-policies/finance.yaml').allowedConnectors.connector | Should -Contain 'shared_azureblob'
+        (Read-Yaml $combined 'policies/advanced-connector-policies/finance.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_teams'
+        (Read-Yaml $combined 'policies/advanced-connector-policies/hr.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_azureblob'
+        (Read-Yaml $combined 'policies/advanced-connector-policies/hr.yaml').allowedConnectors.connector | Should -Contain 'shared_teams'
+        $connectors = (Read-Yaml $combined 'dlp/policies/finance.yaml').connectorGroups
+        $connectors.Keys | Should -Be 'blocked' -Because 'one connector in business could not be used together with the others'
+        $connectors.blocked | Should -Be 'Http', 'HttpRequestReceived', 'HttpWebhook' -Because 'the advanced connector policy decides about the other connectors'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 
-    It 'blocks a connector of Microsoft 365 with the connector policy of the group' {
-        $client = New-Client "connectors:`n  block: [shared_teams]" -Stages prod
+    It 'opens HTTP for one business line in its data policy, and closes it for another' {
+        $client = New-Client 'connectors: {allow: [Http]}'
+        Set-Line $client hr "purpose: HR apps`nowner: jdoe@contoso.com`nstages: [dev]`nconnectors: {block: [HttpWebhook]}"
+        Edit-File (Join-Path $client 'configuration/blueprint.yaml') 'blocked: [Http, HttpRequestReceived, HttpWebhook]' 'blocked: [Http, HttpRequestReceived]'
+
         $combined = Get-Combined $client
-        (Read-Yaml $combined 'policies/advanced-connector-policies/finance-prod.yaml').allowedConnectors.connector | Should -Not -Contain 'shared_teams'
-        $connectors = (Read-Yaml $combined 'dlp/policies/finance-prod.yaml').connectorGroups
-        $connectors.business | Should -Not -Contain 'shared_teams'
-        $connectors.Keys | Should -Not -Contain 'blocked' -Because 'a data policy cannot block it'
+        (Read-Yaml $combined 'dlp/policies/finance.yaml').connectorGroups.blocked | Should -Be 'HttpRequestReceived'
+        (Read-Yaml $combined 'policies/advanced-connector-policies/finance.yaml').allowedConnectors.connector | Should -Not -Contain 'Http'
+        (Read-Yaml $combined 'dlp/policies/hr.yaml').connectorGroups.blocked | Should -Be 'Http', 'HttpRequestReceived', 'HttpWebhook'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 
-    It 'leaves all business lines out of a policy with exceptBusinessLines' {
-        $client = New-Client "connectors:`n  allow: [shared_sql]" -Stages dev
-        Set-Line $client hr "purpose: HR apps`nowner: jdoe@contoso.com`nstages: [prod]"
-        $file = Join-Path $client 'dlp/policies/tenant.yaml'
-        Set-Content $file $tenantPolicy.Replace('AllEnvironments', "AllEnvironments`n  exceptBusinessLines: true")
-        $scope = (Read-Yaml (Get-Combined $client) 'dlp/policies/tenant.yaml').scope
-        $scope.type | Should -Be 'ExceptEnvironments'
-        $scope.environmentGroups | Should -Be 'finance-nonprod', 'hr-prod'
-        $result = Invoke-Check $client
-        $result.Failed | Should -BeFalse -Because $result.Output
-        $result.Output | Should -Not -Match 'GAC004'
-
-        Remove-Item (Join-Path $client 'business-lines') -Recurse
-        (Read-Yaml (Get-Combined $client) 'dlp/policies/tenant.yaml').scope.type | Should -Be 'AllEnvironments'
+    It 'keeps an allowed connector together with the ones that a data policy lists under business' {
+        $client = New-Client 'connectors: {allow: [shared_sql], block: [shared_teams]}'
+        Edit-File (Join-Path $client 'configuration/blueprint.yaml') 'blocked: [Http, HttpRequestReceived, HttpWebhook]' "blocked: [Http]`n        business: [shared_office365, shared_teams]"
+        (Read-Yaml (Get-Combined $client) 'dlp/policies/finance.yaml').connectorGroups.business | Should -Be 'shared_office365', 'shared_sql'
+        (Invoke-Check $client).Failed | Should -BeFalse
     }
 }
 
 Describe 'Test-Configuration.ps1 with a business line' {
     It 'names the file to change when a combined setting is wrong' {
-        $client = New-Client "groupRules:`n  prod:`n    managedEnvironment:`n      profile: nope"
+        $client = New-Client "groupRules:`n  managedEnvironment:`n    profile: nope"
         $result = Invoke-Check $client
         $result.Failed | Should -BeTrue
-        $result.Output | Should -BeLike "*group 'finance-prod' uses profile 'nope'*(from business-lines/finance.yaml and configuration/blueprint.yaml)*"
+        $result.Output | Should -BeLike "*group 'finance' uses profile 'nope'*(from business-lines/finance.yaml and configuration/blueprint.yaml)*"
     }
 
     It 'lets an extra environment join the groups of a business line' {
         $client = New-Client "connectors:`n  allow: [shared_sql]"
         & $newSet -ConfigurationRoot $client -Name lab -Purpose 'Tests' -Owner jdoe@contoso.com -Stage dev -SharedGroup finance 6>$null
-        (Read-Yaml $client 'environments/lab-dev.yaml').environmentGroup | Should -Be 'finance-nonprod'
-        Join-Path $client 'dlp/policies' | Get-ChildItem | Select-Object -ExpandProperty Name | Should -Be 'sandbox-baseline.yaml'
+        (Read-Yaml $client 'environments/lab-dev.yaml').environmentGroup | Should -Be 'finance'
+        Join-Path $client 'dlp/policies' | Get-ChildItem | Select-Object -ExpandProperty Name | Should -Be 'sandbox.yaml'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 
     It 'uses the environment group that is already there, and does not change its connectors' {
-        $client = New-Client -Stages 'test, prod'
+        $client = New-Client -Stages 'test, acc'
         & $newSet -ConfigurationRoot $client -Name tmp -Purpose 'Tests' -Owner jdoe@contoso.com -Stage dev 6>$null
-        foreach ($file in Get-ChildItem $client -Recurse -Filter 'tmp-*.yaml') {
+        foreach ($file in Get-ChildItem $client -Recurse -Filter 'tmp*.yaml') {
             (Get-Content $file -Raw).Replace('tmp', 'finance').Replace('TMP', 'FINANCE') | Set-Content (Join-Path $file.DirectoryName $file.Name.Replace('tmp', 'finance')) -NoNewline
             Remove-Item $file
         }
         $before = Get-Hash (Join-Path $client 'dlp')
         (Invoke-Check $client).Failed | Should -BeFalse
-        (Get-Hash (Join-Path (Get-Combined $client) 'dlp')) | Where-Object { $_ -notlike 'policies/finance-prod.yaml*' } | Should -Be $before
+        Get-Hash (Join-Path (Get-Combined $client) 'dlp') | Should -Be $before
 
         Add-Content (Join-Path $client 'business-lines/finance.yaml') 'connectors: {allow: [shared_sql]}'
-        (Invoke-Check $client).Output | Should -BeLike '*x business-lines/finance.yaml: connectors has no effect in test, because*'
+        (Invoke-Check $client).Output | Should -BeLike '*x business-lines/finance.yaml: shared_sql under connectors has no effect in test and acc, because*'
     }
 
-    It 'reports a policy for more environments that blocks an allowed connector' {
-        $client = New-Client "connectors:`n  allow: [shared_sql]"
-        Set-Content (Join-Path $client 'dlp/policies/tenant.yaml') $tenantPolicy
-        $result = Invoke-Check $client
-        $result.Failed | Should -BeTrue
-        $result.Output | Should -BeLike "*x business-lines/finance.yaml: connector 'shared_sql' stays blocked, because dlp/policies/tenant.yaml*"
-    }
-
-    It 'does not let business lines out of the baseline without a policy that blocks the rest' {
-        $client = New-Client
-        Set-Content (Join-Path $client 'dlp/policies/tenant.yaml') $tenantPolicy.Replace('AllEnvironments', "AllEnvironments`n  exceptBusinessLines: true")
-        Edit-File (Join-Path $client 'configuration/blueprint.yaml') 'defaultClassification: blocked' 'defaultClassification: nonBusiness'
-        (Invoke-Check $client).Output | Should -BeLike '*GAC004 dlp/policies/finance-prod.yaml: the baseline leaves out the business lines*'
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'a connector change without an advanced connector policy'; Part = 'advancedConnectorPolicy'; Connector = 'shared_sql'; Expected = 'shared_sql under connectors*no advanced connector policy of its own*' }
+        @{ Name = 'an HTTP change without a data policy'; Part = 'dataPolicy'; Connector = 'Http'; Expected = 'Http under connectors*no data policy of its own*' }
+    ) {
+        $client = New-Client "connectors: {allow: [$Connector]}"
+        $blueprint = Join-Path $client 'configuration/blueprint.yaml'
+        (Get-Content $blueprint -Raw) -replace "(?m)^    ${Part}:\n(      .*\n?)+" | Set-Content $blueprint -NoNewline
+        (Invoke-Check $client).Output | Should -BeLike "*x business-lines/finance.yaml: $Expected"
     }
 
     It 'rejects <Name>' -ForEach @(
         @{ Name = 'a connector that no business line may allow'; Change = 'connectors: {allow: [shared_gmail]}'; Expected = "connector 'shared_gmail' is in neverAllowConnectors*" }
         @{ Name = 'a connector that is allowed and blocked'; Change = 'connectors: {allow: [shared_sql], block: [shared_sql]}'; Expected = "connector 'shared_sql' is in both*" }
         @{ Name = 'a list of connectors without a file'; Change = "connectors: {allow: ['@set:nope']}"; Expected = "'@set:nope' has no file*" }
-        @{ Name = 'a connector that a data policy cannot block'; Change = 'connectors: {block: [shared_teams]}'; Expected = "connector 'shared_teams' cannot be blocked*group nonprod*" }
-        @{ Name = 'rules for a group it does not have'; Change = 'groupRules: {acc: {backupRetentionDays: 7}}'; Expected = 'groupRules.acc has no effect*nonprod, prod.*' }
-        @{ Name = 'another key for a group'; Change = 'groupRules: {prod: {key: other}}'; Expected = '*key*' }
+        @{ Name = 'another key for its group'; Change = 'groupRules: {key: other}'; Expected = '*key*' }
+        @{ Name = 'HTTP when no business line may allow it'; Change = 'connectors: {allow: [HttpWebhook]}'; Expected = "connector 'HttpWebhook' is in neverAllowConnectors*" }
         @{ Name = 'settings for a stage it does not have'; Change = 'environmentSettings: {acc: {administrationMode: true}}'; Expected = 'environmentSettings.acc has no effect*' }
         @{ Name = 'another group for an environment'; Change = 'environmentSettings: {dev: {environmentGroup: developers}}'; Expected = '*environmentGroup*' }
         @{ Name = 'a property that does not exist'; Change = 'colour: blue'; Expected = '*colour*' }
         @{ Name = 'a file that is not valid YAML'; Change = 'broken: ['; Expected = 'not valid YAML*' }
     ) {
-        $result = Invoke-Check (New-Client $Change)
+        $client = New-Client $Change
+        Edit-File (Join-Path $client 'configuration/blueprint.yaml') '  - shared_gmail' "  - shared_gmail`n  - HttpWebhook"
+        $result = Invoke-Check $client
         $result.Failed | Should -BeTrue
         $result.Output | Should -BeLike "*x business-lines/finance.yaml: $Expected"
         $result.Output | Should -BeLike '*problem(s) in the business lines or their standard.*'
@@ -354,10 +341,10 @@ lifecycle: { owner: $person@contoso.com }
     }
 
     It 'works for the group of a business line' {
-        $client = New-Client 'groupRules: { prod: { environmentSettings: { organizationSettings: { maxuploadfilesize: 1048576 } } } }'
+        $client = New-Client 'groupRules: { environmentSettings: { organizationSettings: { maxuploadfilesize: 1048576 } } }'
         $combined = Get-Combined $client
-        (Read-Yaml $combined 'environments/finance-prod.yaml').organizationSettings.maxuploadfilesize | Should -Be 1048576
-        (Read-Yaml $combined 'environments/finance-dev.yaml').organizationSettings.Keys | Should -Not -Contain 'maxuploadfilesize'
+        foreach ($stage in 'dev', 'prod') { (Read-Yaml $combined "environments/finance-$stage.yaml").organizationSettings.maxuploadfilesize | Should -Be 1048576 }
+        (Read-Yaml $combined 'environments/dev.yaml').Keys | Should -Not -Contain 'organizationSettings'
         (Invoke-Check $client).Failed | Should -BeFalse
     }
 }

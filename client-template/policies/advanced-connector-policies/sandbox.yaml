@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/acp.schema.json
+# The connectors that can be used in the environments of this group. All others are blocked, including new ones.
+# HTTP and custom connectors are not covered: dlp/policies/sandbox.yaml is for those.
+environmentGroup: sandbox
+# false: the data policy also applies, and the strictest one wins.
+enforceAdvancedConnectorPoliciesOnly: false
+allowedConnectors:
+  - connector: shared_commondataserviceforapps # Microsoft Dataverse
+  - connector: shared_office365 # Office 365 Outlook
+  - connector: shared_office365users
+  - connector: shared_sharepointonline
+  - connector: shared_teams
+  - connector: shared_approvals

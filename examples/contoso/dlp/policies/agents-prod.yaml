@@ -1,17 +1,12 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
-# PROD: only the connectors that the agents need.
+# PROD: only the address of the ticketing system.
 name: GaC-Agents-Prod
-defaultClassification: blocked
+defaultClassification: nonBusiness
 scope:
-  type: OnlyEnvironments
   environmentGroups: [agents-prod]
 connectorGroups:
-  business:
-    - '@set:m365-core'
-    - '@set:dataverse'
-    - shared_webcontents
-  blocked:
-    - shared_sql
+  nonBusiness: [shared_webcontents]
+  blocked: [Http, HttpRequestReceived, HttpWebhook]
 connectorRules:
   shared_webcontents:
     endpointRules:
@@ -21,6 +16,6 @@ connectorRules:
         behavior: Deny
 customConnectorPatterns:
   - pattern: 'https://ticketing.contoso.com/*'
-    classification: business
+    classification: nonBusiness
   - pattern: '*'
     classification: blocked

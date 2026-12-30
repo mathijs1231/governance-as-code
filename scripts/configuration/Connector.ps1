@@ -1,18 +1,10 @@
 # What the scripts know about connectors. Dot-source this file.
 
-# Returns true for a connector that a data policy cannot block.
-# https://learn.microsoft.com/power-platform/admin/dlp-connector-classification#list-of-connectors-that-you-cant-block
-function Test-UnblockableConnector {
+# Returns true for a connector that belongs in a data policy, because an advanced connector policy does not cover it.
+function Test-DataPolicyConnector {
     param([string] $Connector)
 
-    $Connector -in @(
-        'shared_approvals', 'shared_commondataservice', 'shared_commondataserviceforapps', 'shared_conversionservice'
-        'shared_excelonlinebusiness', 'shared_flowpush', 'shared_kaizala', 'shared_office365', 'shared_office365groups'
-        'shared_office365groupsmail', 'shared_office365users', 'shared_onedriveforbusiness', 'shared_onenote'
-        'shared_planner', 'shared_powerappsnotification', 'shared_powerappsnotificationv2', 'shared_powerbi'
-        'shared_powervirtualagents', 'shared_sharepointonline', 'shared_shifts', 'shared_skypeforbiz', 'shared_teams'
-        'shared_todo', 'shared_yammer'
-    )
+    $Connector -in 'Http', 'HttpRequestReceived', 'HttpWebhook'
 }
 
 # Returns the lists in dlp/connector-groups/ by the name that other files use for them, such as @set:high-risk.

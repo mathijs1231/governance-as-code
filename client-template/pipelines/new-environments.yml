@@ -30,7 +30,7 @@ parameters:
     type: boolean
     default: true
   - name: sharedGroup
-    displayName: Groups and policies (new for its own, or the name of the business line to join)
+    displayName: Group and policies (new for its own, or the name of the business line to join)
     type: string
     default: new
 

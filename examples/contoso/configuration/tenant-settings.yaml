@@ -1,12 +1,13 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/tenant-settings.schema.json
 # Applies to the whole tenant. Only the settings listed here are managed; the rest stays as it is.
 settings:
+  # Only administrators and the pipeline create environments, so that every new one gets its group and policies.
+  disableEnvironmentCreationByNonAdminUsers: true
   disableTrialEnvironmentCreationByNonAdminUsers: true
   disableCapacityAllocationByEnvironmentAdmins: true
   disableSupportTicketsVisibleByAllUsers: true
   disableNPSCommentsReachout: true
   disableNewsletterSendout: true
-  disableEnvironmentCreationByNonAdminUsers: true
   disablePortalsCreationByNonAdminUsers: true
   disableSurveyFeedback: true
   powerPlatform:
@@ -15,7 +16,8 @@ settings:
     governance:
       disableAdminDigest: false
       disableDeveloperEnvironmentCreationByNonAdminUsers: true
-      enableDefaultEnvironmentRouting: true
+      # true would make a developer environment for every maker, outside this repository.
+      enableDefaultEnvironmentRouting: false
     powerApps:
       disableShareWithEveryone: true
       enableGuestsToMake: false

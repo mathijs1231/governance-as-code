@@ -8,7 +8,7 @@
     checks as all others. So do the settings that environments get from their environment group.
 
     Prints one line per finding. Problems (x) make the script throw, so a pipeline step fails. Warnings (!) do not.
-    docs/compliance-rules.md describes the rules GAC001 to GAC010. Nothing is sent to a tenant.
+    docs/compliance-rules.md describes the rules, such as GAC001. Nothing is sent to a tenant.
 .PARAMETER ConfigurationRoot
     Folder of the client's repository. Defaults to the client template.
 .PARAMETER AsOf
@@ -107,13 +107,13 @@ try {
     $profiles = Read-Configuration 'policies/managed-environment/*.yaml' 'managed-environment.schema.json'
     $settingsProfiles = Read-Configuration 'policies/environment-settings/*.yaml' 'environment-settings.schema.json'
     $connectorPolicies = Read-Configuration 'policies/advanced-connector-policies/*.yaml' 'acp.schema.json'
+    $exceptions = Read-Configuration 'policies/connector-exceptions/*.yaml' 'connector-exception.schema.json'
     $tenantSettings = (Read-Configuration 'configuration/tenant-settings.yaml' 'tenant-settings.schema.json')['tenant-settings']
     $securityGroups = @(Read-List 'configuration/security/groups' 'security-groups.schema.json' 'groups')
     $roleAssignments = @(Read-List 'configuration/security/role-assignments' 'role-assignments.schema.json' 'assignments')
     $applicationUsers = @(Read-List 'configuration/security/app-users' 'app-users.schema.json' 'applicationUsers')
     $connectorSets = Read-Configuration 'dlp/connector-groups/*.yaml' 'connector-group.schema.json'
     $policies = Read-Configuration 'dlp/policies/*.yaml' 'dlp-policy.schema.json'
-    $exceptions = Read-Configuration 'dlp/exceptions/*.yaml' 'dlp-exception.schema.json'
     $ruleChanges = @((Read-Configuration 'policies/compliance/rules.yaml' 'compliance-rules.schema.json').Values.rules)
     $blueprint = (Read-Configuration 'configuration/blueprint.yaml' 'blueprint.schema.json')['blueprint']
     $hasTenant = Test-Path (Join-Path $root 'environments/_tenant.yaml')
@@ -133,7 +133,7 @@ if (-not $environments.Count -and -not $unreadable) { $warnings.Add('environment
 
 # --- Compliance rules ------------------------------------------------------------------------------------------------
 $severities = @{
-    GAC001 = 'error'; GAC002 = 'error'; GAC003 = 'error'; GAC004 = 'error'; GAC005 = 'error'; GAC008 = 'error'; GAC010 = 'warning'
+    GAC001 = 'error'; GAC002 = 'error'; GAC003 = 'error'; GAC005 = 'error'; GAC008 = 'error'; GAC010 = 'warning'; GAC011 = 'error'
 }
 foreach ($change in $ruleChanges | Where-Object { $_ }) {
     if ($severities.ContainsKey($change.id)) { $severities[$change.id] = $change.severity }
@@ -222,8 +222,8 @@ foreach ($name in $environments.Keys) {
     if ($environment.stage -eq 'prod' -and $environment.type -ne 'Production') {
         $problems.Add("${file}: stage prod needs type Production, because Terraform only protects that type against deletion.")
     }
-    if ($environment.stage -in $deployedStages -and -not $environment.environmentGroup) {
-        Add-RuleFinding GAC002 "${file}: a $($environment.stage) environment must be a Managed Environment, so it needs an environmentGroup."
+    if (-not $environment.environmentGroup) {
+        Add-RuleFinding GAC002 "${file}: no environmentGroup, so the environment has no rules and no advanced connector policy."
     }
     $group = $environmentGroups | Where-Object { $environment.environmentGroup -and $_.key -eq $environment.environmentGroup } | Select-Object -First 1
     # A group locks its rules for its environments. The names are the same, apart from capitals.
@@ -306,8 +306,7 @@ function Test-PolicyScope {
     param([System.Collections.IDictionary] $Policy, [string] $Environment)
 
     $group = $environments[$Environment].environmentGroup
-    $listed = $Environment -in $Policy.scope.environments -or ($group -and $group -in $Policy.scope.environmentGroups)
-    $Policy.scope.type -eq 'AllEnvironments' -or ($Policy.scope.type -eq 'OnlyEnvironments') -eq $listed
+    $Environment -in $Policy.scope.environments -or ($group -and $group -in $Policy.scope.environmentGroups)
 }
 
 Add-DuplicateProblem $connectorPolicies.Values.environmentGroup "policies/advanced-connector-policies/: group '{0}' has more than one policy."
@@ -318,18 +317,23 @@ foreach ($name in $connectorPolicies.Keys) {
     Add-DuplicateProblem $connectorPolicies[$name].allowedConnectors.connector "policies/advanced-connector-policies/$name.yaml: connector '{0}' is listed more than once."
 }
 
-$maxExceptionDays = $tenant.dlp.maxExceptionDays ?? 180
+$connectorsBySet = @{}
+foreach ($name in $connectorSets.Keys) { $connectorsBySet["@set:$name"] = @($connectorSets[$name].connectors) }
+$neverAllowed = @(Resolve-ConnectorSet $blueprint.neverAllowConnectors $connectorsBySet)
+$maxExceptionDays = $tenant.connectorExceptions.maxDays ?? 180
 foreach ($name in $exceptions.Keys) {
     $exception = $exceptions[$name]
-    $file = "dlp/exceptions/$name.yaml"
-    if (-not $policies.Contains($exception.policy)) { $problems.Add("${file}: policy '$($exception.policy)' has no file in dlp/policies/.") }
-    elseif ($policies[$exception.policy].baseline) { Add-RuleFinding GAC005 "${file}: a baseline policy cannot have exceptions." }
+    $file = "policies/connector-exceptions/$name.yaml"
+    $policy = $connectorPolicies.Values | Where-Object environmentGroup -EQ $exception.environmentGroup | Select-Object -First 1
     $expires = [datetime]$exception.expires
+    if (-not $policy) { $problems.Add("${file}: environment group '$($exception.environmentGroup)' has no advanced connector policy.") }
+    if ($exception.connector -in $neverAllowed) { Add-RuleFinding GAC005 "${file}: connector '$($exception.connector)' is in neverAllowConnectors of configuration/blueprint.yaml, so it cannot have an exception." }
     if ($expires -lt $AsOf) { $warnings.Add("${file}: expired on $($exception.expires), so it no longer applies. Remove the file.") }
     elseif ($expires -gt $AsOf.AddDays($maxExceptionDays)) { Add-RuleFinding GAC005 "${file}: lasts longer than $maxExceptionDays days." }
+    elseif ($exception.connector -in $policy.allowedConnectors.connector) { $warnings.Add("${file}: connector '$($exception.connector)' is already in the advanced connector policy, so the exception has no effect. Remove the file.") }
 }
-Add-DuplicateProblem $exceptions.Values.id "dlp/exceptions/: id '{0}' is used more than once."
-Add-DuplicateProblem ($exceptions.Values | Where-Object { [datetime]$_.expires -ge $AsOf } | ForEach-Object { "$($_.connector) in policy $($_.policy)" }) 'dlp/exceptions/: there is more than one active exception for {0}.'
+Add-DuplicateProblem $exceptions.Values.id "policies/connector-exceptions/: id '{0}' is used more than once."
+Add-DuplicateProblem ($exceptions.Values | Where-Object { [datetime]$_.expires -ge $AsOf } | ForEach-Object { "$($_.connector) in group $($_.environmentGroup)" }) 'policies/connector-exceptions/: there is more than one active exception for {0}.'
 
 foreach ($set in $blueprint.neverAllowConnectors | Where-Object { $_ -like '@set:*' -and -not $connectorSets.Contains(($_ -replace '^@set:')) }) {
     $problems.Add("configuration/blueprint.yaml: '$set' in neverAllowConnectors has no file in dlp/connector-groups/.")
@@ -348,18 +352,13 @@ foreach ($name in $policies.Keys) {
     }
 
     $listed = foreach ($group in 'business', 'nonBusiness', 'blocked') {
-        $connectors = foreach ($item in $policy.connectorGroups[$group]) {
-            if ($item -notlike '@set:*') { $item; continue }
-            $set = $item -replace '^@set:'
-            if ($connectorSets.Contains($set)) { $connectorSets[$set].connectors } else { $problems.Add("${file}: '$item' has no file in dlp/connector-groups/.") }
-        }
-        $connectors | Sort-Object -Unique | ForEach-Object { [pscustomobject]@{ Name = $_; Group = $group } }
+        foreach ($connector in $policy.connectorGroups[$group]) { [pscustomobject]@{ Name = $connector; Group = $group } }
     }
     Add-DuplicateProblem $listed.Name "${file}: connector '{0}' is in more than one group."
-    foreach ($connector in $listed | Where-Object { $_.Group -eq 'blocked' -and (Test-UnblockableConnector $_.Name) }) {
-        $problems.Add("${file}: connector '$($connector.Name)' cannot be blocked by a DLP policy. Use an advanced connector policy.")
+    foreach ($connector in $listed | Where-Object { $_.Group -eq 'blocked' -and -not (Test-DataPolicyConnector $_.Name) }) {
+        $problems.Add("${file}: connector '$($connector.Name)' does not belong under blocked. An advanced connector policy blocks every connector that it does not list.")
     }
-    $usable = @($listed | Where-Object Group -NE 'blocked' | ForEach-Object Name) + @($exceptions.Values | Where-Object { $_.policy -eq $name } | ForEach-Object connector)
+    $usable = @($listed | Where-Object Group -NE 'blocked' | ForEach-Object Name)
     foreach ($connector in $policy.connectorRules.Keys | Where-Object { $_ -and $_ -notin $usable }) {
         $problems.Add("${file}: connectorRules for '$connector' have no effect, because it is not in the business or nonBusiness group.")
     }
@@ -370,33 +369,6 @@ foreach ($name in $policies.Keys) {
     }
     if (@($patterns.classification | Select-Object -SkipLast 1) -contains 'ignore') {
         $problems.Add("${file}: ignore is only possible for the last customConnectorPatterns entry.")
-    }
-    # Expand-BusinessLine.ps1 changes AllEnvironments with exceptBusinessLines into a list of exceptions.
-    $leftOut = @($policy.scope.environments) + @($policy.scope.environmentGroups | Where-Object { $_ -notin $businessLines.Lines.Groups }) | Where-Object { $_ }
-    $coversTenant = $policy.scope.type -eq 'AllEnvironments' -or ($policy.scope.exceptBusinessLines -and -not $leftOut)
-    if ($policy.baseline -and -not $coversTenant) { Add-RuleFinding GAC004 "${file}: a baseline policy must apply to AllEnvironments." }
-    if ($policy.baseline -and $policy.defaultClassification -ne 'blocked') { Add-RuleFinding GAC004 "${file}: a baseline policy must block connectors that are not listed." }
-    if ($businessLines.Files.Contains($file) -and $policy.defaultClassification -ne 'blocked' -and ($policies.Values | Where-Object { $_.baseline -and $_.scope.exceptBusinessLines })) {
-        Add-RuleFinding GAC004 "${file}: the baseline leaves out the business lines, so their own policies must block connectors that are not listed."
-    }
-}
-
-# The strictest policy wins, so a policy for more environments can take away what a business line allows.
-foreach ($line in $businessLines.Lines | Where-Object Allowed) {
-    foreach ($name in $policies.Keys | Where-Object { $businessLines.Files["dlp/policies/$_.yaml"] -ne $line.Source }) {
-        $policy = $policies[$name]
-        $covered = $line.Environments | Where-Object { Test-PolicyScope $policy $_ }
-        if (-not $covered) { continue }
-        $classified = @{}
-        foreach ($group in 'business', 'nonBusiness', 'blocked') {
-            foreach ($item in $policy.connectorGroups[$group]) {
-                foreach ($connector in $connectorSets[($item -replace '^@set:')].connectors ?? $item) { $classified[$connector] = $group }
-            }
-        }
-        $excepted = @($exceptions.Values | Where-Object { $_.policy -eq $name -and [datetime]$_.expires -ge $AsOf } | ForEach-Object connector)
-        foreach ($connector in $line.Allowed | Where-Object { $_ -notin $excepted -and ($classified[$_] ?? $policy.defaultClassification) -eq 'blocked' }) {
-            $problems.Add("$($line.Source): connector '$connector' stays blocked, because dlp/policies/$name.yaml also applies to $($covered -join ', '). Allow it there too, or add exceptBusinessLines: true to its scope.")
-        }
     }
 }
 
@@ -433,14 +405,16 @@ foreach ($name in $solutions.Keys) {
 
 # Skipped when a file could not be used, because the answer would be a guess.
 if (-not $unreadable) {
-    if (-not ($policies.Values | Where-Object { $_.baseline })) { Add-RuleFinding GAC004 'dlp/policies/: no policy has baseline: true.' }
+    foreach ($key in $environmentGroups.key | Where-Object { $_ -and $_ -notin $connectorPolicies.Values.environmentGroup }) {
+        Add-RuleFinding GAC011 "configuration/environment-groups: group '$key' has no file in policies/advanced-connector-policies/, so nothing limits the connectors in its environments."
+    }
     $covered = foreach ($name in $policies.Keys) {
         $inScope = $environments.Keys | Where-Object { Test-PolicyScope $policies[$name] $_ }
-        if ($policies[$name].scope.type -eq 'OnlyEnvironments' -and -not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
+        if (-not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
         $inScope
     }
     foreach ($name in $environments.Keys) {
-        if ($name -notin $covered) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no DLP policy applies to this environment.") }
+        if ($name -notin $covered) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no data policy applies to this environment.") }
     }
 }
 
@@ -464,6 +438,7 @@ foreach ($setting in $tenantSettings.manualSettings) {
 $warnings | ForEach-Object { Write-Host "  ! $(Add-Source $_)" }
 $problems | ForEach-Object { Write-Host "  x $(Add-Source $_)" }
 if ($problems.Count) { throw "Configuration check failed with $($problems.Count) problem(s)." }
-$counted = "$($environments.Count) environment(s), $($policies.Count) DLP policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)"
-if ($businessLines.Lines.Count) { $counted = "$($businessLines.Lines.Count) business line(s), $counted" }
+$counted = "$($environments.Count) environment(s), $($policies.Count) data policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)"
+$lineCount = @($businessLines.Files.Values | Select-Object -Unique).Count
+if ($lineCount) { $counted = "$lineCount business line(s), $counted" }
 Write-Host "Configuration check passed: $counted."

@@ -2,7 +2,7 @@
 
 ## Not proven yet
 
-In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a DLP policy,
+In a test tenant, `platform-provision` has created a developer environment, its environment group with rules and a data policy,
 with the state on the branch `terraform-state`. It has also set the settings of that environment, and a second plan showed no
 changes. The provider's documentation says that a service principal cannot create environments, but this worked.
 `export-settings` has read the environments and environment groups of that tenant. Everything else was only tested offline, with
@@ -24,6 +24,8 @@ simulated providers or without a sign-in:
   tested against a simulated tenant. For a change, Microsoft may still refuse the value that the group locks. The run then names
   the setting. A new environment gets the defaults of the tenant, so there is only a change when your files differ from those.
 - **Developer environments with the name of their owner.** `{ownerDisplayName}` is tested with a simulated Entra.
+- **Advanced connector policies,** exceptions for a connector, and the ids of the HTTP connectors in a data policy. Those ids come from Microsoft's PowerShell
+  module and the tests of the Terraform provider.
 - **State in Azure Storage.**
 - **A second plan without changes.** This works for the parts above. For the others, the service may return settings in a
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
@@ -35,9 +37,8 @@ simulated providers or without a sign-in:
 
 ## Known risks
 
-- **Some files cover the whole tenant.** `configuration/tenant-settings.yaml` and every DLP policy with `AllEnvironments` or
-  `ExceptEnvironments` also affect environments that are not in the repository. A baseline that blocks connectors can stop
-  existing apps and flows. Add these files last, after you know which connectors are in use.
+- **Tenant settings cover the whole tenant.** `configuration/tenant-settings.yaml` also affects environments that are not in the
+  repository. Add this file last.
 - **The pipeline identity is powerful.** Microsoft treats it like a Power Platform administrator, and narrower roles are
   [still in preview](https://learn.microsoft.com/en-us/power-platform/admin/programmability-tutorial-rbac-role-assignment).
 - **Pull requests use that identity too.** The plan runs with files from the pull request's branch, including the pipeline
@@ -54,7 +55,13 @@ simulated providers or without a sign-in:
 
 ## Limits
 
-- **Existing environments** can be taken over with `environmentId`. Existing DLP policies, environment groups and Entra
+- **A data policy cannot block connectors that are not listed.** Microsoft puts [connectors that cannot be
+  blocked](https://learn.microsoft.com/power-platform/admin/dlp-connector-classification#default-data-group-for-new-connectors) in
+  another group, and the Terraform provider stops because the plan did not have them there. The advanced connector policy of the
+  environment group blocks them instead.
+- **Environments that are not in the repository** get no policies from it. There is no data policy for the whole tenant.
+- **One set of rules and connectors for DEV to PROD.** Both belong to the environment group, and a business line has one.
+- **Existing environments** can be taken over with `environmentId`. Existing data policies, environment groups and Entra
   groups cannot yet: Terraform would create a second one next to them. For an Entra group, use `mode: reference`.
 - **Some group rules have to be set by hand once.** Microsoft has no list of the names, so for
   [a few of them](runbooks/settings.md#the-other-rules-of-an-environment-group) `export-settings` has to read them first.
@@ -68,6 +75,9 @@ simulated providers or without a sign-in:
   commits, start it by hand with the names of the solutions. The other merge types are fine.
 - **Roles have to exist.** Copilot Studio adds roles such as Bot Author when it is first used in an environment. Assigning
   one before that fails.
+- **Copilot Studio features that only a data policy covers,** such as event triggers and Application Insights. The blueprint of the
+  client template does not block them. Channels, skills and chat without signing in have [their own rules of the environment
+  group](runbooks/settings.md#the-other-rules-of-an-environment-group).
 
 ## Not built yet
 

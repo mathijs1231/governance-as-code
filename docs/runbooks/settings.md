@@ -133,7 +133,7 @@ otherSettings:
 ## Change a setting of an environment group
 
 A rule of a group applies to every environment in it, and locks that setting there. Edit the group in
-`configuration/environment-groups.yaml` or `configuration/environment-groups/<group>.yaml`. For a group of a business line, put the
+`configuration/environment-groups.yaml` or `configuration/environment-groups/<group>.yaml`. For the group of a business line, put the
 rule under `groupRules` in [its file](business-lines.md#say-what-is-different).
 
 ```yaml

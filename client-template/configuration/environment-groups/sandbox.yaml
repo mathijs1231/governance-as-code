@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/environment-groups.schema.json
+# The group is what gives the sandbox its advanced connector policy.
+groups:
+  - key: sandbox
+    displayName: GaC Sandbox
+    description: Sandbox for the first apply
+    managedEnvironment:
+      profile: standard

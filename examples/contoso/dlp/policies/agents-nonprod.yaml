@@ -1,20 +1,17 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/dlp-policy.schema.json
-# DEV, TEST, ACC and sandboxes: HTTP to approved addresses is allowed for integration testing.
+# DEV, TEST, ACC and sandboxes. The connectors that can be used are in policies/advanced-connector-policies/. This file is
+# for what those do not cover: HTTP, custom connectors, and limits on the addresses or actions of a connector.
 name: GaC-Agents-NonProd
-defaultClassification: blocked
+defaultClassification: nonBusiness
 scope:
-  type: OnlyEnvironments
   # Every environment in these groups, including the ones that join later.
   environmentGroups: [agents-nonprod, agents-acc]
 connectorGroups:
-  business:
-    - '@set:m365-core'
-    - '@set:dataverse'
+  # Only listed because they have connectorRules.
+  nonBusiness:
     - shared_webcontents
     - shared_sql
-  blocked:
-    - shared_dropbox
-    - shared_googledrive
+  blocked: [Http, HttpRequestReceived, HttpWebhook]
 connectorRules:
   shared_webcontents:
     # Checked in this order.
@@ -27,8 +24,9 @@ connectorRules:
     actions:
       default: Allow
       deny: [DeleteItem_V2, ExecutePassThroughNativeQuery_V2]
+# Checked in this order. The last pattern must be *, so that every custom connector is classified.
 customConnectorPatterns:
   - pattern: 'https://*.contoso.com/*'
-    classification: business
+    classification: nonBusiness
   - pattern: '*'
     classification: blocked

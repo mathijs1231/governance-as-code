@@ -37,8 +37,8 @@ Describe 'New-EnvironmentSet.ps1' {
     It 'creates a complete set with its own groups and policies' {
         New-Set $client hr
         (Get-ChildItem (Join-Path $client 'environments') -Filter 'hr-*').BaseName | Should -Be 'hr-acc', 'hr-dev', 'hr-prod', 'hr-test'
-        foreach ($folder in 'configuration/environment-groups', 'dlp/policies') {
-            (Get-ChildItem (Join-Path $client $folder) -Filter 'hr-*').BaseName | Should -Be 'hr-acc', 'hr-nonprod', 'hr-prod'
+        foreach ($folder in 'configuration/environment-groups', 'dlp/policies', 'policies/advanced-connector-policies') {
+            (Get-ChildItem (Join-Path $client $folder) -Filter 'hr*').BaseName | Should -Be 'hr'
         }
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
@@ -47,12 +47,12 @@ Describe 'New-EnvironmentSet.ps1' {
         $before = Get-FileList $client
         New-Set $client hr @{ Stage = 'prod' }
         Get-FileList $client | Where-Object { $_ -notin $before } | Should -Be @(
-            'configuration/environment-groups/hr-prod.yaml'
+            'configuration/environment-groups/hr.yaml'
             'configuration/security/groups/hr-prod.yaml'
             'configuration/security/role-assignments/hr-prod.yaml'
-            'dlp/policies/hr-prod.yaml'
+            'dlp/policies/hr.yaml'
             'environments/hr-prod.yaml'
-            'policies/advanced-connector-policies/hr-prod.yaml'
+            'policies/advanced-connector-policies/hr.yaml'
         )
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
@@ -63,15 +63,15 @@ Describe 'New-EnvironmentSet.ps1' {
         New-Set $client hr @{ Stage = 'test' }
         $after = Get-FileList $client | ForEach-Object { "$_ $((Get-FileHash (Join-Path $client $_)).Hash)" }
         $before | Where-Object { $_ -notin $after } | Should -BeNullOrEmpty
-        (Read-Yaml $client 'environments/hr-test.yaml').environmentGroup | Should -Be 'hr-nonprod'
+        (Read-Yaml $client 'environments/hr-test.yaml').environmentGroup | Should -Be 'hr'
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
 
     It 'lets a set share the groups and policies of another set' {
         New-Set $client hr
         New-Set $client finance @{ Stage = 'dev', 'prod'; SharedGroup = 'hr' }
-        (Read-Yaml $client 'environments/finance-prod.yaml').environmentGroup | Should -Be 'hr-prod'
-        Join-Path $client 'dlp/policies/finance-prod.yaml' | Should -Not -Exist
+        (Read-Yaml $client 'environments/finance-prod.yaml').environmentGroup | Should -Be 'hr'
+        Join-Path $client 'dlp/policies/finance.yaml' | Should -Not -Exist
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
 
@@ -82,6 +82,7 @@ Describe 'New-EnvironmentSet.ps1' {
             'configuration/environment-groups/developers.yaml'
             'dlp/policies/developers.yaml'
             'environments/jdoe-developer.yaml'
+            'policies/advanced-connector-policies/developers.yaml'
         )
         $environment = Read-Yaml $client 'environments/jdoe-developer.yaml'
         $environment.lifecycle.owner | Should -Be 'jdoe@contoso.com'
@@ -92,7 +93,7 @@ Describe 'New-EnvironmentSet.ps1' {
         { & $check -ConfigurationRoot $client 6>$null } | Should -Not -Throw
     }
 
-    It 'adds the group for developer environments to a set that shares the other groups' {
+    It 'adds the group for developer environments to a set that shares another group' {
         New-Set $client hr @{ Stage = 'dev' }
         New-Set $client finance @{ Stage = 'dev', 'developer'; SharedGroup = 'hr' }
         Join-Path $client 'configuration/environment-groups/developers.yaml' | Should -Exist
@@ -103,7 +104,7 @@ Describe 'New-EnvironmentSet.ps1' {
         $example = Join-Path $TestDrive 'example'
         Copy-Item (Join-Path $root 'examples/contoso') $example -Recurse
         Copy-Item (Join-Path $root 'client-template/configuration/blueprint.yaml') (Join-Path $example 'configuration')
-        New-Set $example hr @{ SharedGroup = 'agents' }
+        New-Set $example hr @{ Stage = 'dev', 'test'; SharedGroup = 'agents-nonprod' }
         { & $check -ConfigurationRoot $example -AsOf 2027-01-01 6>$null } | Should -Not -Throw
     }
 
@@ -119,7 +120,6 @@ Describe 'New-EnvironmentSet.ps1' {
         @{ Name = 'an owner without an address'; Set = 'ops'; With = @{ Owner = 'jdoe' }; Expected = "Owner 'jdoe'*" }
         @{ Name = 'a purpose of more than one line'; Set = 'ops'; With = @{ Purpose = "a`nb" }; Expected = 'The purpose*' }
         @{ Name = 'a shared set that does not exist'; Set = 'ops'; With = @{ SharedGroup = 'nope' }; Expected = "Set 'nope'*" }
-        @{ Name = 'a shared set without the right group'; Set = 'ops'; With = @{ SharedGroup = 'hr'; Stage = 'prod' }; Expected = "*no environment group 'hr-prod'*" }
     ) {
         New-Set $client hr @{ Stage = 'dev' }
         $before = Get-FileList $client

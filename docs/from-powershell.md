@@ -23,7 +23,7 @@ YAML files kept their folders and most of their fields.
 - **Managed Environment settings belong to the group.** Microsoft locks these settings for environments in a group and
   does not support an exception for one environment. `managedEnvironment` and `backupRetentionDays` therefore moved from the
   environment files to `configuration/environment-groups.yaml`. An environment that needs other settings needs its own
-  group, which is why ACC has one.
+  group.
 - **Two profile settings are gone.** Group rules have no equivalent for `disableGroupSharing` and `excludeFromAnalysis`.
 - **One approval per run.** The PowerShell version asked for an approval per environment. One plan now covers the whole
   tenant.
@@ -32,7 +32,8 @@ YAML files kept their folders and most of their fields.
 - **Developer environments have an owner instead of a security group.** The provider does not accept both.
 - **Extra roles stay.** Terraform removes a role that you delete from the file, but does not notice a role that somebody
   added by hand. The `prune` setting did.
-- **Names refer to files.** The file name replaces `key` and `name`, and a DLP exception names the policy file.
+- **Names refer to files.** The file name replaces `key` and `name`, and an exception for a connector names the environment
+  group.
 - **Solutions use the Power Platform CLI**, with the service connection that Terraform uses. The Build Tools extension and
   its service connections are not needed any more.
 - **Settings of a solution are plain values.** Tokens and Key Vault references in the deployment settings are gone. A

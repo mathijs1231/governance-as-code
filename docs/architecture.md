@@ -61,9 +61,11 @@ the environments in the group before the last script gets there.
 | `configuration/security/` | Entra groups, Dataverse roles for those groups, and application users |
 | `policies/managed-environment/` | Managed Environment profiles that the groups use |
 | `policies/environment-settings/` | Profiles with the other Dataverse settings that the environments use |
-| `policies/advanced-connector-policies/` | Allowed connectors per environment group |
+| `policies/advanced-connector-policies/` | The connectors that can be used, one file per environment group |
+| `policies/connector-exceptions/` | Connectors that a group can use until a date |
 | `policies/compliance/rules.yaml` | Compliance rules that differ for this client |
-| `dlp/policies/`, `dlp/connector-groups/`, `dlp/exceptions/` | DLP policies, reusable lists of connectors, and temporary exceptions |
+| `dlp/policies/` | Data policies, for what an advanced connector policy does not cover: HTTP and custom connectors |
+| `dlp/connector-groups/` | Lists of connectors that the blueprint and business lines can refer to |
 | `solutions/<name>/` | Where a solution goes, its settings for each environment, and its source. Not used by Terraform |
 
 `export-settings` reads the tenant and writes what it finds in `inventory/`. Nothing reads that folder: it is an overview for
@@ -74,7 +76,7 @@ Only `_tenant.yaml` is required. What a client leaves out is not managed, so a c
 the rest later.
 
 `environment-groups.yaml` and the three files in `configuration/security/` hold a list. Each list can also be split over
-files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. The files that a business line
+files in a folder with the same name, such as `configuration/environment-groups/hr.yaml`. The files that a business line
 stands for go in those folders of the artifact `settings`.
 
 Files refer to each other by file name without `.yaml`, or by `key` where one file holds
@@ -100,8 +102,9 @@ checks that by name, because Azure DevOps skips a stage, and does not fail it, w
 
 ## Protection against deletion
 
-- **All resources:** a plan with a deletion fails, unless someone starts `platform-provision` with *Allow deletions*. A
-  change that makes Terraform delete and recreate an environment counts as a deletion.
+- **All resources:** `platform-provision` stops at a plan with a deletion, unless someone starts it with *Allow deletions*. A
+  change that makes Terraform delete and recreate an environment counts as a deletion. `pr-validate` shows deletions as
+  warnings, because it changes nothing.
 - **Production environments:** these use a separate Terraform resource with `prevent_destroy`. Removing the file, or
   allowing deletions, does not delete the environment. The plan fails instead.
 

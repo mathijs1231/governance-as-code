@@ -57,8 +57,8 @@ function Assert-SetInput {
 }
 
 # Returns the files for a set of environments, without writing them:
-#   Files   Path, Schema, Content, Kind (what it describes) and Part (the stage, or the name of the group in this set)
-#   Groups  Key, Part, OfSet (false when sets have it in common) and Exists (it already has a file in Root)
+#   Files   Path, Schema, Content, Kind (what it describes) and Part (the stage, or the key of the group)
+#   Groups  Key, OfSet (false when sets have it in common) and Exists (it already has a file in Root)
 function Get-BlueprintFile {
     param(
         [Parameter(Mandatory)] [string] $Root,
@@ -99,11 +99,8 @@ function Get-BlueprintFile {
         $group = $parts.environment.environmentGroup
         if ($group -and -not $groups.Contains($group)) {
             # A group without the placeholder, such as the one for developer environments, does not belong to a set.
-            $inBlueprint = $blueprint.stages[$key].environment.environmentGroup
-            $groups[$group] = [pscustomobject]@{
-                Key = $group; Part = $inBlueprint -replace '^__group__-' -replace '__group__', $setOfGroups
-                OfSet = $inBlueprint -clike '*__group__*'; Exists = $group -in $existing
-            }
+            $ofSet = $blueprint.stages[$key].environment.environmentGroup -clike '*__group__*'
+            $groups[$group] = [pscustomobject]@{ Key = $group; OfSet = $ofSet; Exists = $group -in $existing }
         }
     }
 
@@ -112,12 +109,12 @@ function Get-BlueprintFile {
         $group = $groups[$parts.environmentGroup.key]
         if (-not $group -or $group.Exists) { continue }
         $file = "$($group.Key).yaml"
-        $files.Add([pscustomobject]@{ Path = "configuration/environment-groups/$file"; Schema = 'environment-groups.schema.json'; Content = [ordered]@{ groups = @($parts.environmentGroup) }; Kind = 'environmentGroup'; Part = $group.Part })
+        $files.Add([pscustomobject]@{ Path = "configuration/environment-groups/$file"; Schema = 'environment-groups.schema.json'; Content = [ordered]@{ groups = @($parts.environmentGroup) }; Kind = 'environmentGroup'; Part = $group.Key })
         if ($parts.dataPolicy) {
-            $files.Add([pscustomobject]@{ Path = "dlp/policies/$file"; Schema = 'dlp-policy.schema.json'; Content = $parts.dataPolicy; Kind = 'dataPolicy'; Part = $group.Part })
+            $files.Add([pscustomobject]@{ Path = "dlp/policies/$file"; Schema = 'dlp-policy.schema.json'; Content = $parts.dataPolicy; Kind = 'dataPolicy'; Part = $group.Key })
         }
         if ($parts.advancedConnectorPolicy) {
-            $files.Add([pscustomobject]@{ Path = "policies/advanced-connector-policies/$file"; Schema = 'acp.schema.json'; Content = $parts.advancedConnectorPolicy; Kind = 'connectorPolicy'; Part = $group.Part })
+            $files.Add([pscustomobject]@{ Path = "policies/advanced-connector-policies/$file"; Schema = 'acp.schema.json'; Content = $parts.advancedConnectorPolicy; Kind = 'connectorPolicy'; Part = $group.Key })
         }
     }
     [pscustomobject]@{ Files = $files; Groups = @($groups.Values) }

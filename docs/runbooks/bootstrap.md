@@ -67,7 +67,9 @@ Everyone who can read the repository can then read the state. If that is a probl
 Apply stage would then run straight away.
 
 1. Under **Pipelines > Environments**, create `governance-as-code`.
-2. Under **Approvals and checks**, add **Approvals** and choose who may approve.
+2. Under **Approvals and checks**, add **Approvals** and choose an Azure DevOps group with at least two people. [One approval from the
+   group](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#approvals) is enough, so the work does not wait for one
+   person.
 
 ## 5. Connect the product
 
@@ -85,8 +87,11 @@ Apply stage would then run straight away.
      Only `eu-efta` stays inside the EU Data Boundary.
    - **A datacenter region**, such as `europe`, for a tenant that has it.
 3. In `environments/dev.yaml`, set the name, URL and security group of a **new** sandbox. It needs 1 GB of free Dataverse
-   storage. A [developer environment](environments.md#developer-environments) does not.
-4. In `dlp/policies/sandbox-baseline.yaml`, set the connectors and the URL patterns of your custom connectors.
+   storage. A [developer environment](environments.md#developer-environments) does not. The sandbox is in the group of
+   `configuration/environment-groups/sandbox.yaml`, which makes it a Managed Environment. Everyone who runs an app there needs a
+   [premium licence](https://learn.microsoft.com/power-platform/admin/managed-environment-licensing).
+4. In `policies/advanced-connector-policies/sandbox.yaml`, set the connectors that can be used. In
+   `dlp/policies/sandbox.yaml`, set the URL patterns of your custom connectors. That file also blocks HTTP.
 5. In `configuration/blueprint.yaml` and `policies/managed-environment/`, set the names, connectors and settings that every
    [business line](business-lines.md) gets. You can do this later, but before you add the first one.
 6. Check the files with the product's script:
@@ -106,13 +111,15 @@ Apply stage would then run straight away.
    [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
 3. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
-   [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation).
+   [build validation](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies#build-validation) with the policy
+   requirement **Required**. Otherwise somebody can merge files that the check refuses.
 
 ## 8. Test the first change
 
-1. Open a pull request. The plan should show one environment and one DLP policy to add, and nothing to change or delete.
+1. Open a pull request. The plan should show an environment, its group with rules, and a data policy to add, and nothing to change or
+   delete.
 2. Merge it, read the plan again in `platform-provision` and approve.
-3. Check the environment and the policy in the Power Platform admin center.
+3. Check the environment, the rules of its group and the data policy in the Power Platform admin center.
 4. Run `platform-provision` once more. The plan should show no changes, and the Apply stage should be skipped.
 
 If step 2 fails while creating the environment, read the first point in [Limitations](../limitations.md).
@@ -136,7 +143,22 @@ request, in this order, and repeat step 8.4 after each part:
    setting that cannot change, such as the region. Correct the file. In a tenant with macro regions, an environment that
    already exists still needs its datacenter region, such as `region: europe`. Add that region to `allowedRegions` too.
 4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
-5. **DLP policies for single environments:** `dlp/`, without the baseline.
+5. **Data policies:** `dlp/`.
 6. **Solutions:** see [Export and deploy solutions](solutions.md).
-7. **The whole tenant:** `configuration/tenant-settings.yaml` and `dlp/policies/tenant-baseline.yaml`. These also affect
-   environments that are not in the repository. First check which connectors are in use.
+7. **The whole tenant:** `configuration/tenant-settings.yaml`. These settings also affect environments that are not in the
+   repository. Start with who can create environments. Everybody with the right licence can, [unless you limit
+   it](https://learn.microsoft.com/power-platform/admin/control-environment-creation), and such an environment has no group, rules
+   or policies:
+
+   ```yaml
+   settings:
+     disableEnvironmentCreationByNonAdminUsers: true
+     disableTrialEnvironmentCreationByNonAdminUsers: true
+     powerPlatform:
+       governance:
+         disableDeveloperEnvironmentCreationByNonAdminUsers: true
+   ```
+
+   Two kinds of environments still appear outside the repository: the ones that administrators make, and the [personal environments
+   that Microsoft makes](https://learn.microsoft.com/power-platform/admin/default-environment-routing-copilot-managed-runtime) for
+   apps with Copilot Managed Runtime.

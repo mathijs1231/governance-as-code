@@ -7,7 +7,7 @@ Azure DevOps pipelines show what would change, wait for approval and then apply 
 This repository is the product: the code that every client shares. Each client has a private repository with only its own
 settings, its own Terraform state and a pinned product version.
 
-> **Status:** the pipelines have created a first environment with its group and DLP policy in a test tenant. Most other parts
+> **Status:** the pipelines have created a first environment with its group and data policy in a test tenant. Most other parts
 > were only tested offline. [Limitations](docs/limitations.md) lists what is unproven and what is not built.
 
 ## What it manages
@@ -16,7 +16,8 @@ settings, its own Terraform state and a pinned product version.
 - Environments, including existing ones and personal sandboxes, with settings for auditing, AI, Copilot Studio and security
 - Environment groups with all their rules, such as sharing limits, AI, transcripts, content security policy and advanced
   connector policies
-- DLP policies with connector groups, rules for actions and endpoints, and exceptions that expire
+- Data policies for what those do not cover: HTTP, custom connectors, and rules for actions and endpoints
+- Exceptions for a connector, with an end date
 - Entra security groups, Dataverse security roles and application users
 - Solutions with agents, flows and apps, from DEV to production
 
@@ -63,14 +64,14 @@ request with an overview, and adds the settings to the YAML files so that you ca
 `platform-provision` also runs every day. If somebody changed the tenant by hand, or an exception expired, it asks for
 approval to correct that.
 
-A plan that deletes something stops the pipeline unless you allow deletions for that run. Terraform refuses to delete
+A plan that deletes something stops `platform-provision` unless you allow deletions for that run. Terraform refuses to delete
 production environments in all cases.
 
 ## Repository structure
 
 | Path | Content |
 |---|---|
-| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox, one DLP policy, the blueprint for business lines and the pipelines |
+| [`client-template/`](client-template) | Starting point for a client's repository: one sandbox with its group and policies, the blueprint for business lines and the pipelines |
 | [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
 | [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |
