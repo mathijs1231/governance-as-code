@@ -72,6 +72,13 @@ function Invoke-Evaluation {
     }
 }
 
+# People and models wrote these texts. Without ## Azure DevOps cannot take a part of them for a command.
+function Format-LogText {
+    param([string] $Text)
+
+    ($Text -replace '\s+', ' ' -replace '#+', '#').Trim()
+}
+
 # --- What to test ----------------------------------------------------------------------------------------------------
 if ($PackageDirectory) {
     $requests = @(foreach ($solution in Get-Content "$PackageDirectory/solutions.json" -Raw | ConvertFrom-Json) {
@@ -121,8 +128,11 @@ $tests = @(foreach ($request in $requests) {
         if ($set.Count -ne 1) {
             throw "$($request.Agent) has $($set.Count) active test sets with the name '$($request.TestSet)' in $($target.name), instead of one. It has: $($sets.displayName -join ', ')."
         }
+        # The results only have the ID of a test case. Dataverse keeps the test cases as components of type 19.
+        $cases = @{}
+        foreach ($case in Read-ApiList "$url/api/data/v9.2/botcomponents?`$select=botcomponentid,name&`$filter=componenttype eq 19" $url) { $cases["$($case.botcomponentid)"] = $case.name }
         [pscustomobject]@{
-            Name = "$($request.Agent), $($request.TestSet)"; Path = $path; TestSet = $set[0].id; RunName = $request.RunName
+            Name = "$($request.Agent), $($request.TestSet)"; Path = $path; TestSet = $set[0].id; Cases = $cases; RunName = $request.RunName
             PassRate = $request.PassRate; Connection = $request.Connection; Published = $request.Published
         }
     })
@@ -144,15 +154,17 @@ $failed = @(foreach ($test in $tests) {
         foreach ($case in $run.testCasesResults | Where-Object { $_ }) {
             $good = $case.metricsResults -and (@($case.metricsResults.result.status) -ne 'Pass').Count -eq 0
             if ($good) { $passed++ }
-            Write-Host "$($good ? 'passed' : 'FAILED') $($case.testCaseId)"
+            $name = $test.Cases["$($case.testCaseId)"]
+            Write-Host "$($good ? 'passed' : 'FAILED') $($name ? (Format-LogText $name) : $case.testCaseId)"
             foreach ($metric in $case.metricsResults | Where-Object { $_ -and $_.result.status -ne 'Pass' }) {
-                # A model wrote the reason. Without ## Azure DevOps cannot take a part of it for a command.
-                $reason = "$($metric.result.errorReason) $($metric.result.aiResultReason)" -replace '\s+', ' ' -replace '#+', '#'
-                Write-Host "  $($metric.type) $($metric.result.status): $($reason.Trim())"
+                # Which of these it has differs for each test method. Answer quality has scores, such as relevance and completeness.
+                $scores = ($metric.result.data.psobject.Properties | Where-Object Name | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
+                $reason = ($scores, $metric.result.errorReason, $metric.result.aiResultReason | Where-Object { $_ }) -join '. '
+                Write-Host "  $($metric.type) $($metric.result.status): $($reason ? (Format-LogText $reason) : 'no reason given')"
             }
         }
         $rate = $run.totalTestCases ? [Math]::Floor(100 * $passed / $run.totalTestCases) : 0
         Write-Host "$($test.Name): $passed of $($run.totalTestCases) test cases passed ($rate%), and $($test.PassRate)% is needed. State: $($run.state)."
         if ($run.state -ne 'Completed' -or $rate -lt $test.PassRate) { $test.Name }
     })
-if ($failed) { throw "These tests did not pass: $($failed -join '; '). The reasons are above." }
+if ($failed) { throw "These tests did not pass: $($failed -join '; '). The test account can read the answers in Copilot Studio, on the Evaluation page of the agent." }

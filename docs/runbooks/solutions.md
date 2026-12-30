@@ -193,8 +193,9 @@ account and choose **Rerun failed jobs**.
   as `connectionId`. The data policy of TEST has to allow that connector.
 - **Agents with manual authentication** cannot be tested this way, and neither can agents that do not use the [standard
   harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
-- **The answers themselves** are only in Copilot Studio for the one who started the test. Sign in there as the test account to read
-  them.
+- **The answers themselves** are not in the log. In Copilot Studio, [only the one who started the
+  test](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#dive-into-test-results) can read
+  them, so sign in there as the test account.
 
 ## A separate identity for PROD
 

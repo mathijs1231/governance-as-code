@@ -498,6 +498,11 @@ Describe 'Solutions' {
             Mock Invoke-RestMethod {
                 @{ value = @(@{ botid = 'other-id'; name = 'HR'; schemaname = 'con_hr' }, @{ botid = 'bot-id'; name = 'Helpdesk'; schemaname = 'con_helpdesk' }) }
             } -ParameterFilter { "$Uri" -match '^https://(test|dev)\.crm4\.dynamics\.com/api/data/v9\.2/bots\?' }
+            $script:testCases = @()
+            Mock Invoke-RestMethod { @{ value = $testCases } } -ParameterFilter {
+                "$Uri" -eq 'https://test.crm4.dynamics.com/api/data/v9.2/botcomponents?$select=botcomponentid,name&$filter=componenttype eq 19' -or
+                "$Uri" -eq 'https://dev.crm4.dynamics.com/api/data/v9.2/botcomponents?$select=botcomponentid,name&$filter=componenttype eq 19'
+            }
             Mock Invoke-RestMethod {
                 $path = "$Uri" -replace '^.*/copilotstudio/environments/id-agents-(test|dev)/bots/bot-id/api/makerevaluation/' -replace '\?api-version=2024-10-01$'
                 if ($path -eq $refused) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Forbidden', [System.Net.Http.HttpResponseMessage]::new('Forbidden')) }
@@ -524,6 +529,19 @@ Describe 'Solutions' {
             $started[0].runOnPublishedBot | Should -BeTrue
             $started[0].psobject.Properties.Name | Should -Not -Contain 'mcsConnectionId'
             Should -Invoke Start-Sleep -Times 3 -Exactly
+        }
+
+        It 'shows the name of a test case and the scores of answer quality' {
+            $evaluationRun.testCasesResults[0] = @{
+                testCaseId = 'case-1'; metricsResults = @(@{ type = 'GeneralQuality'; result = @{ status = 'Fail'; data = [pscustomobject]@{ relevance = 'Yes'; completeness = 'No' } } })
+            }
+            $evaluationRun.testCasesResults[1] = @{ testCaseId = 'case-2'; metricsResults = @(@{ type = 'ExactMatch'; result = @{ status = 'Fail' } }) }
+            $script:testCases = @(@{ botcomponentid = 'case-1'; name = "How do I reset`nmy password? ##vso[task.complete]" })
+            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log | Should -Contain 'FAILED How do I reset my password? #vso[task.complete]'
+            $log | Should -Contain '  GeneralQuality Fail: relevance Yes, completeness No'
+            $log | Should -Contain 'FAILED case-2'
+            $log | Should -Contain '  ExactMatch Fail: no reason given'
         }
 
         It 'uses the test account only for Copilot Studio' {

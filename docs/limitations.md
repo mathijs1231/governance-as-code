@@ -36,7 +36,7 @@ simulated providers or without a sign-in:
   after it have not run.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
-  Signing in as a test account follows Microsoft's example, and has not run yet. See [Test the
+  Signing in as a user worked in a trial of `test-agent`. The same test after a deployment to TEST has not run yet. See [Test the
   agents](runbooks/solutions.md#test-the-agents).
 
 ## Known risks
