@@ -47,7 +47,7 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $script:server = @{
             hasAccess    = $true
             environments = @(
-                @{ name = 'e1'; properties = @{ displayName = 'Contoso Dev'; m365Enabled = $false; copilotPolicies = @{ crossGeoCopilotDataMovementEnabled = $true }; linkedEnvironmentMetadata = @{ instanceUrl = 'https://contoso-dev.crm4.dynamics.com/'; domainName = 'contoso-dev' } } }
+                @{ name = 'e1'; properties = @{ displayName = 'Contoso Dev'; linkedEnvironmentMetadata = @{ instanceUrl = 'https://contoso-dev.crm4.dynamics.com/'; domainName = 'contoso-dev' } } }
                 @{ name = 'e2'; properties = @{ displayName = 'Without Dataverse' } }
             )
             organization = @{ organizationid = 'o1'; aipromptsenabled = $false; powerappsmakerbotenabled = $true; paipreviewscenarioenabled = $null; appcopilotenabled = 2 }
@@ -67,19 +67,6 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
             if ($request) { $writes.Add("$Method $($address.AbsolutePath) $($request.Keys | Sort-Object)") }
             $response = switch ("$Method $($address.AbsolutePath)") {
                 'Get /providers/Microsoft.BusinessAppPlatform/scopes/admin/environments' { @{ value = $server.environments } }
-                'Get /providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/e1' {
-                    $server.environments[0]
-                }
-                'Patch /providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/e1' {
-                    $properties = $server.environments[0].properties
-                    $status = if ($server.busyFor-- -gt 0) { 'Conflict' }
-                    elseif ($server.refusesFlexRouting -and $request.properties.copilotPolicies) { 'BadRequest' }
-                    # The service looks at the request, and not at what the environment already has.
-                    elseif ($request.properties.copilotPolicies.crossBoundaryCopilotDataMovementEnabled -and -not $request.properties.copilotPolicies.crossGeoCopilotDataMovementEnabled) { 'BadRequest' }
-                    if ($status) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new("Status $status", [System.Net.Http.HttpResponseMessage]::new($status)) }
-                    if ($request.properties.ContainsKey('m365Enabled')) { $properties.m365Enabled = $request.properties.m365Enabled }
-                    foreach ($name in $request.properties.copilotPolicies.Keys) { $properties.copilotPolicies[$name] = $request.properties.copilotPolicies[$name] }
-                }
                 'Get /api/data/v9.2/organizations' { @{ value = @($server.organization) } }
                 'Get /api/data/v9.2/RetrieveSettingList()' {
                     @{ SettingDetailCollection = @($server.settingList.Keys | ForEach-Object { @{ Name = $_; Value = $server.settingList[$_] } }) }
@@ -151,6 +138,16 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
     }
 
+    It 'shows the sign-in name of the owner when Terraform fills in the name' {
+        Set-Client 'EnableCopilotAnswerControl: false' -More 'lifecycle: { owner: jdoe@contoso.com }'
+        $file = Join-Path $client 'environments/dev.yaml'
+        (Get-Content $file -Raw).Replace('Contoso Dev', 'Contoso Dev {ownerDisplayName}') | Set-Content $file
+        Invoke-Plan | Should -BeTrue
+        Get-Change | Should -Be '| Contoso Dev jdoe@contoso.com | EnableCopilotAnswerControl | true | false |'
+        $null = Invoke-Apply
+        $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
+    }
+
     It 'plans the settings of an existing environment before the pipeline has access to it' {
         $server.hasAccess = $false
         Set-Client 'EnableCopilotAnswerControl: false' -More 'environmentId: e1'
@@ -169,53 +166,26 @@ Describe 'Invoke-EnvironmentSetting.ps1' {
         $writes | Should -BeNullOrEmpty
     }
 
-    Context 'With generative AI settings next to the ones of the group' {
-        BeforeEach {
-            $script:generativeAi = @{
-                More      = 'generativeAi: { microsoft365Services: true, flexRouting: true }'
-                GroupMore = '    generativeAi: { bingSearch: true, moveDataAcrossRegions: true }'
-            }
-        }
+    It 'goes on when a group rule already set the new value after the plan' {
+        Set-Client 'EnableCopilotAnswerControl: false, NLGridSearchSetting: 2'
+        $null = Invoke-Plan
+        $server.settingList.NLGridSearchSetting = '2'
+        Invoke-Apply | Should -BeLike '*Contoso Dev: NLGridSearchSetting was already 2*'
+        $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
+        $writes | Should -HaveCount 1
+    }
 
-        It 'plans what differs, applies it, and then plans nothing' {
-            Set-Client 'isauditenabled: true' @generativeAi
-            Invoke-Plan | Should -BeTrue
-            Get-Change | Should -Be '| Contoso Dev | microsoft365Services | false | true |', '| Contoso Dev | flexRouting | false | true |'
-            $server.busyFor = 2
-            Invoke-Apply | Should -BeLike '*Contoso Dev: flexRouting is now true*'
-            $writes | Should -HaveCount 3 -Because 'it tries again while the service is busy'
+    It 'writes nothing when every setting already has its new value' {
+        Set-Client 'NLGridSearchSetting: 2'
+        $null = Invoke-Plan
+        $server.settingList.NLGridSearchSetting = '2'
+        $null = Invoke-Apply
+        $writes | Should -BeNullOrEmpty
+    }
 
-            $script:plan = Join-Path $client 'plan2'
-            Invoke-Plan | Should -BeFalse
-        }
-
-        It 'sends nothing to a new environment that already has them' {
-            Set-Client 'EnableCopilotAnswerControl: false' @generativeAi
-            $tenant = $server.environments
-            $server.environments = @($tenant[1])
-            Invoke-Plan | Should -BeTrue
-            Get-Change | Should -Contain '| Contoso Dev | flexRouting | not known yet | true |'
-
-            $server.environments = $tenant
-            $tenant[0].properties.m365Enabled = $true
-            $tenant[0].properties.copilotPolicies.crossBoundaryCopilotDataMovementEnabled = $true
-            $null = Invoke-Apply
-            $writes | Should -Be 'Post /api/data/v9.2/SaveSettingValue SettingName Value'
-        }
-
-        It 'sets the others when the service refuses one, and then fails with its name' {
-            $server.refusesFlexRouting = $true
-            Set-Client 'EnableCopilotAnswerControl: false' @generativeAi
-            $null = Invoke-Plan
-            { Invoke-Apply } | Should -Throw '1 setting(s) could not be set*Contoso Dev: flexRouting (*'
-            $server.settingList.EnableCopilotAnswerControl | Should -BeExactly 'false'
-            $server.environments[0].properties.m365Enabled | Should -BeTrue
-        }
-
-        It 'leaves them to Terraform when the group does not decide about them' {
-            Set-Client 'isauditenabled: true' -More $generativeAi.More
-            Invoke-Plan | Should -BeFalse
-        }
+    It 'leaves the generative AI settings of the environment to the group' {
+        Set-Client 'isauditenabled: true' -More 'generativeAi: { microsoft365Services: true, flexRouting: false }' -GroupMore '    generativeAi: { bingSearch: true, moveDataAcrossRegions: true }'
+        Invoke-Plan | Should -BeFalse
     }
 
     Context 'With otherSettings' {

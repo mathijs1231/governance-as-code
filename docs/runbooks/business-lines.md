@@ -62,6 +62,9 @@ environmentSettings:
   Both accept `@set:<file>` for a list in `dlp/connector-groups/`.
 - **Groups.** The names are the ones in the blueprint without `__group__-`: `nonprod`, `acc` and `prod` in the client template.
 - **Values.** What you write here wins from the standard, and the rest of the standard stays. A list replaces the whole list.
+- **Settings of a group.** When a group sets [a setting for all its
+  environments](settings.md#set-a-setting-once-for-all-environments-of-a-group), change it under `groupRules`, and not under
+  `environmentSettings`.
 - **Settings.** [Read and change settings](settings.md) lists all of them. What is not under `organizationSettings` goes in
   `otherSettings`, under `overrides`.
 

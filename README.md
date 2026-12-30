@@ -37,8 +37,8 @@ Change the standard, and all business lines follow. [Business lines](docs/runboo
 put in the file.
 
 The `new-environments` pipeline has a form that writes this file for you, with DEV, TEST, ACC and PROD (DTAP, in Dutch OTAP)
-or only some of them. It can also create a developer environment for one person.
-[Create and change environments](docs/runbooks/environments.md) explains the form.
+or only some of them. `new-developer-environment` has a shorter form, for a developer environment for one person.
+[Create and change environments](docs/runbooks/environments.md) explains both forms.
 
 ## Move solutions from DEV to production
 
@@ -54,7 +54,7 @@ request with an overview, and adds the settings to the YAML files so that you ca
 
 ## How a change reaches the tenant
 
-1. You change a YAML file, or let `new-environments` do that, and open a pull request in the client's repository.
+1. You change a YAML file, or let one of the forms do that, and open a pull request in the client's repository.
 2. `pr-validate` checks the files and adds the Terraform plan to the run, so reviewers see what would change.
 3. After the merge, `platform-provision` combines the standard with the business lines, makes a new plan and waits for
    approval. The plan also covers the group rules and environment settings that Terraform cannot set.

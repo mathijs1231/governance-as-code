@@ -20,7 +20,7 @@ mock_provider "azuread" {
     defaults = { object_id = "99999999-0000-0000-0000-000000000001" }
   }
   mock_data "azuread_user" {
-    defaults = { object_id = "99999999-0000-0000-0000-000000000002" }
+    defaults = { object_id = "99999999-0000-0000-0000-000000000002", display_name = "Jane Doe" }
   }
   mock_data "azuread_client_config" {
     defaults = { client_id = "99999999-0000-0000-0000-000000000003" }
@@ -249,6 +249,11 @@ run "special_cases" {
   }
 
   assert {
+    condition     = powerplatform_environment.nonproduction["developer"].display_name == "Contoso Developer Jane Doe"
+    error_message = "The name of a developer environment must get the name of its owner in Entra."
+  }
+
+  assert {
     condition     = keys(powerplatform_environment_group.this) == ["folder", "locked", "one-file"]
     error_message = "A list must be read from its file and from the folder with the same name."
   }
@@ -293,7 +298,7 @@ run "special_cases" {
       local.environment_arguments["flex-routing"].allow_flex_routing == null &&
       local.environment_arguments["flex-routing"].allow_microsoft_365_services == null
     )
-    error_message = "Generative AI settings must stay out when the environment group decides about moving data across regions."
+    error_message = "Generative AI settings must stay out when the environment group has generativeAi."
   }
 
   assert {

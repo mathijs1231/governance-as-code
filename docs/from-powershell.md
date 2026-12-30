@@ -47,6 +47,6 @@ These parts have no Terraform resource or belong to releases of agents:
 
 - Agent manifests, and tests after a deployment, such as conversation tests
 - Custom connectors
-- The form that requests a personal sandbox with an end date. `new-environments` can create a developer environment for one
-  person, but does not ask for a date
+- The form that requests a personal sandbox with an end date. `new-developer-environment` creates a developer
+  environment for one person, but does not ask for a date
 - Restoring an environment from a backup

@@ -453,9 +453,12 @@ foreach ($listed in $environments) {
     $notRead | ForEach-Object { $notReadAnywhere.Add("$($properties.displayName): $_") }
 
     if ($file -and -not $file.BusinessLine) {
+        # What the file of the group sets for all its environments also stays out of the file of one environment.
+        $fromGroup = $group ? $groupFiles[$group.displayName].Data.environmentSettings : $null
+        foreach ($name in 'updateCadence', 'administrationMode', 'backgroundOperations' | Where-Object { $_ -in $fromGroup.Keys }) { $settings.Remove($name) }
         foreach ($part in 'generativeAi', 'organizationSettings' | Where-Object { $group -and $settings[$_] }) {
             $free = [ordered]@{}
-            foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] }) { $free[$name] = $settings[$part][$name] }
+            foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] -and $_ -notin $fromGroup.$part.Keys }) { $free[$name] = $settings[$part][$name] }
             $settings[$part] = $free
         }
         $toAdd[$file.Path] = $settings

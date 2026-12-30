@@ -29,8 +29,8 @@ locals {
     }
   }
 
-  # The service only turns these settings on when the same request allows moving data across regions. When the group decides
-  # about that, there is no value to send with them, and Invoke-EnvironmentSetting.ps1 sets them.
+  # The service refuses all of these settings for an environment whose group has generativeAi, also the ones that the group
+  # has no rule for. The group decides then.
   generative_ai = {
     for name, environment in local.environments : name => try(environment.generativeAi, {})
     if !can(local.environment_groups[environment.environmentGroup].generativeAi)
@@ -38,7 +38,8 @@ locals {
 
   environment_arguments = {
     for name, environment in local.environments : name => {
-      display_name         = environment.displayName
+      # Every plan looks up the name of the owner, so the environment follows when it changes in Entra.
+      display_name         = environment.type == "Developer" ? replace(environment.displayName, "{ownerDisplayName}", data.azuread_user.owner[name].display_name) : environment.displayName
       description          = environment.description
       type                 = environment.type
       location             = contains(local.macro_regions, local.regions[name]) ? null : local.regions[name]

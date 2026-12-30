@@ -2,11 +2,14 @@
 #Requires -Modules powershell-yaml
 <#
 .SYNOPSIS
-    Combines the standard in configuration/blueprint.yaml with the files in business-lines/.
+    Combines the standard in configuration/blueprint.yaml with the files in business-lines/, and the settings of environment
+    groups with their environments.
 .DESCRIPTION
     Copies the settings of a client to an empty folder and adds the files that each business line stands for, such as
     environments/finance-dev.yaml and dlp/policies/finance-nonprod.yaml. The check, Terraform and the other scripts read that
     folder, so for them a business line is the same as files that somebody wrote.
+
+    An environment also gets the environmentSettings of its environment group. When both have a setting, the group decides.
 
     Nothing changes in the client's repository, and nothing is sent to a tenant. The same files always give the same result.
     Throws with one problem per line when a business line cannot be used.
@@ -18,6 +21,8 @@
     Returns what was made:
       Files  the path of each new file, with the business line that it comes from
       Lines  Source, Environments, Groups and Allowed (the connectors it adds) of each business line
+      Overlaps  File, Group, Setting and IsSame (whether the values are equal) of each setting that an environment and its
+                group both have
 .EXAMPLE
     ./scripts/configuration/Expand-BusinessLine.ps1 -ConfigurationRoot ../contoso-governance -Destination ./out/contoso
 #>
@@ -44,6 +49,16 @@ function Merge-Setting {
     foreach ($key in $Extra.Keys) {
         if ($Base[$key] -is [System.Collections.IDictionary] -and $Extra[$key] -is [System.Collections.IDictionary]) { Merge-Setting $Base[$key] $Extra[$key] }
         else { $Base[$key] = $Extra[$key] }
+    }
+}
+
+# Returns the settings that are in both, with a name such as organizationSettings.isauditenabled.
+function Get-Overlap {
+    param([System.Collections.IDictionary] $Own, [System.Collections.IDictionary] $Group, [string] $Prefix)
+
+    foreach ($key in $Group.Keys | Where-Object { $Own.Contains($_) }) {
+        if ($Own[$key] -is [System.Collections.IDictionary] -and $Group[$key] -is [System.Collections.IDictionary]) { Get-Overlap $Own[$key] $Group[$key] "$Prefix$key." }
+        else { [pscustomobject]@{ Setting = "$Prefix$key"; IsSame = "$($Own[$key])" -eq "$($Group[$key])" } }
     }
 }
 
@@ -172,4 +187,25 @@ foreach ($file in $lines.Groups ? (Get-ChildItem (Join-Path $combined 'dlp/polic
     Write-SettingsFile $combined "dlp/policies/$($file.Name)" 'dlp-policy.schema.json' $policy
 }
 
-if ($PassThru) { [pscustomobject]@{ Files = $files; Lines = $lines } }
+# --- Environments that get settings from their group -----------------------------------------------------------------
+$settingsByGroup = @{}
+foreach ($file in Get-ChildItem (Join-Path $combined 'configuration/environment-groups.yaml'), (Join-Path $combined 'configuration/environment-groups/*.yaml') -File -ErrorAction Ignore) {
+    # A file that cannot be read is for the check to report.
+    try { $groups = (Get-Content $file -Raw | ConvertFrom-Yaml -Ordered).groups } catch { continue }
+    foreach ($group in $groups | Where-Object { $_.environmentSettings -is [System.Collections.IDictionary] }) { $settingsByGroup["$($group.key)"] = $group.environmentSettings }
+}
+$overlaps = @(
+    foreach ($file in $settingsByGroup.Count ? (Get-ChildItem (Join-Path $combined 'environments/*.yaml'), (Join-Path $combined 'environments/sandboxes/*.yaml') -File -Exclude '_tenant.yaml' -ErrorAction Ignore) : @()) {
+        try { $environment = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered } catch { continue }
+        $settings = $settingsByGroup["$($environment.environmentGroup)"]
+        if (-not $settings) { continue }
+        $path = [System.IO.Path]::GetRelativePath($combined, $file.FullName).Replace('\', '/')
+        # An environment with overrides of its own also has to name the profile.
+        Get-Overlap $environment $settings | Where-Object { -not ($_.IsSame -and $_.Setting -eq 'otherSettings.profile') } |
+            Select-Object @{ Name = 'File'; Expression = { $path } }, @{ Name = 'Group'; Expression = { $environment.environmentGroup } }, Setting, IsSame
+        Merge-Setting $environment $settings
+        Write-SettingsFile $combined $path 'environment.schema.json' $environment
+    }
+)
+
+if ($PassThru) { [pscustomobject]@{ Files = $files; Lines = $lines; Overlaps = $overlaps } }

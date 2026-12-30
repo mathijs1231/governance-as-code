@@ -138,6 +138,18 @@ Sharing (UsersBot): { MaximumShareLimit: 10 }
         $writes | Should -BeNullOrEmpty
     }
 
+    It 'goes on when a setting already has the new value after the plan' {
+        Set-Rule @'
+CopilotTranscripts: { BlockTranscriptRecordingForCopilotStudio: true }
+Sharing (UsersBot): { MaximumShareLimit: 10 }
+'@
+        $null = Invoke-Plan
+        $server.ruleSet.parameters[1].value[1].value = '10'
+        $null = Invoke-Apply
+        $script:plan = Join-Path $client 'plan2'
+        Invoke-Plan | Should -BeFalse
+    }
+
     It 'warns about a setting that the service leaves out' {
         Set-Rule 'CopilotTranscripts: { BlockTranscriptRecording: true }'
         $null = Invoke-Plan

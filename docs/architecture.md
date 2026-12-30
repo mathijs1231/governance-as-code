@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, six short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, seven short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -17,13 +17,13 @@ identity or state is shared between clients.
 
 ## From file to tenant
 
-The files come from a person who edits them, or from the `new-environments` pipeline, which has no access to the tenant. Both
-end in a pull request, and from there the steps are the same:
+The files come from a person who edits them, or from the pipelines `new-environments` and `new-developer-environment`, which have
+no access to the tenant. All of them end in a pull request, and from there the steps are the same:
 
 | Step | Where | Access to the tenant |
 |---|---|---|
 | Check the YAML files | `Test-Configuration.ps1` in the Validate stage | None |
-| Combine the blueprint with the business lines | `Expand-BusinessLine.ps1` in the Plan stage | None |
+| Combine the blueprint with the business lines, and groups with their environments | `Expand-BusinessLine.ps1` in the Plan stage | None |
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
@@ -33,8 +33,9 @@ end in a pull request, and from there the steps are the same:
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
 | Set those environment settings | `Invoke-EnvironmentSetting.ps1` in the Apply stage | Writes |
 
-`Expand-BusinessLine.ps1` copies the settings to a new folder, and adds the files that each business line stands for. Terraform
-and the other scripts read that folder, so they do not know about business lines. The Plan stage publishes it as the
+`Expand-BusinessLine.ps1` copies the settings to a new folder, and adds the files that each business line stands for. It also
+puts the `environmentSettings` of a group in the files of its environments. Terraform and the other scripts read that folder, so
+they do not know about either. The Plan stage publishes it as the
 artifact `settings`, and the Apply stage uses the same one. The check combines the files in the same way first.
 
 The Apply stage carries out the saved plan and does not make a new one. If the state changed after the plan was made,
@@ -44,7 +45,8 @@ The group rules in `otherRules` have no Terraform state, and neither have the se
 [`otherSettings`](runbooks/settings.md#the-other-settings-of-an-environment), and the ones that Terraform leaves out because its
 group locks [a setting next to them](runbooks/settings.md#change-a-setting-of-one-environment). The two scripts
 compare the files with the tenant themselves, save the differences next to the Terraform plan, and stop in the Apply stage if a
-value is no longer what the plan showed.
+value is no longer what the plan showed. A value that is already the new one is fine: a new group rule can change a setting of
+the environments in the group before the last script gets there.
 
 ## The YAML files
 
@@ -68,8 +70,8 @@ value is no longer what the plan showed.
 people. The pipeline can also add settings to the files of environments and environment groups, and always through a
 pull request.
 
-Only `_tenant.yaml` and one environment are required. What a client leaves out is not managed, so a client can start with
-one sandbox and add the rest later.
+Only `_tenant.yaml` is required. What a client leaves out is not managed, so a client can start with one sandbox and add
+the rest later.
 
 `environment-groups.yaml` and the three files in `configuration/security/` hold a list. Each list can also be split over
 files in a folder with the same name, such as `configuration/environment-groups/hr-prod.yaml`. The files that a business line

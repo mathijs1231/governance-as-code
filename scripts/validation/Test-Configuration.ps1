@@ -5,7 +5,7 @@
     Checks a client's settings offline: against the JSON schemas, against each other and against the compliance rules.
 .DESCRIPTION
     Business lines are first combined with the standard by Expand-BusinessLine.ps1, so the files they stand for get the same
-    checks as all others.
+    checks as all others. So do the settings that environments get from their environment group.
 
     Prints one line per finding. Problems (x) make the script throw, so a pipeline step fails. Warnings (!) do not.
     docs/compliance-rules.md describes the rules GAC001 to GAC010. Nothing is sent to a tenant.
@@ -35,12 +35,15 @@ $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 $managedEnvironmentSettings = 'ipbased|firewall|^allowapplicationuseraccess$|^allowmicrosofttrustedservicetags$|^reverseproxyipaddresses$'
 $deployedStages = 'test', 'acc', 'prod'
 
+# One schema refers to another file. Newer versions of PowerShell 7.6 only follow that with this parameter, which older ones lack.
+$followReference = (Get-Command Test-Json).Parameters.ContainsKey('FetchExternalReference') ? @{ FetchExternalReference = $true } : @{}
+
 function Test-Schema {
     param($Data, [string] $Schema, [string] $Name)
 
     $schemaErrors = @()
     $json = ConvertTo-Json $Data -Depth 20
-    $valid = Test-Json -Json $json -SchemaFile (Join-Path $schemas $Schema) -ErrorAction SilentlyContinue -ErrorVariable schemaErrors
+    $valid = Test-Json -Json $json -SchemaFile (Join-Path $schemas $Schema) @followReference -ErrorAction SilentlyContinue -ErrorVariable schemaErrors
     foreach ($schemaError in $schemaErrors) { $problems.Add("${Name}: $($schemaError.Exception.Message)") }
     $valid
 }
@@ -125,7 +128,8 @@ foreach ($name in $sandboxes.Keys) {
     if ($environments.Contains($name)) { $problems.Add("environments/sandboxes/$name.yaml: environments/$name.yaml has the same name.") }
     $environments[$name] = $sandboxes[$name]
 }
-if (-not $environments.Count -and -not $unreadable) { $problems.Add('environments/: no environment files found.') }
+# After the last environment is removed, the pipeline still has to run to delete it.
+if (-not $environments.Count -and -not $unreadable) { $warnings.Add('environments/: no environment files found. Terraform deletes every environment that it still manages.') }
 
 # --- Compliance rules ------------------------------------------------------------------------------------------------
 $severities = @{
@@ -161,6 +165,16 @@ foreach ($group in $environmentGroups | Where-Object { $_ }) {
         foreach ($key in $source.Keys) { $merged[$key] = $source[$key] }
     }
     if (Test-Schema $merged 'managed-environment.schema.json' "$file with overrides") { $groupProfiles[$group.key] = $merged }
+
+    $overrides = $group.environmentSettings.otherSettings.overrides
+    $names = @($group.environmentSettings.organizationSettings.Keys) + @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys)
+    foreach ($setting in $names | Where-Object { $_ -and $_ -in $group.otherRules.Values.Keys }) {
+        $problems.Add("$file has $setting in both otherRules and environmentSettings. Keep the one in otherRules, because it locks the setting.")
+    }
+}
+foreach ($overlap in $businessLines.Overlaps) {
+    $message = "$($overlap.File): $($overlap.Setting) belongs to environment group '$($overlap.Group)', which sets it for all its environments."
+    if ($overlap.IsSame) { $warnings.Add("$message Remove it here.") } else { $problems.Add("$message The values are different.") }
 }
 
 # --- Profiles with other settings ------------------------------------------------------------------------------------
@@ -181,10 +195,15 @@ foreach ($name in $environments.Keys) {
     $environment = $environments[$name]
     $file = $sandboxes.Contains($name) ? "environments/sandboxes/$name.yaml" : "environments/$name.yaml"
 
+    if (-not $environment.displayName) { $problems.Add("${file}: displayName is missing, and its environment group does not set it either.") }
+    # Terraform only looks up the owner of a developer environment. Any other placeholder would end up in the name.
+    if (($environment.type -eq 'Developer' ? "$($environment.displayName)".Replace('{ownerDisplayName}', '') : $environment.displayName) -match '\{\w*\}') {
+        $problems.Add("${file}: displayName '$($environment.displayName)' cannot have $($Matches[0]). Only {ownerDisplayName} is possible, for a developer environment.")
+    }
     if ($tenant) {
         $region = $environment.region ?? $tenant.tenant.defaultRegion
         if ($region -notin $tenant.tenant.allowedRegions) { $problems.Add("${file}: region '$region' is not in allowedRegions.") }
-        if ($tenant.naming.environmentDisplayName -and $environment.displayName -cnotmatch $tenant.naming.environmentDisplayName) {
+        if ($tenant.naming.environmentDisplayName -and $environment.displayName -and $environment.displayName -cnotmatch $tenant.naming.environmentDisplayName) {
             Add-RuleFinding GAC001 "${file}: displayName '$($environment.displayName)' does not match the naming rule."
         }
         if ($tenant.naming.environmentDomain -and $environment.domain -cnotmatch $tenant.naming.environmentDomain) {
@@ -213,16 +232,16 @@ foreach ($name in $environments.Keys) {
         foreach ($key in $values.Keys) { $lockedByGroup[$key] = $values[$key] }
     }
     foreach ($section in 'generativeAi', 'organizationSettings') {
-        foreach ($setting in $environment.$section.Keys | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+        # What comes from environmentSettings of the group is not in this file. That was checked with the groups.
+        foreach ($setting in $environment.$section.Keys | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) -and $_ -notin $group.environmentSettings.$section.Keys }) {
             $message = "${file}: $section.$setting belongs to environment group '$($group.key)', which sets it for all its environments."
             if ("$($environment.$section[$setting])" -eq "$($lockedByGroup[$setting])") { $warnings.Add("$message Remove it here.") }
             else { $problems.Add("$message The values are different.") }
         }
     }
-    $generativeAi = $group.generativeAi ?? $environment.generativeAi
-    if ($environment.generativeAi.flexRouting -and -not $generativeAi.moveDataAcrossRegions) {
-        $place = $group.generativeAi ? "environment group '$($group.key)'" : 'the same file'
-        $problems.Add("${file}: generativeAi.flexRouting only works with moveDataAcrossRegions: true in $place.")
+    # With generativeAi in the group, the settings of the environment are not used.
+    if (-not $group.generativeAi -and $environment.generativeAi.flexRouting -and -not $environment.generativeAi.moveDataAcrossRegions) {
+        $problems.Add("${file}: generativeAi.flexRouting only works with moveDataAcrossRegions: true in the same file.")
     }
     if ($environment.otherSettings) {
         $settingsProfile = $environment.otherSettings.profile
@@ -230,7 +249,9 @@ foreach ($name in $environments.Keys) {
         $overrides = $environment.otherSettings.overrides
         Add-OtherSettingProblem $overrides "${file}: otherSettings"
         # In a profile this is no problem: the environments of another group can still use the setting.
-        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) }) {
+        $groupOverrides = $group.environmentSettings.otherSettings.overrides
+        $fromGroup = @($groupOverrides.dataverse.Keys) + @($groupOverrides.dataverseSettingList.Keys)
+        foreach ($setting in @($overrides.dataverse.Keys) + @($overrides.dataverseSettingList.Keys) | Where-Object { $_ -and $lockedByGroup.ContainsKey($_) -and $_ -notin $fromGroup }) {
             $problems.Add("${file}: $setting in otherSettings has no effect, because environment group '$($group.key)' sets it for all its environments.")
         }
     }
@@ -248,7 +269,7 @@ foreach ($name in $environments.Keys) {
         $warnings.Add("${file}: expired on $($environment.lifecycle.expiresOn). Remove the file to delete the environment, or extend the date.")
     }
 }
-Add-DuplicateProblem $environments.Values.displayName "environments/: displayName '{0}' is used by more than one environment."
+Add-DuplicateProblem ($environments.Values | ForEach-Object { "$($_.displayName)".Replace('{ownerDisplayName}', "$($_.lifecycle.owner)") }) "environments/: displayName '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.domain "environments/: domain '{0}' is used by more than one environment."
 Add-DuplicateProblem $environments.Values.environmentId "environments/: environmentId '{0}' is used by more than one environment."
 # Somebody who had more of them before November 2026 keeps them. Those have an environmentId.

@@ -1,0 +1,8 @@
+displayName: Contoso Developer {ownerDisplayName}
+description: Developer environment used by the tests
+stage: dev
+type: Developer
+domain: contoso-developer
+environmentGroup: folder
+lifecycle:
+  owner: jdoe@contoso.com

@@ -264,6 +264,104 @@ Describe 'Test-Configuration.ps1 with a business line' {
     }
 }
 
+Describe 'Settings of a group for all its environments' {
+    BeforeEach {
+        $script:client = Join-Path $TestDrive ([guid]::NewGuid())
+        Copy-Item (Join-Path $root 'examples/contoso') $client -Recurse
+
+        # Adds environmentSettings to the first group, which has DEV, TEST and a sandbox.
+        function Set-GroupSetting {
+            param([string] $Yaml)
+
+            Edit-File (Join-Path $client 'configuration/environment-groups.yaml') "      profile: standard`n" "      profile: standard`n    environmentSettings: $Yaml`n"
+        }
+    }
+
+    It 'gives them to every environment in the group, and to no other' {
+        Set-GroupSetting '{ updateCadence: Frequent, organizationSettings: { maxuploadfilesize: 1048576, blockedattachments: exe;dll }, otherSettings: { profile: standard, overrides: { dataverse: { numbergroupformat: "3" } } } }'
+        $combined = Get-Combined $client
+        foreach ($path in 'environments/dev.yaml', 'environments/test.yaml', 'environments/sandboxes/sbx-jdoe.yaml') {
+            $data = Read-Yaml $combined $path
+            $data.updateCadence | Should -Be 'Frequent'
+            $data.organizationSettings.maxuploadfilesize | Should -Be 1048576
+            $data.otherSettings.profile | Should -Be 'standard'
+            $data.otherSettings.overrides.dataverse.numbergroupformat | Should -BeOfType [string]
+        }
+        (Read-Yaml $combined 'environments/dev.yaml').organizationSettings.auditretentionperiodv2 | Should -Be 90 -Because 'the group does not set it'
+        (Read-Yaml $combined 'environments/sandboxes/sbx-jdoe.yaml').lifecycle.expiresOn | Should -Be '2099-12-31'
+        foreach ($path in 'environments/acc.yaml', 'environments/prod.yaml', 'environments/_tenant.yaml') {
+            Get-Content (Join-Path $combined $path) -Raw | Should -BeExactly (Get-Content (Join-Path $client $path) -Raw)
+        }
+        (Invoke-Check $client).Failed | Should -BeFalse
+    }
+
+    It 'lets the group decide, and refuses another value in the file of an environment' {
+        Set-GroupSetting '{ organizationSettings: { isauditenabled: true, auditretentionperiodv2: 30 } }'
+        (Read-Yaml (Get-Combined $client) 'environments/dev.yaml').organizationSettings.auditretentionperiodv2 | Should -Be 30
+        $result = Invoke-Check $client
+        $result.Failed | Should -BeTrue
+        $result.Output | Should -BeLike "*x environments/dev.yaml: organizationSettings.auditretentionperiodv2 belongs to environment group 'agents-nonprod'*different.*"
+        $result.Output | Should -BeLike "*! environments/dev.yaml: organizationSettings.isauditenabled belongs to environment group 'agents-nonprod'*Remove it here.*"
+    }
+
+    It 'refuses a setting that the group already has as a rule, and one that does not exist' {
+        Set-GroupSetting "{ organizationSettings: { aipromptsenabled: true } }`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: true } }"
+        $output = (Invoke-Check $client).Output
+        $output | Should -BeLike "*x configuration/environment-groups: group 'agents-nonprod' has aipromptsenabled in both otherRules and environmentSettings.*"
+        $output | Should -Not -BeLike '*environments/dev.yaml: organizationSettings.aipromptsenabled*'
+
+        Edit-File (Join-Path $client 'configuration/environment-groups.yaml') '{ aipromptsenabled: true }' '{ isauditenable: true }'
+        (Invoke-Check $client).Output | Should -BeLike '*x configuration/environment-groups.yaml:*isauditenable*'
+    }
+
+    It 'can name developer environments after their owners, and refuses <Name>' -ForEach @(
+        @{ Name = 'another name'; Change = "`ndisplayName: Mine"; Expected = "displayName belongs to environment group 'developers'*different.*" }
+        @{ Name = 'an environment without an owner in Entra'; Change = "`ntype: Sandbox"; Expected = 'displayName*cannot have {ownerDisplayName}*' }
+        @{ Name = 'a group that does not set the name'; Change = "`nenvironmentGroup: agents-nonprod"; Expected = 'displayName is missing*' }
+    ) {
+        $groups = Join-Path $client 'configuration/environment-groups'
+        $null = New-Item $groups -ItemType Directory
+        Set-Content (Join-Path $groups 'developers.yaml') @'
+groups:
+  - key: developers
+    displayName: Developers
+    description: Used by the tests
+    managedEnvironment: { profile: standard }
+    environmentSettings: { displayName: 'DEV-{ownerDisplayName}' }
+'@
+        foreach ($person in 'jdoe', 'asmith') {
+            Set-Content (Join-Path $client "environments/$person.yaml") @"
+description: Used by the tests
+stage: dev
+type: Developer
+domain: contoso-$person
+environmentGroup: developers
+lifecycle: { owner: $person@contoso.com }
+"@
+        }
+        # The example already has a developer environment of this person.
+        Remove-Item (Join-Path $client 'environments/sandboxes/sbx-jdoe.yaml')
+        (Read-Yaml (Get-Combined $client) 'environments/jdoe.yaml').displayName | Should -Be 'DEV-{ownerDisplayName}'
+        $result = Invoke-Check $client
+        $result.Output | Should -Not -BeLike '*x environments/*displayName*'
+
+        $file = Join-Path $client 'environments/jdoe.yaml'
+        $key = ($Change -split ':')[0].Trim()
+        Set-Content $file (@(Get-Content $file | Where-Object { $_ -notlike "${key}:*" }) + $Change.Trim())
+        $result = Invoke-Check $client
+        $result.Failed | Should -BeTrue
+        $result.Output | Should -BeLike "*x environments/jdoe.yaml: $Expected"
+    }
+
+    It 'works for the group of a business line' {
+        $client = New-Client 'groupRules: { prod: { environmentSettings: { organizationSettings: { maxuploadfilesize: 1048576 } } } }'
+        $combined = Get-Combined $client
+        (Read-Yaml $combined 'environments/finance-prod.yaml').organizationSettings.maxuploadfilesize | Should -Be 1048576
+        (Read-Yaml $combined 'environments/finance-dev.yaml').organizationSettings.Keys | Should -Not -Contain 'maxuploadfilesize'
+        (Invoke-Check $client).Failed | Should -BeFalse
+    }
+}
+
 Describe 'New-BusinessLine.ps1' {
     BeforeEach {
         $script:client = New-Client

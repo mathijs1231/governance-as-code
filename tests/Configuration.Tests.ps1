@@ -115,11 +115,8 @@ Describe 'Test-Configuration.ps1' {
             }
         }
         @{
-            Name = 'flex routing without moving data across regions'; Expected = "x environments/dev.yaml: generativeAi.flexRouting only works with moveDataAcrossRegions: true in environment group 'agents-nonprod'*"
-            Change = {
-                Add-Content environments/dev.yaml "`ngenerativeAi:`n  flexRouting: true"
-                Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    generativeAi: { bingSearch: false, moveDataAcrossRegions: false }"
-            }
+            Name = 'flex routing without moving data across regions'; Expected = "x environments/dev.yaml: generativeAi.flexRouting only works with moveDataAcrossRegions: true in the same file*"
+            Change = { Add-Content environments/dev.yaml "`ngenerativeAi:`n  flexRouting: true" }
         }
         @{
             Name = 'a Dataverse setting that the environment group decides differently'; Expected = "x environments/dev.yaml: organizationSettings.aipromptsenabled belongs to environment group 'agents-nonprod'*different.*"
@@ -324,6 +321,14 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an expired exception, so the daily run can take it out'; Expected = '! dlp/exceptions/EXC-0001-azureblob-poc.yaml: expired on 2026-12-31*'
             Change = { Edit-File dlp/exceptions/EXC-0001-azureblob-poc.yaml '2027-02-10' '2026-12-31' }
+        }
+        @{
+            Name = 'a configuration without environments, so the pipeline can delete the last one'; Expected = '! environments/: no environment files found*'
+            Change = {
+                Remove-Item business-lines, environments/sandboxes, dlp/exceptions, dlp/policies/agents-*.yaml, configuration/security, policies/advanced-connector-policies, solutions -Recurse
+                Remove-Item environments/*.yaml -Exclude _tenant.yaml
+                Remove-Item configuration/environment-groups.yaml
+            }
         }
         @{
             Name = 'an expired sandbox'; Expected = '! environments/sandboxes/sbx-jdoe.yaml: expired on 2026-12-31*'

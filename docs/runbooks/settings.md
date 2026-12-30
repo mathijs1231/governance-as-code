@@ -42,6 +42,9 @@ settings to the files* when you only want the overview.
 
 ## Change a setting of one environment
 
+To change it for all environments of a group, see
+[Set a setting once for all environments of a group](#set-a-setting-once-for-all-environments-of-a-group).
+
 Edit `environments/<name>.yaml` and open a pull request. For an environment of a business line, put the setting under
 `environmentSettings` in [its file](business-lines.md#say-what-is-different). Terraform leaves settings alone that are not in the file, except that
 without `updateCadence`, `administrationMode` and `backgroundOperations` it uses *Moderate*, *off* and *on*.
@@ -66,10 +69,10 @@ organizationSettings:
   aipromptsenabled: true
 ```
 
-When the group has `generativeAi`, only `microsoft365Services` and `flexRouting` stay in the file of the environment. Flex routing
-[needs moving data across regions](https://learn.microsoft.com/power-platform/admin/geographical-availability-copilot), and the
-service refuses it when both are not in the same request. Terraform cannot send what the group decides, so the same step after
-Terraform sets these two.
+When the group has `generativeAi`, the group decides and the pipeline does not use `generativeAi` in the file of the environment.
+Microsoft then refuses every change to these settings, also to `microsoft365Services` and `flexRouting`, which have no group rule.
+Those two keep the value that they have in the tenant. You can turn off
+[flex routing for the whole organization](https://learn.microsoft.com/copilot/manage/copilot-flex-routing#configure-flex-routing).
 
 The names under `organizationSettings` are the ones that Dataverse uses.
 [The schema](../../configuration/schemas/environment.schema.json) explains every setting and its values, and editors such as
@@ -161,6 +164,35 @@ When a group sets a rule, remove the same setting from the files of its environm
 
 If the apply stops with *You can't change these settings because this environment is part of a group*, the group has a rule in the
 tenant that is not in your files. Run `export-settings` to add it.
+
+## Set a setting once for all environments of a group
+
+Many settings have no group rule, such as auditing, upload size and Copilot in apps. Put those under `environmentSettings` in the
+file of the group, and every environment in it gets them:
+
+```yaml
+    environmentSettings:
+      updateCadence: Moderate
+      organizationSettings:
+        isauditenabled: true
+        auditretentionperiodv2: 90
+      otherSettings:
+        profile: standard
+        overrides:
+          dataverse:
+            sessiontimeoutinmins: 60
+```
+
+- **The format** is the one of a file in `environments/`. You can use `updateCadence`, `administrationMode`, `backgroundOperations`,
+  `organizationSettings` and `otherSettings`. For `generativeAi`, the group has a rule of its own. A group for developer
+  environments can also have a `displayName`, see [Name them after their owners](environments.md#name-them-after-their-owners).
+- **The group decides.** Take the setting out of the files of the environments. The check warns when a file repeats the value, and
+  stops when a file has another value. An environment that needs another value needs another group.
+- **What the group does not set** stays in the file of the environment, or in the profile.
+- **New environments** in the group get the settings too. Take them out of the stage in `configuration/blueprint.yaml`.
+- **It does not lock the setting.** An administrator of the environment can still change it in the admin center. The next run of
+  `platform-provision` shows the difference and sets it back. When there is a group rule for the setting, use that instead.
+- **A plan with many environments** shows the change for each of them. One approval covers everything.
 
 ## The other rules of an environment group
 

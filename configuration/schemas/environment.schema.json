@@ -3,9 +3,14 @@
   "title": "Power Platform environment",
   "type": "object",
   "additionalProperties": false,
-  "required": ["displayName", "description", "stage", "type", "domain"],
+  "required": ["description", "stage", "type", "domain"],
   "properties": {
-    "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "displayName": {
+      "description": "Required, unless the environment group sets it in environmentSettings. For a developer environment, {ownerDisplayName} becomes the name of lifecycle.owner in Entra.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
     "description": { "type": "string", "minLength": 1 },
     "stage": {
       "description": "Decides which compliance rules apply.",
@@ -46,7 +51,7 @@
     "backgroundOperations": { "description": "Run workflows and synchronization. Can only be false together with administrationMode: true. Default: true.", "type": "boolean" },
     "updateCadence": { "description": "How often the editor for canvas apps gets updates. Default: Moderate.", "enum": ["Frequent", "Moderate"] },
     "generativeAi": {
-      "description": "Where AI features may send data. bingSearch and moveDataAcrossRegions belong in the environment group when its generativeAi is set.",
+      "description": "Where AI features may send data. When the environment group has generativeAi, the group decides and these settings are not used.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
