@@ -49,7 +49,7 @@ function Invoke-Evaluation {
     $attempts = $Method -eq 'Post' ? 1 : 4
     try { Invoke-Api "$api/copilotstudio/environments/${Path}?api-version=2024-10-01" $api $Method $Body $attempts } catch {
         if ([int]$_.Exception.Response.StatusCode -notin 401, 403) { throw }
-        throw "Copilot Studio does not let the service connection test this agent: $_`nSee 'Test the agents' in docs/runbooks/solutions.md."
+        throw "Copilot Studio only lets a signed-in user test an agent, not a service connection: $_`nSee 'Test the agents' in docs/runbooks/solutions.md."
     }
 }
 

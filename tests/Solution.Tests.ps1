@@ -533,14 +533,14 @@ Describe 'Solutions' {
             @{ Name = 'a result has no status'; Change = { $evaluationRun.testCasesResults[0] = New-TestCase $null }; Expected = 'These tests did not pass*' }
             @{ Name = 'the evaluation breaks off'; Change = { $evaluationRun.state = 'Failed' }; Expected = 'These tests did not pass*' }
             @{ Name = 'the test set is empty'; Change = { $script:evaluationRun = @{ state = 'Completed'; totalTestCases = 0; testCasesResults = @() } }; Expected = 'These tests did not pass*' }
-            @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio does not let the service connection test this agent*' }
+            @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio only lets a signed-in user test an agent*' }
         ) {
             . $Change
             { & "$scripts/Test-Agent.ps1" -PackageDirectory $package 6>$null } | Should -Throw $Expected
         }
 
         It 'starts nothing when <Name>' -ForEach @(
-            @{ Name = 'Copilot Studio refuses the service connection'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio does not let the service connection test this agent*' }
+            @{ Name = 'Copilot Studio refuses the service connection'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio only lets a signed-in user test an agent*' }
             @{
                 Name = 'one of the test sets does not exist'; Expected = "con_helpdesk has 0 active test sets with the name 'Other' in test*It has: Release check, Safety."
                 Change = { Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check' }, @{ agent = 'con_helpdesk'; testSet = 'Other' } }

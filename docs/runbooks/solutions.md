@@ -110,13 +110,11 @@ skipped. A change in the settings needs a new pull request and a new run.
 `deploy-solutions` can ask an agent in TEST a fixed set of questions, and only go on to ACC when enough answers are good. It uses
 the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
 
-**Try this in DEV first**, with the [`test-agent` pipeline](#try-it-in-dev). Microsoft [describes this for a signed-in
-user](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-rest-api#prerequisites), and [writes that
-there is no way in for an app](https://microsoft.github.io/mcscatblog/posts/copilot-studio-eval-gate-azure-devops/). The same
-service does accept [apps with a role in Power
-Platform](https://learn.microsoft.com/power-platform/admin/programmability-authentication-v2), and the app registration of the
-pipelines has that role. So we do not know yet whether it works. If Copilot Studio refuses, the run says so before it asks
-a question, and before it costs anything.
+**This does not work with a service connection.** In a trial, Copilot Studio refused the app registration of the pipelines: *This API
+requires a delegated user token. App-only or service-principal tokens are not supported for this endpoint.* Only a signed-in user
+can read and start test sets, so other roles or sharing the agent do not help. Until the pipelines have another way in, leave
+`agentTests` out of `solution.yaml`. Otherwise the run stops after the deployment to TEST. Run the test set yourself in Copilot
+Studio before you approve ACC. The rest of this section describes how the pipelines use a test set when they do have access.
 
 1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
    set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
@@ -140,8 +138,7 @@ a question, and before it costs anything.
 The `test-agent` pipeline runs one test set with the same service connection, without a deployment. Choose **Run pipeline**:
 
 1. Fill in the environment, such as `dev`, and the name of the agent. Leave the test set on `only list them`. The run then lists
-   the test sets of the agent, which costs nothing. If it fails with *Copilot Studio does not let the service connection test this
-   agent*, see [the end of this section](#when-copilot-studio-refuses-the-service-connection).
+   the test sets of the agent, which costs nothing.
 2. Run it again with the name of a small test set. That tests the draft of the agent, unless you choose the published version. The
    service connection works when the log has a line for each test case, also when the run fails because an answer is not good.
 
@@ -161,14 +158,6 @@ pipeline refuses production, because a question can make the agent do something,
   harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
 - **The answers themselves** are not in Copilot Studio for you, because only the one who starts a test can see them. Run
   the test set yourself to read them.
-
-### When Copilot Studio refuses the service connection
-
-First check that the app registration has both roles: Power Platform contributor, from [step 2 of Set up a
-client](bootstrap.md#2-create-the-service-connection), and System Administrator in that environment. If it has them, share the
-agent in that environment with the app registration, with the role [Agent
-viewer](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#share-evaluations-using-the-agent-viewer-role),
-and try again. If that does not help, remove `agentTests` and run the test set yourself before you approve ACC.
 
 ## A separate identity for PROD
 
