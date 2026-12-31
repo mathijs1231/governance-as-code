@@ -13,8 +13,9 @@
     from New-AgentTestSignIn.ps1, and uses the service connection for everything else. These environment variables hold it:
       AGENT_TEST_CLIENT_ID       client ID of the app registration for the tests
       AGENT_TEST_REFRESH_TOKEN   the refresh token
-    The log has the outcome of each test case, and the reason when it failed. Copilot Studio shows the answers only to the
-    one who started the test, which is the test account here.
+    The log has the outcome of each test case, and the reason when it failed. templates/steps/publish-agent-tests.yml shows the
+    same on the Tests tab of the run. Copilot Studio shows the answers only to the one who started the test, which is the test
+    account here.
 .PARAMETER PackageDirectory
     The output of Build-Solution.ps1.
 .PARAMETER ConfigurationRoot
@@ -58,11 +59,12 @@ function Invoke-Evaluation {
     }
 }
 
-# People and models wrote these texts. Without ## Azure DevOps cannot take a part of them for a command.
+# People and models wrote these texts. Without ## Azure DevOps cannot take a part of them for a command. XML does not allow
+# control characters.
 function Format-LogText {
     param([string] $Text)
 
-    ($Text -replace '\s+', ' ' -replace '#+', '#').Trim()
+    ($Text -replace '\s+', ' ' -replace '\p{Cc}' -replace '#+', '#').Trim()
 }
 
 # --- What to test ----------------------------------------------------------------------------------------------------
@@ -126,6 +128,8 @@ $tests = @(foreach ($request in $requests) {
 # --- Run them one by one, because an agent can only run one at a time ------------------------------------------------
 # The sign-in lasts at least an hour, and cannot be renewed.
 $deadline = [datetime]::UtcNow.AddMinutes(45)
+$results = [xml]'<testsuites />'
+$resultsFile = "$env:AGENT_TEMPDIRECTORY/agent-tests.xml"
 $failed = @(foreach ($test in $tests) {
         $body = @{ evaluationRunName = $test.RunName; runOnPublishedBot = $test.Published }
         if ($test.Connection) { $body.mcsConnectionId = $test.Connection }
@@ -136,19 +140,32 @@ $failed = @(foreach ($test in $tests) {
             if ([datetime]::UtcNow -gt $deadline) { throw "The tests take longer than 45 minutes. $($test.Name) is $($run.state)." }
         } while ($run.state -in 'Queued', 'InProgress', 'Unknown')
 
+        $suite = $results.DocumentElement.AppendChild($results.CreateElement('testsuite'))
+        $suite.SetAttribute('name', $test.Name)
         $passed = 0
         foreach ($case in $run.testCasesResults | Where-Object { $_ }) {
             $good = $case.metricsResults -and (@($case.metricsResults.result.status) -ne 'Pass').Count -eq 0
             if ($good) { $passed++ }
             $name = $test.Cases["$($case.testCaseId)"]
-            Write-Host "$($good ? 'passed' : 'FAILED') $($name ? (Format-LogText $name) : $case.testCaseId)"
-            foreach ($metric in $case.metricsResults | Where-Object { $_ -and $_.result.status -ne 'Pass' }) {
-                # Which of these it has differs for each test method. Answer quality has scores, such as relevance and completeness.
-                $scores = ($metric.result.data.psobject.Properties | Where-Object Name | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
-                $reason = ($scores, $metric.result.errorReason, $metric.result.aiResultReason | Where-Object { $_ }) -join '. '
-                Write-Host "  $($metric.type) $($metric.result.status): $($reason ? (Format-LogText $reason) : 'no reason given')"
-            }
+            $name = Format-LogText ($name ? $name : $case.testCaseId)
+            Write-Host "$($good ? 'passed' : 'FAILED') $name"
+            $reasons = @(foreach ($metric in $case.metricsResults | Where-Object { $_ -and $_.result.status -ne 'Pass' }) {
+                    # Which of these it has differs for each test method. Answer quality has scores, such as relevance and completeness.
+                    $scores = ($metric.result.data.psobject.Properties | Where-Object Name | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
+                    $reason = ($scores, $metric.result.errorReason, $metric.result.aiResultReason | Where-Object { $_ }) -join '. '
+                    "$($metric.type) $($metric.result.status): $($reason ? (Format-LogText $reason) : 'no reason given')"
+                })
+            foreach ($reason in $reasons) { Write-Host "  $reason" }
+
+            $result = $suite.AppendChild($results.CreateElement('testcase'))
+            # A question can have 1,000 characters. The last one must not be half an emoji, which XML refuses.
+            $result.SetAttribute('name', $name.Length -gt 250 ? "$($name.Substring(0, 250) -replace '[\uD800-\uDBFF]$')..." : $name)
+            $result.SetAttribute('classname', $test.Name)
+            if (-not $good) { $result.AppendChild($results.CreateElement('failure')).SetAttribute('message', $reasons ? $reasons -join "`n" : 'no result') }
         }
+        # After every test set, so that the results are there when a later one breaks off.
+        $results.Save($resultsFile)
+        Write-Host "##vso[task.setvariable variable=agentTestResults]$resultsFile"
         $rate = $run.totalTestCases ? [Math]::Floor(100 * $passed / $run.totalTestCases) : 0
         Write-Host "$($test.Name): $passed of $($run.totalTestCases) test cases passed ($rate%), and $($test.PassRate)% is needed. State: $($run.state)."
         if ($run.state -ne 'Completed' -or $rate -lt $test.PassRate) { $test.Name }

@@ -42,3 +42,4 @@ steps:
         env:
           AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
           AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)
+      - template: publish-agent-tests.yml

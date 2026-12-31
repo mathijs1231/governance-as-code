@@ -8,7 +8,7 @@ Describe 'Solutions' {
             servicePrincipalId = 'app-id'; tenantId = 'tenant-id'; AZURESUBSCRIPTION_SERVICE_CONNECTION_ID = 'connection-id'
             SYSTEM_OIDCREQUESTURI = 'https://dev.azure.com/oidc'; SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'
             SYSTEM_TEAMPROJECTID = 'project'; BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '77'
-            BUILD_REQUESTEDFOR = 'Jane Doe'; AGENT_TEST_CLIENT_ID = ''; AGENT_TEST_REFRESH_TOKEN = ''; PAC_ADO_ID_TOKEN_REQUEST_URL = ''; PAC_ADO_ID_TOKEN_REQUEST_TOKEN = ''
+            BUILD_REQUESTEDFOR = 'Jane Doe'; AGENT_TEST_CLIENT_ID = ''; AGENT_TEST_REFRESH_TOKEN = ''; AGENT_TEMPDIRECTORY = ''; PAC_ADO_ID_TOKEN_REQUEST_URL = ''; PAC_ADO_ID_TOKEN_REQUEST_TOKEN = ''
         }
         $script:saved = @{}
         foreach ($name in $variables.Keys) {
@@ -491,6 +491,7 @@ Describe 'Solutions' {
             $script:started = [System.Collections.Generic.List[object]]::new()
             $env:AGENT_TEST_CLIENT_ID = 'test-app-id'
             $env:AGENT_TEST_REFRESH_TOKEN = 'refresh-token'
+            $env:AGENT_TEMPDIRECTORY = $TestDrive
             Mock Start-Sleep {}
             Mock Invoke-RestMethod { @{ access_token = 'token-of-the-test-account' } } -ParameterFilter {
                 $Uri -eq 'https://login.microsoftonline.com/azure-token/oauth2/v2.0/token' -and $Body.client_id -eq 'test-app-id' -and $Body.refresh_token -eq 'refresh-token'
@@ -542,6 +543,27 @@ Describe 'Solutions' {
             $log | Should -Contain '  GeneralQuality Fail: relevance Yes, completeness No'
             $log | Should -Contain 'FAILED case-2'
             $log | Should -Contain '  ExactMatch Fail: no reason given'
+        }
+
+        It 'writes the results for the Tests tab, also when a test did not pass' {
+            $evaluationRun.testCasesResults[0].testCaseId = 'case-1'
+            $evaluationRun.testCasesResults[1] = @{ testCaseId = 'case-2'; metricsResults = @(
+                    @{ type = 'GeneralQuality'; result = @{ status = 'Fail'; aiResultReason = "Not <complete>`e[0m & wrong" } }, @{ type = 'ExactMatch'; result = @{ status = 'Error' } })
+            }
+            $evaluationRun.testCasesResults[2] = @{ testCaseId = 'case-3'; metricsResults = @() }
+            $script:testCases = @(@{ botcomponentid = 'case-1'; name = 'Is <this> "safe" & sound?' }, @{ botcomponentid = 'case-2'; name = ('a' * 249) + '😀 and more' })
+            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -BeLike 'These tests did not pass*'
+            $log | Should -Contain "##vso[task.setvariable variable=agentTestResults]$TestDrive/agent-tests.xml"
+
+            $suites = @(([xml](Get-Content "$TestDrive/agent-tests.xml" -Raw)).testsuites.testsuite)
+            $suites.name | Should -Be 'con_helpdesk, Release check'
+            $suites[0].testcase | Should -HaveCount 4
+            $suites[0].testcase[0].name | Should -Be 'Is <this> "safe" & sound?'
+            $suites[0].testcase[0].SelectSingleNode('failure') | Should -BeNullOrEmpty
+            $suites[0].testcase[1].name | Should -Be "$('a' * 249)..."
+            $suites[0].testcase[1].failure.message | Should -Be "GeneralQuality Fail: Not <complete>[0m & wrong`nExactMatch Error: no reason given"
+            $suites[0].testcase[2].failure.message | Should -Be 'no result'
         }
 
         It 'uses the test account only for Copilot Studio' {
@@ -832,6 +854,13 @@ Describe 'Solutions' {
             $steps[-2]['inputs']['scriptPath'] | Should -BeLike '*/Deploy-Solution.ps1'
             $steps[-1].Keys | Should -Be "`${{ if eq(parameters.stage, 'test') }}"
             @($steps[-1].Values)[0][0]['inputs']['scriptPath'] | Should -BeLike '*/Test-Agent.ps1'
+        }
+
+        It 'shows the results of the agents on the Tests tab' {
+            $deploy = (Get-Content (Join-Path $root 'templates/steps/deploy-solutions.yml') -Raw | ConvertFrom-Yaml)['steps'][-1]
+            @($deploy.Values)[0][-1]['template'] | Should -Be 'publish-agent-tests.yml'
+            $byHand = (Get-Content (Join-Path $root 'templates/stages/test-agent.yml') -Raw | ConvertFrom-Yaml)['stages'][0]['jobs'][0]['steps']
+            $byHand[-1]['template'] | Should -Be '../steps/publish-agent-tests.yml'
         }
 
         It 'deploys to ACC and PROD only through an environment that can require approval' {

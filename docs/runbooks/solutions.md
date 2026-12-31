@@ -172,7 +172,7 @@ The `test-agent` pipeline runs one test set without a deployment. Choose **Run p
 1. Fill in the environment, such as `dev`, and the name of the agent. Leave the test set on `only list them`. The run then lists
    the test sets of the agent, which costs nothing.
 2. Run it again with the name of a small test set. That tests the draft of the agent, unless you choose the published version. The
-   pipeline works when the log has a line for each test case, also when the run fails because an answer is not good.
+   pipeline works when the **Tests** tab of the run shows each test case, also when the run fails because an answer is not good.
 
 The app registration of the service connection must be an application user with the role System Administrator in that environment,
 like for an export. The pipeline refuses production, because a question can make the agent do something, such as sending a message.
@@ -193,8 +193,14 @@ like for an export. The pipeline refuses production, because a question can make
        passRate: 90 # percentage of the test cases, 100 when you leave this out
    ```
 
+   The same question can pass in one run and fail in the next, because an agent does not always give the same answer. Microsoft
+   advises to [run a test set several times and aim for 80 to
+   90%](https://learn.microsoft.com/agents/agent-evaluation/evaluation-checklist#stage-2-establish-a-baseline-and-improve). With
+   only a few test cases, one answer already makes a big difference.
+
 4. Merge the pull request. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
-   methods. For each one that fails, the log has the reason.
+   methods. The **Tests** tab of the run shows each test case, with the reason when it failed. It shows failed test cases also when
+   enough others passed and the release goes on.
 
 For a new agent, the first run stops at the tests, because nobody can share an agent that is not in TEST yet. Share it with the test
 account and choose **Rerun failed jobs**.
@@ -210,7 +216,7 @@ account and choose **Rerun failed jobs**.
   as `connectionId`. The data policy of TEST has to allow that connector.
 - **Agents with manual authentication** cannot be tested this way, and neither can agents that do not use the [standard
   harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
-- **The answers themselves** are not in the log. In Copilot Studio, [only the one who started the
+- **The answers themselves** are not in Azure DevOps, only the questions and the results. In Copilot Studio, [only the one who started the
   test](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#dive-into-test-results) can read
   them, so sign in there as the test account.
 
