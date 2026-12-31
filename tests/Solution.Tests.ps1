@@ -54,12 +54,16 @@ Describe 'Solutions' {
                     $global:checkerResult[$name] ?? @('Critical High Medium Low Informational', '       0    3     12   0             1')
                 }
                 'copilot publish' {
-                    '....'; "Published. $($option['--bot'])"; $global:publishResult
+                    $result = $global:publishResult.Count -gt 1 ? $global:publishResult.Dequeue() : $global:publishResult.Peek()
+                    $result
                     # A real program with an exit code, because that is what stops a script.
-                    if ($global:publishResult -like 'Error:*') { git rev-parse --verify --quiet no-such-commit }
+                    if ($result -like 'Error:*') { git rev-parse --verify --quiet no-such-commit }
                 }
             }
         }
+
+        # One answer for each time that the CLI publishes. The last one stays.
+        function Set-PublishResult { $global:publishResult = [System.Collections.Generic.Queue[string]]::new([string[]]$args) }
 
         function New-ClientRepository {
             param([switch] $WithoutSolution)
@@ -140,7 +144,9 @@ Describe 'Solutions' {
         $global:pacCalls = [System.Collections.Generic.List[string]]::new()
         $global:exportedSource = $example
         $global:checkerResult = @{}
-        $global:publishResult = 'Success'
+        # What the CLI writes. The dots are its progress.
+        Set-PublishResult '......Published successfully! 11111111-0000-0000-0000-000000000001 Succeeded [12/31/2026 19:00:05].'
+        Mock Start-Sleep {}
         $script:versionInTenant = @{}
         $script:regionInTenant = @{ 'agents-dev' = 'europe'; 'finance-dev' = 'switzerland' }
         $script:flowsOn = @('aaaaaaaa-0000-0000-0000-000000000001')
@@ -566,9 +572,8 @@ Describe 'Solutions' {
 
         It 'fails after the import when <Name>' -ForEach @(
             @{ Name = 'a flow is off'; Change = { $script:flowsOn = @() }; Expected = "*Flow 'Notify' is off in test*" }
-            @{ Name = 'publishing an agent fails'; Change = { $global:publishResult = 'Fail' }; Expected = '*Agent con_helpdesk is not published in test*' }
-            @{ Name = 'publishing an agent has no result'; Change = { $global:publishResult = 'Unknown' }; Expected = '*Agent con_helpdesk is not published in test. Publish it in Copilot Studio*' }
-            @{ Name = 'publishing an agent is refused'; Change = { $global:publishResult = 'Error: Blocked by a policy' }; Expected = '*Agent con_helpdesk is not published in test. Error: Blocked by a policy*' }
+            @{ Name = 'publishing an agent fails'; Change = { Set-PublishResult '..Failed to publish. 11111111-0000-0000-0000-000000000001 FinishedWithErrors [12/31/2026 19:00:05].' }; Expected = '*Agent con_helpdesk is not published in test. Publish it in Copilot Studio*' }
+            @{ Name = 'publishing an agent stays refused'; Change = { Set-PublishResult 'Error: Blocked by a policy' }; Expected = '*Agent con_helpdesk is not published in test. Error: Blocked by a policy*' }
         ) {
             . $Change
             { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
@@ -576,10 +581,19 @@ Describe 'Solutions' {
         }
 
         It 'has the answer of the CLI in the log when publishing is refused' {
-            $global:publishResult = 'Error: Blocked by a policy'
+            Set-PublishResult 'Error: Blocked by a policy'
             $log = [System.Collections.Generic.List[string]]::new()
             { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { $log.Add("$_") } } | Should -Throw
             $log | Should -Contain 'Error: Blocked by a policy'
+            Should -Invoke Start-Sleep -Times 4 -Exactly
+        }
+
+        It 'tries again when an agent that was just imported cannot be published yet' {
+            Set-PublishResult 'Error: Not ready' '.Gepubliceerd. 11111111-0000-0000-0000-000000000001 Succeeded [31-12-2026 19:00:05].'
+            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -Be 'All flows are on and all agents are published in TEST.'
+            $pacCalls | Where-Object { $_ -like 'copilot publish*' } | Should -HaveCount 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly
         }
     }
 

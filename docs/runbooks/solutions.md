@@ -99,7 +99,8 @@ For each solution the pipeline:
    the agents also gets the [shared test sets](#give-every-agent-the-same-test-set).
 2. Stops if the environment has a newer version, or an unmanaged one.
 3. Imports the solution. For an existing solution this is an upgrade, which also removes what is no longer in it.
-4. Turns on the flows and publishes the agents.
+4. Turns on the flows and publishes the agents. Right after its first import, an agent can refuse that. The pipeline then tries
+   again, for about two minutes.
 5. Checks the result. The stage fails when an agent is not published, or when a flow is off that was on in DEV. The log
    names them, with the reason when publishing was refused. A connection reference without a connection gives a warning, because
    an agent can also ask each user to sign in.

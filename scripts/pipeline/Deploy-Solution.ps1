@@ -64,14 +64,20 @@ foreach ($solution in $solutions) {
     }
     # Users keep the previous version of an agent until it is published.
     foreach ($agent in $solution.agents) {
-        # When publishing fails, the CLI ends with an exit code, or only with Fail or Unknown on its last line. An exit code would
-        # stop the script before the reason is in the log, and before the other agents are published.
-        $result = & {
-            $PSNativeCommandUseErrorActionPreference = $false
-            pac copilot publish --environment $url --bot $agent | ForEach-Object { Write-Host $_; $_ }
+        # The CLI ends with a sentence in its own language, and then the status and a time: Succeeded [12/31/2026 19:00:05]. Without
+        # a status it was refused, with an exit code. That also happens right after the first import, because the agent is not ready.
+        for ($attempt = 1; ; $attempt++) {
+            $result = @(& {
+                    $PSNativeCommandUseErrorActionPreference = $false # An exit code would stop the script.
+                    pac copilot publish --environment $url --bot $agent | ForEach-Object { Write-Host $_; $_ }
+                })
+            $refused = -not ($result -cmatch '\b(Succeeded|Finished|Failed|FinishedWithErrors) \[')
+            if (-not $refused -or $attempt -eq 5) { break }
+            Write-Host "Publishing $agent was refused. The next attempt is in 30 seconds."
+            Start-Sleep -Seconds 30
         }
-        if (-not (@($result) -match '^\s*Success\s*$')) {
-            $why = (@($result) -match '^\s*Error:' -join ' ').Trim()
+        if (-not ($result -cmatch '\b(Succeeded|Finished) \[')) {
+            $why = ($result -match '^\s*Error:' -join ' ').Trim()
             $problems.Add("Agent $agent is not published in $($target.name). $($why ? $why : 'Publish it in Copilot Studio to see why.')")
         }
     }
