@@ -27,8 +27,17 @@ if (-not $refreshToken) { throw 'Microsoft Entra did not give a new sign-in. The
 
 # Azure DevOps replaces the whole group, so send back everything it had. It keeps a secret that has no value here.
 $group.variables.agentTestRefreshToken = @{ isSecret = $true; value = $refreshToken }
-$body = $group | Select-Object name, description, type, variables, variableGroupProjectReferences | ConvertTo-Json -Depth 10
+$body = $group | Select-Object name, description, type, variables, @{
+    # It refuses a project without the name of the group, and does not always give that name, or any project, itself.
+    Name = 'variableGroupProjectReferences'; Expression = {
+        $projects = @($group.variableGroupProjectReferences | Where-Object { $_.projectReference.id })
+        if (-not $projects) { $projects = @(@{ projectReference = @{ id = $env:SYSTEM_TEAMPROJECTID } }) }
+        , @($projects | ForEach-Object {
+                @{ name = $_.name ? $_.name : $group.name; description = "$($_.description ?? $group.description)"; projectReference = @{ id = $_.projectReference.id } }
+            })
+    }
+} | ConvertTo-Json -Depth 10
 try {
     $null = Invoke-RestMethod "$collection/_apis/distributedtask/variablegroups/$($group.id)?api-version=7.1" -Method Put -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
-} catch { throw "The pipeline cannot save the new sign-in: $_`nThe old one is still in the variable group. The build service needs the role Administrator on agent-tests. $help" }
+} catch { throw "The pipeline cannot save the new sign-in: $_`nThe old one is still in the variable group. If this is about permissions, give the build service the role Administrator on agent-tests. $help" }
 Write-Host "The test account stays signed in until $([datetime]::UtcNow.AddDays(90).ToString('d MMMM yyyy', [cultureinfo]::InvariantCulture)), unless its password changes or somebody ends its sessions."

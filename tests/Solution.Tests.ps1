@@ -667,6 +667,21 @@ Describe 'Solutions' {
             $log | Should -Not -BeLike '*refresh-token*'
         }
 
+        It 'names the project and the group when Azure DevOps gives <Name>' -ForEach @(
+            @{ Name = 'no projects'; References = $null; Expected = 'project' }
+            @{ Name = 'an empty list of projects'; References = @(); Expected = 'project' }
+            @{ Name = 'projects without names'; References = @(@{ projectReference = @{ id = 'project'; name = '' } }, @{ name = ''; projectReference = @{ id = 'second-project' } }); Expected = 'project second-project' }
+        ) {
+            $group.variableGroupProjectReferences = $References
+            & "$scripts/Update-AgentTestSignIn.ps1" 6>$null
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                if ($Method -ne 'Put') { return $false }
+                $sent = ($Body | ConvertFrom-Json -NoEnumerate).variableGroupProjectReferences
+                $sent -is [array] -and $sent.projectReference.id -join ' ' -eq $Expected -and @($sent.name | Where-Object { $_ -ne 'agent-tests' }).Count -eq 0 -and
+                -not ($sent.projectReference | Where-Object { $_.psobject.Properties.Name -contains 'name' })
+            }
+        }
+
         It 'saves nothing when <Name>' -ForEach @(
             @{ Name = 'the pipeline cannot see the group'; Change = { $script:group = $null }; Expected = 'The pipeline does not see the variable group agent-tests.*' }
             @{ Name = 'the group is linked to a Key Vault'; Change = { $group.type = 'AzureKeyVault' }; Expected = '*linked to a Key Vault*' }
