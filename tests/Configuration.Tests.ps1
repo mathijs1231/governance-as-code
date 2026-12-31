@@ -284,6 +284,19 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '' }
         }
         @{
+            Name = 'a shared test set that does not exist'; Expected = "x solutions/HelpdeskAgent/solution.yaml: src/ has 0 test sets with the name 'Red teaming'*"
+            Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`nsharedTests: [{ testSet: Red teaming }]" }
+        }
+        @{
+            Name = 'an agent that goes to PROD without the shared tests'; Expected = "x solutions/HelpdeskAgent/solution.yaml: con_helpdesk needs a test environment, because every agent has to pass 'Red teaming'*"
+            Change = {
+                "environments: { dev: dev, prod: prod }`nsharedTests: [{ testSet: Red teaming }]" | Set-Content solutions/HelpdeskAgent/solution.yaml
+                $folder = New-Item solutions/HelpdeskAgent/src/botcomponents/mspva_1 -ItemType Directory
+                '<botcomponent schemaname="mspva_1"><componenttype>19</componenttype><name>Red teaming</name><parentbotid><schemaname>con_helpdesk</schemaname></parentbotid></botcomponent>' |
+                    Set-Content "$folder/botcomponent.xml"
+            }
+        }
+        @{
             Name = 'solution settings that are not valid JSON'; Expected = 'x solutions/HelpdeskAgent/settings/prod.json: not valid JSON*'
             Change = { Set-Content solutions/HelpdeskAgent/settings/prod.json '{ "EnvironmentVariables": [' }
         }

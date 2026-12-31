@@ -90,7 +90,7 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 |---|---|---|
 | Export, unpack and open a pull request | `Export-Solution.ps1` in `export-solutions` | Publishes customizations and reads, in DEV |
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |
-| Pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
+| Add the test sets for every agent, pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
 | Import, publish agents and check the result | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
 | Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Test stage | Starts tests in Copilot Studio as the test account, in TEST |

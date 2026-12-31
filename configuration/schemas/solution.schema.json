@@ -41,6 +41,25 @@
           }
         }
       }
+    },
+    "sharedTests": {
+      "description": "Test sets of an agent in this solution that deploy-solutions adds to every agent in every solution, and runs in TEST. A test set with the same name that an agent already has is replaced.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["testSet"],
+        "properties": {
+          "testSet": { "description": "Name of the test set on the Evaluation page of the agent.", "type": "string", "minLength": 1 },
+          "passRate": { "description": "Percentage of the test cases that has to pass. Default: 100.", "type": "integer", "minimum": 1, "maximum": 100 },
+          "exclude": {
+            "description": "Schema names of agents that do not get the test set, such as one that Copilot Studio cannot test.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
     }
   },
   "$defs": {

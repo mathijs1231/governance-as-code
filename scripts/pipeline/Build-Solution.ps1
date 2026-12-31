@@ -9,6 +9,7 @@
       solutions.json        the solutions in the order to import them, with their environments and what to check after the import
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
     first stage where one is missing, with a warning for each. Sets the output variables test, acc and prod to true or false.
+    Adds the test sets in sharedTests of any solution.yaml to every agent, and lets Test-Agent.ps1 run them.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository. For 'changed' it needs the last two commits.
 .PARAMETER Solution
@@ -31,6 +32,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
+. (Join-Path $PSScriptRoot '../configuration/TestSet.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
 $output = (New-Item $OutputDirectory -ItemType Directory -Force).FullName
 
@@ -62,6 +64,15 @@ $ordered = @(while ($remaining.Count) {
         $next
     })
 
+# --- Test sets for every agent ---------------------------------------------------------------------------------------
+$sharedTests = @(foreach ($file in Get-ChildItem "$root/solutions/*/solution.yaml") {
+        foreach ($test in (Get-Content $file -Raw | ConvertFrom-Yaml).sharedTests | Where-Object { $_ }) {
+            $set = @(Get-TestSet "$($file.Directory)/src" | Where-Object Name -EQ $test.testSet)
+            if ($set.Count -ne 1) { throw "solutions/$($file.Directory.Name) has $($set.Count) test sets with the name '$($test.testSet)', instead of one." }
+            @{ Owner = $file.Directory.Name; TestSet = $set[0]; PassRate = $test.passRate; Exclude = $test.exclude }
+        }
+    })
+
 # --- Build -----------------------------------------------------------------------------------------------------------
 $environmentFiles = Read-EnvironmentFile $root
 $allStages = 'test', 'acc', 'prod'
@@ -76,6 +87,18 @@ $built = @(foreach ($name in $ordered) {
         $version = [version]$xml.ImportExportXml.SolutionManifest.Version
         $xml.ImportExportXml.SolutionManifest.Version = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, [Math]::Max(0, $version.Build), $env:BUILD_BUILDID
         $xml.Save($manifest)
+
+        $agents = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
+        $tests = @($definitions[$name].agentTests | Where-Object { $_ })
+        foreach ($shared in $sharedTests) {
+            foreach ($agent in $agents | Where-Object { $_ -notin $shared.Exclude }) {
+                $set = $shared.TestSet
+                if ($name -ne $shared.Owner -or $agent -ne $set.Agent) { Copy-TestSet $set $agent "$folder/src" }
+                # The solution can only choose who asks the questions.
+                $own = $tests | Where-Object { $_.agent -eq $agent -and $_.testSet -eq $set.Name }
+                $tests = @($tests | Where-Object { $_ -notin $own }) + @{ agent = $agent; testSet = $set.Name; passRate = $shared.PassRate; connectionId = $own.connectionId }
+            }
+        }
         pac solution pack --zipfile "$output/$name.zip" --folder "$folder/src" --packagetype Managed | Write-Host
 
         $generated = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).json"
@@ -111,10 +134,10 @@ $built = @(foreach ($name in $ordered) {
             name                 = $name
             version              = $xml.ImportExportXml.SolutionManifest.Version
             source               = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
-            agents               = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
+            agents               = $agents
             flows                = @($flows)
             connectionReferences = @($required.ConnectionReferences | ForEach-Object LogicalName)
-            agentTests           = @($definitions[$name].agentTests | Where-Object { $_ })
+            agentTests           = $tests
             environments         = $environments
         }
     })

@@ -205,6 +205,38 @@ like for an export. The pipeline refuses production, because a question can make
 For a new agent, the first run stops at the tests, because nobody can share an agent that is not in TEST yet. Share it with the test
 account and choose **Rerun failed jobs**.
 
+### Give every agent the same test set
+
+Some questions are for every agent, such as a red teaming set that tries to get harmful answers. Keep such a test set in one agent,
+and let `deploy-solutions` add it to all others. A maker then cannot forget it, change it or ask for a lower pass rate.
+
+1. Make an agent in DEV that only holds the shared test sets, put it in a solution of its own and add the test sets there.
+2. Export that solution with `export-solutions`. It does not have to go to TEST itself.
+3. Add this to its `solution.yaml`:
+
+   ```yaml
+   environments:
+     dev: dev
+   sharedTests:
+     - testSet: Red teaming
+       passRate: 95
+       exclude: [con_voice] # agents that do not get it
+   ```
+
+From then on, each release of another solution adds the test set to its agents, runs it in TEST, and only goes on to ACC when enough
+answers pass. A test set with the same name that an agent already has is replaced. After a change, export the solution again: every
+agent gets the new version with its own next release.
+
+- **Pick a test method that fits.** [Content
+  safety](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-overview#content-safety) checks for harmful
+  content. **Answer quality** can fail an agent that rightly refuses to answer. Use **Custom** for that.
+- **Decide who may change it.** [Add
+  reviewers](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#automatically-include-code-reviewers) for the folder of
+  this solution in the branch policy, because `exclude` and `passRate` are there too.
+- **It costs credits for each agent.** A set of 60 questions asks 60 questions to every agent in the release.
+- **It goes along to ACC and PROD**, because all stages get the same file. Nothing runs there, and only makers of the agent see it.
+- **Agents that do not go through `deploy-solutions`** do not get it.
+
 ### Good to know
 
 - **When the test set is not in TEST** after the deployment, the run says which ones are. In DEV, open the solution, select the

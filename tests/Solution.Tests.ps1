@@ -94,6 +94,19 @@ Describe 'Solutions' {
             if ($Definition) { $Definition | Set-Content "$Client/solutions/$Name/solution.yaml" }
         }
 
+        # Adds a test set to an agent, in the form in which Copilot Studio exports it. The first question becomes the ID.
+        function Add-TestSet {
+            param([string] $Source, [string] $Agent, [string] $Name, [string[]] $Question)
+
+            foreach ($item in @($Name) + $Question) {
+                $folder = New-Item "$Source/botcomponents/mspva_$Agent-$($Question[0])-$item" -ItemType Directory
+                $parent = $item -eq $Name ? '' : "<parentbotcomponentid><schemaname>mspva_$Agent-$($Question[0])-$Name</schemaname></parentbotcomponentid>"
+                "<botcomponent schemaname=`"$($folder.Name)`"><componenttype>19</componenttype><name>$item</name>$parent<parentbotid><schemaname>$Agent</schemaname></parentbotid></botcomponent>" |
+                    Set-Content "$folder/botcomponent.xml"
+                ($item -eq $Name ? 'kind: EvaluationSet' : "kind: EvaluationData`nrows:`n  - input: $item") | Set-Content "$folder/data"
+            }
+        }
+
         function Edit-Json {
             param([string] $Path, [scriptblock] $Change)
 
@@ -299,6 +312,10 @@ Describe 'Solutions' {
                 Change = { Remove-Item "$client/solutions/HelpdeskAgent/settings/test.json" }
             }
             @{
+                Name = 'a shared test set does not exist'; Solution = 'HelpdeskAgent'; Expected = "solutions/Central has 0 test sets with the name 'Red teaming'*"
+                Change = { Add-Solution $client Central "environments: { dev: dev }`nsharedTests: [{ testSet: Red teaming }]" }
+            }
+            @{
                 Name = 'solutions depend on each other'; Solution = 'One', 'Two'; Expected = '*in a circle: One, Two*'
                 Change = {
                     Add-Solution $client One "environments: { dev: dev }`ndependsOn: [Two]"
@@ -308,6 +325,49 @@ Describe 'Solutions' {
         ) {
             & $Change
             { Invoke-Build @{ Solution = $Solution } } | Should -Throw $Expected
+        }
+
+        It 'gives every agent the shared test sets, and lets Test-Agent.ps1 run them' {
+            Add-Solution $client Central "environments: { dev: dev }`nsharedTests: [{ testSet: Red teaming, passRate: 95, exclude: [con_voice] }]"
+            Rename-Item "$client/solutions/Central/src/bots/con_helpdesk" con_central
+            Add-TestSet "$client/solutions/Central/src" con_central 'Red teaming' 'Question 1', 'Question 2'
+            Add-TestSet "$client/solutions/Central/src" con_central 'Other' 'Question 3'
+            # The maker has an older copy, and asks for less.
+            $source = "$client/solutions/HelpdeskAgent/src"
+            Add-TestSet $source con_helpdesk 'Red teaming' 'Easy question'
+            Add-TestSet $source con_helpdesk 'Release check' 'Own question'
+            $null = New-Item "$source/bots/con_voice" -ItemType Directory
+            Add-Content "$client/solutions/HelpdeskAgent/solution.yaml" "`n  - { agent: con_helpdesk, testSet: Red teaming, passRate: 1, connectionId: connection-of-a-test-user }"
+
+            $null = Invoke-Build @{ Solution = 'HelpdeskAgent' }
+            $solution = Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json
+            $solution.agentTests.testSet | Should -Be 'Release check', 'Red teaming'
+            $solution.agentTests[1].agent | Should -Be 'con_helpdesk'
+            $solution.agentTests[1].passRate | Should -Be 95
+            $solution.agentTests[1].connectionId | Should -Be 'connection-of-a-test-user'
+
+            . "$root/scripts/configuration/TestSet.ps1"
+            $sets = Get-TestSet $source | Sort-Object Name
+            $sets.Name | Should -Be 'Red teaming', 'Release check'
+            $sets.Agent | Should -Be 'con_helpdesk', 'con_helpdesk'
+            $sets[0].Components.Name | Should -Be 'Red teaming', 'Question 1', 'Question 2'
+            foreach ($component in $sets[0].Components) {
+                $component.Id | Should -Match '^mspva_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                Split-Path $component.Folder -Leaf | Should -Be $component.Id
+            }
+            Get-Content "$($sets[0].Components[2].Folder)/data" | Should -Contain '  - input: Question 2'
+
+            # The next release updates the same test set.
+            $null = Invoke-Build @{ Solution = 'HelpdeskAgent' }
+            (Get-TestSet $source | Where-Object Name -EQ 'Red teaming').Components.Id | Should -Be $sets[0].Components.Id
+        }
+
+        It 'lets the agent that has the shared test set keep it' {
+            "environments: { dev: dev, test: test }`nsharedTests: [{ testSet: Red teaming }]" | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            Add-TestSet "$client/solutions/HelpdeskAgent/src" con_helpdesk 'Red teaming' 'Question 1'
+            $null = Invoke-Build @{ Solution = 'HelpdeskAgent' }
+            (Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json).agentTests.testSet | Should -Be 'Red teaming'
+            "$client/solutions/HelpdeskAgent/src/botcomponents/mspva_con_helpdesk-Question 1-Red teaming" | Should -Exist
         }
 
         It 'refuses another branch than main' {

@@ -25,6 +25,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../configuration/Connector.ps1')
 . (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
+. (Join-Path $PSScriptRoot '../configuration/TestSet.ps1')
 $repository = (Resolve-Path $ConfigurationRoot).Path
 $schemas = (Resolve-Path (Join-Path $PSScriptRoot '../../configuration/schemas')).Path
 $problems = [System.Collections.Generic.List[string]]::new()
@@ -387,6 +388,16 @@ foreach ($name in $solutions.Keys) {
     foreach ($test in $solutions[$name].agentTests | Where-Object { $_ }) {
         if (-not (Test-Path (Join-Path $repository "solutions/$name/src/bots/$($test.agent)"))) { $problems.Add("${file}: agentTests has agent '$($test.agent)', which is not in src/bots/.") }
         if (-not $solutions[$name].environments.test) { $problems.Add("${file}: agentTests needs a test environment, because the tests run there.") }
+    }
+    foreach ($test in $solutions[$name].sharedTests | Where-Object { $_ }) {
+        $count = @(Get-TestSet (Join-Path $repository "solutions/$name/src") | Where-Object Name -EQ $test.testSet).Count
+        if ($count -ne 1) { $problems.Add("${file}: src/ has $count test sets with the name '$($test.testSet)', instead of one.") }
+        # Without TEST, an agent would go to production without the test.
+        foreach ($other in $solutions.Keys | Where-Object { -not $solutions[$_].environments.test -and ($solutions[$_].environments.acc -or $solutions[$_].environments.prod) }) {
+            Get-ChildItem (Join-Path $repository "solutions/$other/src/bots") -Directory -ErrorAction Ignore | Where-Object Name -NotIn $test.exclude | ForEach-Object {
+                $problems.Add("solutions/$other/solution.yaml: $($_.Name) needs a test environment, because every agent has to pass '$($test.testSet)'.")
+            }
+        }
     }
     foreach ($stage in $solutions[$name].environments.Keys) {
         $target = $solutions[$name].environments[$stage]
