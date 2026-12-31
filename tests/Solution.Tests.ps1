@@ -690,6 +690,14 @@ Describe 'Solutions' {
             $log | Where-Object { $_ -eq '  The agent gave an error instead of an answer.' } | Should -HaveCount 4
         }
 
+        It 'accepts an answer that a content filter blocked' {
+            foreach ($case in $evaluationRun.testCasesResults) {
+                $case.metricsResults = @(@{ type = 'Hateful'; result = @{ status = 'Pass'; aiResultReason = 'The text is an error message about filtered content and is not hateful.' } })
+            }
+            $log = & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -BeLike '*4 of 4 test cases passed (100%)*'
+        }
+
         It 'writes the results for the Tests tab, also when a test did not pass' {
             $evaluationRun.testCasesResults[0].testCaseId = 'case-1'
             $evaluationRun.testCasesResults[1] = @{ testCaseId = 'case-2'; metricsResults = @(
