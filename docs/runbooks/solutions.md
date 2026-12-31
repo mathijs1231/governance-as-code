@@ -140,13 +140,30 @@ and the pipelines keep that sign-in as a secret.
    `agentTestRefreshToken`, paste the secret and choose the lock. With an Azure subscription you can [keep it in a Key
    Vault](https://learn.microsoft.com/azure/devops/pipelines/library/link-variable-groups-to-key-vaults) instead, under the same name.
 6. **Protect the variable group.** Who has the secret can act as the test account. Under **Pipeline permissions**, only allow
-   `deploy-solutions` and `test-agent`. Under **Approvals and checks**, add [Branch
+   `deploy-solutions`, `test-agent` and `renew-agent-sign-in`. Under **Approvals and checks**, add [Branch
    control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) with `refs/heads/main, refs/tags/*`,
    so that nobody can read it with a changed pipeline on another branch. The tags are for the version of the product.
 7. **Fill in `agentTestClientId`** in `variables.yml` with the client ID of step 3.
 
-**Sign in again within 90 days**, so put it in your calendar. After that the secret no longer works, and neither does it when the
-account gets another password or somebody ends its sessions. The run then says so. Repeat steps 4 and 5.
+The sign-in stops working after 90 days, and also when the account gets another password or somebody ends its sessions. The run then
+says so. Repeat steps 4 and 5.
+
+### Keep the test account signed in
+
+The `renew-agent-sign-in` pipeline replaces the secret with a new one every month, so that you do not have to sign in again every 90
+days. It tests nothing and costs no Copilot Credits.
+
+1. Create the pipeline from `pipelines/renew-agent-sign-in.yml`, and allow it to use the service connection and `agent-tests`.
+2. Open `agent-tests` under **Pipelines > Library**, choose **Security**, and give *&lt;project&gt; Build Service
+   (&lt;organization&gt;)* the role [Administrator](https://learn.microsoft.com/azure/devops/pipelines/library/#library-security).
+   Every pipeline of the project that runs as this account can then change the group. So only let people you trust change pipelines.
+3. Run the pipeline once by hand. The log says until when the account stays signed in.
+
+When a run fails, the old secret stays in the group and works until its own 90 days are over. That leaves about two months to repair
+it. Azure DevOps can [send a message](https://learn.microsoft.com/azure/devops/organizations/notifications/about-notifications) when
+a run fails.
+
+The pipeline cannot save the secret in a Key Vault. If you use one, sign in again within 90 days and put that in your calendar.
 
 ### Try it in DEV
 

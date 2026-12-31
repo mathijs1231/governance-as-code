@@ -1,0 +1,34 @@
+#Requires -Version 7.6
+<#
+.SYNOPSIS
+    Replaces the sign-in of the account that tests agents with a new one, in the variable group agent-tests.
+.DESCRIPTION
+    A sign-in stops working after 90 days. Microsoft Entra gives a new one every time it is used, so a run every month keeps the
+    account signed in. When a run fails, the old sign-in stays in the variable group.
+    Saves it with the access token of the pipeline run. For that, the build service needs the role Administrator on the group.
+#>
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot 'AgentTestSignIn.ps1')
+$help = "See 'Keep the test account signed in' in docs/runbooks/solutions.md."
+
+$collection = "$env:SYSTEM_COLLECTIONURI".TrimEnd('/')
+$headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+$group = @((Invoke-RestMethod "$collection/$env:SYSTEM_TEAMPROJECTID/_apis/distributedtask/variablegroups?groupName=agent-tests&api-version=7.1" -Headers $headers).value)
+if ($group.Count -ne 1) { throw "The pipeline does not see the variable group agent-tests. $help" }
+$group = $group[0]
+if ($group.type -eq 'AzureKeyVault') { throw 'The variable group agent-tests is linked to a Key Vault. This pipeline can only save the sign-in in the group itself.' }
+
+$refreshToken = (Get-AgentTestSignIn).refresh_token
+if (-not $refreshToken) { throw 'Microsoft Entra did not give a new sign-in. The old one is still in the variable group.' }
+
+# Azure DevOps replaces the whole group, so send back everything it had. It keeps a secret that has no value here.
+$group.variables.agentTestRefreshToken = @{ isSecret = $true; value = $refreshToken }
+$body = $group | Select-Object name, description, type, variables, variableGroupProjectReferences | ConvertTo-Json -Depth 10
+try {
+    $null = Invoke-RestMethod "$collection/_apis/distributedtask/variablegroups/$($group.id)?api-version=7.1" -Method Put -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $body
+} catch { throw "The pipeline cannot save the new sign-in: $_`nThe old one is still in the variable group. The build service needs the role Administrator on agent-tests. $help" }
+Write-Host "The test account stays signed in until $([datetime]::UtcNow.AddDays(90).ToString('d MMMM yyyy', [cultureinfo]::InvariantCulture)), unless its password changes or somebody ends its sessions."

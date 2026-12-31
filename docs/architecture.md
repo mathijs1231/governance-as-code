@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, eight short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, nine short pipelines, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
 
@@ -95,6 +95,7 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 | Import, publish agents and check the result | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
 | Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Test stage | Starts tests in Copilot Studio as the test account, in TEST |
 | Test one agent by hand | `Test-Agent.ps1` in `test-agent` | Starts a test in Copilot Studio as the test account, not in production |
+| Keep the test account signed in | `Update-AgentTestSignIn.ps1` in `renew-agent-sign-in`, every month | Only signs in |
 
 The scripts use the [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) and not
 the Power Platform Build Tools, Microsoft's tasks for Azure DevOps. The CLI can use the service connection that is already
@@ -118,8 +119,8 @@ identity signs in to Power Platform and Microsoft Entra, imports the solutions, 
 is kept there. PROD can have [another service connection](runbooks/solutions.md#a-separate-identity-for-prod) for solutions.
 
 Testing agents is the exception, because Copilot Studio only lets a signed-in user do that. A client who wants those tests keeps
-[the sign-in of a test account](runbooks/solutions.md#test-the-agents) as a secret in Azure DevOps. Only the Test stage and
-`test-agent` get it.
+[the sign-in of a test account](runbooks/solutions.md#test-the-agents) as a secret in Azure DevOps. Only the Test stage,
+`test-agent` and `renew-agent-sign-in` get it.
 
 ## State
 

@@ -633,6 +633,67 @@ Describe 'Solutions' {
         }
     }
 
+    Context 'Update-AgentTestSignIn.ps1' {
+        BeforeEach {
+            $env:AGENT_TEST_CLIENT_ID = 'test-app-id'
+            $env:AGENT_TEST_REFRESH_TOKEN = 'old-refresh-token'
+            $script:signIn = @{ access_token = 'access'; refresh_token = 'new-refresh-token' }
+            $script:group = [pscustomobject]@{
+                id = 5; name = 'agent-tests'; type = 'Vsts'; description = 'For the tests'; createdBy = 'somebody'
+                variables = [pscustomobject]@{ agentTestRefreshToken = @{ isSecret = $true; value = $null }; other = @{ value = 'stays' }; otherSecret = @{ isSecret = $true; value = $null } }
+                variableGroupProjectReferences = @(@{ name = 'agent-tests'; projectReference = @{ id = 'project' } }, @{ name = 'agent-tests'; projectReference = @{ id = 'second-project' } })
+            }
+            Mock Invoke-RestMethod { $signIn } -ParameterFilter {
+                $Uri -eq 'https://login.microsoftonline.com/azure-token/oauth2/v2.0/token' -and $Body.client_id -eq 'test-app-id' -and
+                $Body.refresh_token -eq 'old-refresh-token' -and $Body.scope -eq 'https://api.powerplatform.com/.default offline_access'
+            }
+            Mock Invoke-RestMethod { @{ value = @($group | Where-Object { $_ }) } } -ParameterFilter {
+                $Uri -eq 'https://dev.azure.com/contoso/project/_apis/distributedtask/variablegroups?groupName=agent-tests&api-version=7.1' -and $Headers.Authorization -eq 'Bearer token'
+            }
+            Mock Invoke-RestMethod {} -ParameterFilter { $Method -eq 'Put' }
+        }
+
+        It 'saves the new sign-in and keeps everything else in the group' {
+            $log = & "$scripts/Update-AgentTestSignIn.ps1" 6>&1 | ForEach-Object { "$_" }
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                if ($Method -ne 'Put') { return $false }
+                $sent = $Body | ConvertFrom-Json
+                $Uri -eq 'https://dev.azure.com/contoso/_apis/distributedtask/variablegroups/5?api-version=7.1' -and $Headers.Authorization -eq 'Bearer token' -and
+                $sent.variables.agentTestRefreshToken.value -eq 'new-refresh-token' -and $sent.variables.agentTestRefreshToken.isSecret -and
+                $sent.variables.other.value -eq 'stays' -and $sent.variables.otherSecret.isSecret -and $sent.description -eq 'For the tests' -and
+                $sent.type -eq 'Vsts' -and @($sent.variableGroupProjectReferences.projectReference.id) -join ' ' -eq 'project second-project'
+            }
+            $log | Should -BeLike 'The test account stays signed in until *'
+            $log | Should -Not -BeLike '*refresh-token*'
+        }
+
+        It 'saves nothing when <Name>' -ForEach @(
+            @{ Name = 'the pipeline cannot see the group'; Change = { $script:group = $null }; Expected = 'The pipeline does not see the variable group agent-tests.*' }
+            @{ Name = 'the group is linked to a Key Vault'; Change = { $group.type = 'AzureKeyVault' }; Expected = '*linked to a Key Vault*' }
+            @{ Name = 'there is no test account'; Change = { $env:AGENT_TEST_CLIENT_ID = '' }; Expected = '*Fill in agentTestClientId in variables.yml*' }
+            @{ Name = 'Entra gives no new sign-in'; Change = { $signIn.Remove('refresh_token') }; Expected = 'Microsoft Entra did not give a new sign-in*' }
+            @{
+                Name = 'the old sign-in has ended'; Expected = 'The pipeline cannot sign in as the test account: *Run New-AgentTestSignIn.ps1 again*'
+                Change = { Mock Invoke-RestMethod { throw 'AADSTS700082: The refresh token has expired' } -ParameterFilter { "$Uri" -like 'https://login.microsoftonline.com/*' } }
+            }
+        ) {
+            . $Change
+            { & "$scripts/Update-AgentTestSignIn.ps1" 6>$null } | Should -Throw $Expected
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -eq 'Put' }
+        }
+
+        It 'explains which role is missing when it cannot save' {
+            Mock Invoke-RestMethod { throw 'You do not have permissions' } -ParameterFilter { $Method -eq 'Put' }
+            { & "$scripts/Update-AgentTestSignIn.ps1" 6>$null } | Should -Throw 'The pipeline cannot save the new sign-in: *Administrator on agent-tests*'
+        }
+
+        It 'runs every month, also when nothing changed' {
+            $schedule = (Get-Content "$root/client-template/pipelines/renew-agent-sign-in.yml" -Raw | ConvertFrom-Yaml)['schedules'][0]
+            $schedule['cron'] | Should -Be '0 6 1 * *'
+            $schedule['always'] | Should -BeTrue
+        }
+    }
+
     Context 'New-AgentTestSignIn.ps1' {
         BeforeAll {
             $script:signIn = @{ TenantId = 'contoso.onmicrosoft.com'; ClientId = '11111111-2222-3333-4444-555555555555' }

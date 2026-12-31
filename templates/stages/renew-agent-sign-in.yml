@@ -1,0 +1,30 @@
+# Replaces the sign-in of the account that tests agents with a new one, before it ends. Tests nothing.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: agentTestClientId
+    type: string
+
+stages:
+  - stage: RenewAgentSignIn
+    jobs:
+      - job: RenewAgentSignIn
+        ${{ if ne(parameters.agentTestClientId, '') }}:
+          variables:
+            - group: agent-tests # with the secret agentTestRefreshToken
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: product
+            path: s/product
+          - task: AzureCLI@2
+            displayName: Renew the sign-in
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: scriptPath
+              scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Update-AgentTestSignIn.ps1
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
+              AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)

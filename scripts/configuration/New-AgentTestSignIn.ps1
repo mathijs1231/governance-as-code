@@ -77,4 +77,4 @@ $claims = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($cl
 Set-Clipboard $tokens.refresh_token
 Write-Host "Signed in as $($claims.preferred_username). Is that not the test account? Then run this again."
 Write-Host 'The secret is on the clipboard. Paste it in Azure DevOps, in agentTestRefreshToken of the variable group agent-tests, and then copy something else.'
-Write-Host "Run this again before $([datetime]::Today.AddDays(85).ToString('d MMMM yyyy', [cultureinfo]::InvariantCulture)), because the sign-in ends after 90 days."
+Write-Host "Run this again before $([datetime]::Today.AddDays(85).ToString('d MMMM yyyy', [cultureinfo]::InvariantCulture)), because the sign-in ends after 90 days. That is not needed when the pipeline renew-agent-sign-in renews it."
