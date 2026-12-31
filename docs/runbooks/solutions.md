@@ -304,6 +304,8 @@ new version with its own next release.
 - **When the test set is not there** after the deployment, the run says which ones are. In DEV, open the solution, select the
   agent, choose **Advanced** > **Add required objects**, and export again.
 - **Rerun failed jobs** runs the tests again, and that costs Copilot Credits again. All tests together can take 45 minutes.
+- **The tests use the draft of the agent**, also after a deployment. That is the version from the solution. In a trial, the
+  published version of an agent that signs its users in answered every question with `SystemError`, because nobody was signed in.
 - **The agent does not know who asks.** An agent that reads SharePoint or uses other connections then gives other answers than
   a user gets. To test as a user, sign in to Power Automate as the test account, make a Copilot Studio connection in the environment of the tests, and add [its
   ID](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-automate-tools#find-the-copilot-studio-connection-id)

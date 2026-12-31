@@ -5,7 +5,7 @@
 .DESCRIPTION
     Runs from Azure Pipelines in two ways:
       deploy-solutions   after Deploy-Solution.ps1, for the solutions with agentTests in their solution.yaml: in EVAL, or in TEST
-                         for a solution without EVAL. Tests the published version, which is the one that users get.
+                         for a solution without EVAL. Tests the draft, which is what was just imported.
       test-agent         by hand, for one agent in any environment except production. Without the name of a test set it only
                          lists the test sets, which is free and shows whether the test account has access.
     Every test costs Copilot Credits.
@@ -80,9 +80,11 @@ if ($PackageDirectory) {
     $requests = @(foreach ($solution in Get-Content "$PackageDirectory/solutions.json" -Raw | ConvertFrom-Json) {
             if ($solution.testStage -ne $Stage) { continue }
             foreach ($test in $solution.agentTests | Where-Object { $_ }) {
+                # Not the published version. An agent that signs its users in answered every question there with a system error,
+                # because nobody is signed in. The draft is the same here: the solution is managed and was published a moment ago.
                 @{
                     Target = $solution.environments.$Stage; Agent = $test.agent; TestSet = $test.testSet; PassRate = $test.passRate ?? 100
-                    Connection = $test.connectionId; Published = $true; RunName = "$($solution.version) from deploy-solutions"
+                    Connection = $test.connectionId; Published = $false; RunName = "$($solution.version) from deploy-solutions"
                 }
             }
         })

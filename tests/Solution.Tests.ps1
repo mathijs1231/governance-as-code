@@ -655,13 +655,13 @@ Describe 'Solutions' {
             } -ParameterFilter { "$Uri" -like 'https://api.powerplatform.com/*' }
         }
 
-        It 'tests the published agent, waits for the result and passes when enough answers are good' {
+        It 'tests the imported agent, waits for the result and passes when enough answers are good' {
             $log = & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
             $log[-1] | Should -Be 'con_helpdesk, Release check: 3 of 4 test cases passed (75%), and 75% is needed. State: Completed.'
             $log | Where-Object { $_ -like 'FAILED*' } | Should -HaveCount 1
             $log | Where-Object { $_ -like '  *' } | Should -Be '  CompareMeaning Fail: Not what was expected #vso[task.complete]'
             $started | Should -HaveCount 1
-            $started[0].runOnPublishedBot | Should -BeTrue
+            $started[0].runOnPublishedBot | Should -BeFalse
             $started[0].psobject.Properties.Name | Should -Not -Contain 'mcsConnectionId'
             Should -Invoke Start-Sleep -Times 3 -Exactly
         }
