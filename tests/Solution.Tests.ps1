@@ -647,8 +647,13 @@ Describe 'Solutions' {
                 $Uri -eq 'https://login.microsoftonline.com/azure-token/oauth2/v2.0/token' -and $Body.client_id -eq 'test-app-id' -and
                 $Body.refresh_token -eq 'old-refresh-token' -and $Body.scope -eq 'https://api.powerplatform.com/.default offline_access'
             }
-            Mock Invoke-RestMethod { @{ value = @($group | Where-Object { $_ }) } } -ParameterFilter {
+            Mock Invoke-RestMethod { @{ value = @($group | Where-Object { $_ } | Select-Object id, name) } } -ParameterFilter {
                 $Uri -eq 'https://dev.azure.com/contoso/project/_apis/distributedtask/variablegroups?groupName=agent-tests&api-version=7.1' -and $Headers.Authorization -eq 'Bearer token'
+            }
+            # A mock sees the variables of the script first, and the script has its own $group.
+            $script:fullGroup = $group
+            Mock Invoke-RestMethod { $fullGroup } -ParameterFilter {
+                $Uri -eq 'https://dev.azure.com/contoso/project/_apis/distributedtask/variablegroups/5?api-version=7.1' -and $Headers.Authorization -eq 'Bearer token'
             }
             Mock Invoke-RestMethod {} -ParameterFilter { $Method -eq 'Put' }
         }
@@ -687,6 +692,10 @@ Describe 'Solutions' {
             @{ Name = 'the group is linked to a Key Vault'; Change = { $group.type = 'AzureKeyVault' }; Expected = '*linked to a Key Vault*' }
             @{ Name = 'there is no test account'; Change = { $env:AGENT_TEST_CLIENT_ID = '' }; Expected = '*Fill in agentTestClientId in variables.yml*' }
             @{ Name = 'Entra gives no new sign-in'; Change = { $signIn.Remove('refresh_token') }; Expected = 'Microsoft Entra did not give a new sign-in*' }
+            @{
+                Name = 'Azure DevOps does not say which projects share the group'; Expected = 'The variable group agent-tests is shared*'
+                Change = { $group.variableGroupProjectReferences = $null; $group | Add-Member isShared $true }
+            }
             @{
                 Name = 'the old sign-in has ended'; Expected = 'The pipeline cannot sign in as the test account: *Run New-AgentTestSignIn.ps1 again*'
                 Change = { Mock Invoke-RestMethod { throw 'AADSTS700082: The refresh token has expired' } -ParameterFilter { "$Uri" -like 'https://login.microsoftonline.com/*' } }

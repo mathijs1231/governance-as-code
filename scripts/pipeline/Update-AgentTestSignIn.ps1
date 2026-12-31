@@ -17,9 +17,12 @@ $help = "See 'Keep the test account signed in' in docs/runbooks/solutions.md."
 
 $collection = "$env:SYSTEM_COLLECTIONURI".TrimEnd('/')
 $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
-$group = @((Invoke-RestMethod "$collection/$env:SYSTEM_TEAMPROJECTID/_apis/distributedtask/variablegroups?groupName=agent-tests&api-version=7.1" -Headers $headers).value)
+$groups = "$collection/$env:SYSTEM_TEAMPROJECTID/_apis/distributedtask/variablegroups"
+$group = @((Invoke-RestMethod "${groups}?groupName=agent-tests&api-version=7.1" -Headers $headers).value)
 if ($group.Count -ne 1) { throw "The pipeline does not see the variable group agent-tests. $help" }
-$group = $group[0]
+# The list can leave out the projects that share the group. Saving without them would end the sharing.
+$group = Invoke-RestMethod "$groups/$($group[0].id)?api-version=7.1" -Headers $headers
+if ($group.isShared -and -not $group.variableGroupProjectReferences) { throw 'The variable group agent-tests is shared, but Azure DevOps does not say with which projects. Use a group that only this project has.' }
 if ($group.type -eq 'AzureKeyVault') { throw 'The variable group agent-tests is linked to a Key Vault. This pipeline can only save the sign-in in the group itself.' }
 
 $refreshToken = (Get-AgentTestSignIn).refresh_token
