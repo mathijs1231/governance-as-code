@@ -128,6 +128,7 @@ Describe 'Solutions' {
         $global:checkerResult = @{}
         $global:publishResult = 'Success'
         $script:versionInTenant = @{}
+        $script:regionInTenant = @{ 'agents-dev' = 'europe'; 'finance-dev' = 'switzerland' }
         $script:flowsOn = @('aaaaaaaa-0000-0000-0000-000000000001')
         $script:connected = @('con_sharepoint_1')
         Mock Invoke-RestMethod { @{ pullRequestId = 12 } } -ParameterFilter { $Uri -like '*/pullrequests?*' }
@@ -135,7 +136,7 @@ Describe 'Solutions' {
             # Two pages, to check that both are read.
             $second = "$Uri" -like '*page=2'
             $names = $second ? @('agents-test', 'agents-acc', 'agents-prod') : @('agents-dev', 'finance-dev')
-            $page = @{ value = @($names | ForEach-Object { @{ name = "id-$_"; properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-$_"; instanceUrl = "https://$($_ -replace '^agents-').crm4.dynamics.com/" } } } }) }
+            $page = @{ value = @($names | ForEach-Object { @{ name = "id-$_"; location = $regionInTenant[$_]; properties = @{ linkedEnvironmentMetadata = @{ domainName = "contoso-$_"; instanceUrl = "https://$($_ -replace '^agents-').crm4.dynamics.com/" } } } }) }
             if (-not $second) { $page.nextLink = "$Uri&page=2" }
             [pscustomobject]$page
         } -ParameterFilter { "$Uri" -like 'https://api.bap.microsoft.com/*' }
@@ -419,12 +420,12 @@ Describe 'Solutions' {
             $log | Should -Not -BeLike '*isOutput=true*'
         }
 
-        It 'checks every solution in its own DEV environment and keeps the reports' {
+        It 'checks every solution in the region of its own DEV environment and keeps the reports' {
             & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null
             $calls = $pacCalls | Select-Object -Skip 1
             $calls | Should -HaveCount 2
-            $calls[0] | Should -BeLike 'solution check --environment https://finance-dev.crm4.dynamics.com --path *Ledger.zip *'
-            $calls[1] | Should -BeLike 'solution check --environment https://dev.crm4.dynamics.com --path *Shared.zip *'
+            $calls[0] | Should -BeLike 'solution check --environment https://finance-dev.crm4.dynamics.com --geo switzerland --path *Ledger.zip *'
+            $calls[1] | Should -BeLike 'solution check --environment https://dev.crm4.dynamics.com --geo europe --path *Shared.zip *'
             (Get-ChildItem $reports -Recurse -File).Name | Sort-Object | Should -Be 'Ledger.sarif', 'Shared.sarif'
         }
 
@@ -437,6 +438,12 @@ Describe 'Solutions' {
         It 'fails when the solution checker gives no result' {
             $checkerResult.Ledger = 'The analysis is still running.'
             { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw '*gave no result for Ledger*'
+        }
+
+        It 'does not send a solution anywhere when the region is unknown' {
+            $regionInTenant.Clear()
+            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw "The region of environment 'contoso-finance-dev' is unknown*"
+            $pacCalls | Should -HaveCount 1
         }
 
         It 'does not sign in when the pull request only removes solutions, and still has a report to publish' {

@@ -30,9 +30,17 @@ if (-not $solutions) {
 }
 $urls = & (Join-Path $PSScriptRoot 'Connect-PowerPlatform.ps1') -Domain $solutions.source.domain
 
+# Without a region, the CLI sends the solution to the checker service in the United States, whatever the environment is.
+. (Join-Path $PSScriptRoot 'PowerPlatformApi.ps1')
+$regions = @{}
+Get-Environment | Where-Object { $_.properties.linkedEnvironmentMetadata } |
+    ForEach-Object { $regions[$_.properties.linkedEnvironmentMetadata.domainName] = $_.location }
+
 $refused = @(foreach ($solution in $solutions) {
+        $region = $regions[$solution.source.domain]
+        if (-not $region) { throw "The region of environment '$($solution.source.domain)' is unknown, so $($solution.name) was not sent to the solution checker." }
         $report = (New-Item (Join-Path $ReportDirectory $solution.name) -ItemType Directory -Force).FullName
-        $log = pac solution check --environment $urls[$solution.source.domain] --path "$package/$($solution.name).zip" --outputDirectory $report |
+        $log = pac solution check --environment $urls[$solution.source.domain] --geo $region --path "$package/$($solution.name).zip" --outputDirectory $report |
             ForEach-Object { Write-Host $_; $_ }
         foreach ($file in Get-ChildItem $report -Filter *.zip) {
             Expand-Archive $file $report -Force
