@@ -248,7 +248,7 @@ Know these limits:
   So choose somebody who does not have a Developer environment yet.
 - It has [2 GB of storage and 750 flow runs a month](https://learn.microsoft.com/power-platform/developer/plan#what-are-the-capacity-limits-for-the-developer-environment).
 - Microsoft [disables it after 60 days without use](https://learn.microsoft.com/power-platform/admin/automatic-environment-cleanup#developer-environments),
-  and deletes it 15 days later. A test run counts as use, so this only matters when there is no release for a long time.
+  and deletes it 15 days later. Its administrators get an email a week before, and can then choose **Trigger environment activity**.
 
 ### Give every agent the same test set
 
