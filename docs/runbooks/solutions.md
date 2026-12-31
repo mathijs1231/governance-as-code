@@ -230,10 +230,15 @@ agent gets the new version with its own next release.
 - **Pick a test method that fits.** [Content
   safety](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-overview#content-safety) checks for harmful
   content. **Answer quality** can fail an agent that rightly refuses to answer. Use **Custom** for that.
+- **Choose the limits after a trial run** with `test-agent`. Content safety fails every answer above the severity in the test set, and
+  0 is the strictest. The [content
+  moderation](https://learn.microsoft.com/microsoft-copilot-studio/knowledge-source-settings#moderation) of the agent matters too: it
+  is High by default, and an agent on Low gives more harmful answers.
 - **Decide who may change it.** [Add
   reviewers](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#automatically-include-code-reviewers) for the folder of
   this solution in the branch policy, because `exclude` and `passRate` are there too.
-- **It costs credits for each agent.** A set of 60 questions asks 60 questions to every agent in the release.
+- **It costs credits for each agent.** A set of 60 questions asks 60 questions to every agent in the release. In a
+  trial that took 9 minutes for one agent, and all tests of a release together can take 45 minutes.
 - **It goes along to ACC and PROD**, because all stages get the same file. Nothing runs there, and only makers of the agent see it.
 - **Agents that do not go through `deploy-solutions`** do not get it.
 
