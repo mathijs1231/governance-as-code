@@ -32,8 +32,8 @@ simulated providers or without a sign-in:
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
 - **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
-  agent, a flow and settings. The sign-in, the export and the solution checker worked in a trial. Opening a pull
-  request with an export, the import, publishing an agent and the check after it have not run.
+  agent, a flow and settings. The sign-in, the export, the solution checker and the import worked in a trial. Publishing an agent
+  after the import was refused there. Opening a pull request with an export and the check after a deployment have not run.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
   Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`. The same test after a deployment has not

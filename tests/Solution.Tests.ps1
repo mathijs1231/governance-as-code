@@ -53,7 +53,11 @@ Describe 'Solutions' {
                     Compress-Archive "TestDrive:/$name.sarif" (Join-Path $option['--outputDirectory'] "$name.zip")
                     $global:checkerResult[$name] ?? @('Critical High Medium Low Informational', '       0    3     12   0             1')
                 }
-                'copilot publish' { '....'; "Published. $($option['--bot'])"; $global:publishResult }
+                'copilot publish' {
+                    '....'; "Published. $($option['--bot'])"; $global:publishResult
+                    # A real program with an exit code, because that is what stops a script.
+                    if ($global:publishResult -like 'Error:*') { git rev-parse --verify --quiet no-such-commit }
+                }
             }
         }
 
@@ -563,11 +567,19 @@ Describe 'Solutions' {
         It 'fails after the import when <Name>' -ForEach @(
             @{ Name = 'a flow is off'; Change = { $script:flowsOn = @() }; Expected = "*Flow 'Notify' is off in test*" }
             @{ Name = 'publishing an agent fails'; Change = { $global:publishResult = 'Fail' }; Expected = '*Agent con_helpdesk is not published in test*' }
-            @{ Name = 'publishing an agent has no result'; Change = { $global:publishResult = 'Unknown' }; Expected = '*Agent con_helpdesk is not published in test*' }
+            @{ Name = 'publishing an agent has no result'; Change = { $global:publishResult = 'Unknown' }; Expected = '*Agent con_helpdesk is not published in test. Publish it in Copilot Studio*' }
+            @{ Name = 'publishing an agent is refused'; Change = { $global:publishResult = 'Error: Blocked by a policy' }; Expected = '*Agent con_helpdesk is not published in test. Error: Blocked by a policy*' }
         ) {
             . $Change
             { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
             $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -HaveCount 1
+        }
+
+        It 'has the answer of the CLI in the log when publishing is refused' {
+            $global:publishResult = 'Error: Blocked by a policy'
+            $log = [System.Collections.Generic.List[string]]::new()
+            { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { $log.Add("$_") } } | Should -Throw
+            $log | Should -Contain 'Error: Blocked by a policy'
         }
     }
 

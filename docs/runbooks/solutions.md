@@ -21,6 +21,10 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
 - Keep **Block unmanaged customizations** off in EVAL, TEST, ACC and PROD when a solution has an agent. With that setting on, [an agent
   cannot be published](https://learn.microsoft.com/power-platform/alm/block-unmanaged-customizations#known-limitations), so the
   stage fails.
+- Allow a channel that the agent uses in those environments, such as Teams, also when the environment is only for tests.
+  [Without one, the agent cannot be
+  published](https://learn.microsoft.com/power-platform/admin/security/configure-channel-connected-agent-publishing). Both the rule
+  `CopilotChannelPublishSettings` of the [environment group](settings.md) and the data policy have to allow the channel.
 
 ## Get solutions from DEV
 
@@ -97,7 +101,8 @@ For each solution the pipeline:
 3. Imports the solution. For an existing solution this is an upgrade, which also removes what is no longer in it.
 4. Turns on the flows and publishes the agents.
 5. Checks the result. The stage fails when an agent is not published, or when a flow is off that was on in DEV. The log
-   names them. A connection reference without a connection gives a warning, because an agent can also ask each user to sign in.
+   names them, with the reason when publishing was refused. A connection reference without a connection gives a warning, because
+   an agent can also ask each user to sign in.
 
 **Go back to an earlier version:** revert the pull request in Azure Repos and merge that. The old content then gets a new
 version number and goes through the same stages.

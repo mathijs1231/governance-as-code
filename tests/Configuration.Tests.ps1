@@ -130,6 +130,10 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: 'true' } }" }
         }
         @{
+            Name = 'a rule for the channels of agents that does not name them all'; Expected = 'x configuration/environment-groups.yaml*AllowAgentPublishToTeams*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotChannelPublishSettings: { AllowAgentPublishToMsTeamsPhone: false } }" }
+        }
+        @{
             Name = 'a rule in otherRules that has its own place'; Expected = 'x configuration/environment-groups.yaml*otherRules*'
             Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { Lifecycle: { RetentionPeriod: 7.00:00:00 } }" }
         }

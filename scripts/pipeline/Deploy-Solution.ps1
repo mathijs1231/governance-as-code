@@ -64,10 +64,16 @@ foreach ($solution in $solutions) {
     }
     # Users keep the previous version of an agent until it is published.
     foreach ($agent in $solution.agents) {
-        $result = pac copilot publish --environment $url --bot $agent
-        $result | Write-Host
-        # The CLI gives no error when publishing fails. Its last line is then Fail or Unknown.
-        if (-not ($result -match '^\s*Success\s*$')) { $problems.Add("Agent $agent is not published in $($target.name). Publish it in Copilot Studio to see why.") }
+        # When publishing fails, the CLI ends with an exit code, or only with Fail or Unknown on its last line. An exit code would
+        # stop the script before the reason is in the log, and before the other agents are published.
+        $result = & {
+            $PSNativeCommandUseErrorActionPreference = $false
+            pac copilot publish --environment $url --bot $agent | ForEach-Object { Write-Host $_; $_ }
+        }
+        if (-not (@($result) -match '^\s*Success\s*$')) {
+            $why = (@($result) -match '^\s*Error:' -join ' ').Trim()
+            $problems.Add("Agent $agent is not published in $($target.name). $($why ? $why : 'Publish it in Copilot Studio to see why.')")
+        }
     }
 }
 
