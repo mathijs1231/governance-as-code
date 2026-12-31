@@ -237,8 +237,18 @@ TEST when they pass. The tests then use their own connections and data, and nobo
 
 To only test the agents, start `deploy-solutions` by hand and choose `eval` as the last stage. It tests what is on `main`.
 
-If a solution needs another one with `dependsOn`, that one needs `eval` too. The environment needs [Dataverse
-capacity](https://learn.microsoft.com/power-platform/admin/capacity-storage), like every other one.
+If a solution needs another one with `dependsOn`, that one needs `eval` too.
+
+**Without free capacity:** a new Sandbox needs [1 GB of Dataverse
+capacity](https://learn.microsoft.com/power-platform/admin/create-environment#create-an-environment-with-a-database). The type
+`Developer` does not count for that, and works here too. Keep `stage: test`, fill in `lifecycle.owner` and add an `environmentGroup`.
+Know these limits:
+
+- It belongs to one person, who can [only create one](https://learn.microsoft.com/power-platform/important-changes-coming#deprecation-of-unmanaged-developer-environments-and-the-power-apps-developer-plan).
+  So choose somebody who does not have a Developer environment yet.
+- It has [2 GB of storage and 750 flow runs a month](https://learn.microsoft.com/power-platform/developer/plan#what-are-the-capacity-limits-for-the-developer-environment).
+- Microsoft [disables it after 60 days without use](https://learn.microsoft.com/power-platform/admin/automatic-environment-cleanup#developer-environments),
+  and deletes it 15 days later. A test run counts as use, so this only matters when there is no release for a long time.
 
 ### Give every agent the same test set
 
