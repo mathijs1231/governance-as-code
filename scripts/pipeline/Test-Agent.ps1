@@ -58,7 +58,12 @@ function Invoke-Evaluation {
     $attempts = $Method -eq 'Post' ? 1 : 4
     try { Invoke-Api "$api/copilotstudio/environments/${Path}?api-version=2024-10-01" $api $Method $Body $attempts } catch {
         if ([int]$_.Exception.Response.StatusCode -notin 401, 403) { throw }
-        throw "Copilot Studio does not let the test account test this agent: $_`nShare the agent with the account. See 'Test the agents' in docs/runbooks/solutions.md."
+        $advice = switch -Regex ("$_") {
+            'UserHasNoLicense' { 'Give the account a license for Copilot Studio.'; break }
+            'User not found' { 'Add the account to the users of this environment, and share the agent with it.'; break }
+            default { 'Share the agent with the account.' }
+        }
+        throw "Copilot Studio does not let the test account test this agent: $_`n$advice See 'Test the agents' in docs/runbooks/solutions.md."
     }
 }
 

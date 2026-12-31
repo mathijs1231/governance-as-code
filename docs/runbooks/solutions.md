@@ -130,9 +130,9 @@ and the pipelines keep that sign-in as a secret.
 
 ### Set up the test account
 
-1. **Make a user in Entra** that only does this, such as `svc-agent-test`. It needs access to [Copilot
-   Studio](https://learn.microsoft.com/microsoft-copilot-studio/billing-licensing#get-started-in-copilot-studio) and to the
-   environments you test in. Multifactor authentication can stay on.
+1. **Make a user in Entra** that only does this, such as `svc-agent-test`. Give it a [license for Copilot
+   Studio](https://learn.microsoft.com/microsoft-copilot-studio/billing-licensing#get-started-in-copilot-studio), and add it to the
+   users of the environments you test in. Multifactor authentication can stay on.
 2. **Share the agent** with the account in each of those environments, with the role [Agent
    viewer](https://learn.microsoft.com/microsoft-copilot-studio/admin-share-bots#share-an-agent's-evaluations). It can then run tests,
    and not change the agent.

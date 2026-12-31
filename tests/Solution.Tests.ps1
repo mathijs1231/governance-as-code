@@ -620,6 +620,7 @@ Describe 'Solutions' {
             $script:evaluationRun = @{ state = 'Completed'; totalTestCases = 4; testCasesResults = @((New-TestCase Pass, Pass), (New-TestCase Pass), (New-TestCase Pass), (New-TestCase Pass, Fail)) }
             $script:states = [System.Collections.Generic.Queue[string]]::new([string[]]('Queued', 'InProgress'))
             $script:refused = $null
+            $script:refusal = 'Forbidden'
             $script:started = [System.Collections.Generic.List[object]]::new()
             $env:AGENT_TEST_CLIENT_ID = 'test-app-id'
             $env:AGENT_TEST_REFRESH_TOKEN = 'refresh-token'
@@ -639,7 +640,7 @@ Describe 'Solutions' {
             }
             Mock Invoke-RestMethod {
                 $path = "$Uri" -replace '^.*/copilotstudio/environments/id-agents-(eval|test|dev)/bots/bot-id/api/makerevaluation/' -replace '\?api-version=2024-10-01$'
-                if ($path -eq $refused) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Forbidden', [System.Net.Http.HttpResponseMessage]::new('Forbidden')) }
+                if ($path -eq $refused) { throw [Microsoft.PowerShell.Commands.HttpResponseException]::new($refusal, [System.Net.Http.HttpResponseMessage]::new('Forbidden')) }
                 switch ($path) {
                     'testsets' {
                         return @{ value = @(
@@ -735,7 +736,9 @@ Describe 'Solutions' {
         }
 
         It 'starts nothing when <Name>' -ForEach @(
-            @{ Name = 'Copilot Studio refuses the test account'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio does not let the test account test this agent*' }
+            @{ Name = 'Copilot Studio refuses the test account'; Change = { $script:refused = 'testsets' }; Expected = 'Copilot Studio does not let the test account test this agent*Share the agent*' }
+            @{ Name = 'the test account has no license'; Change = { $script:refused = 'testsets'; $script:refusal = 'UserHasNoLicense' }; Expected = '*Give the account a license*' }
+            @{ Name = 'the test account is not in the environment'; Change = { $script:refused = 'testsets'; $script:refusal = 'UnauthorizedUser: User not found' }; Expected = '*Add the account to the users*' }
             @{ Name = 'there is no test account'; Change = { $env:AGENT_TEST_CLIENT_ID = '' }; Expected = '*Fill in agentTestClientId in variables.yml*' }
             @{ Name = 'the secret does not exist'; Change = { $env:AGENT_TEST_REFRESH_TOKEN = '$(agentTestRefreshToken)' }; Expected = 'The variable group agent-tests has no agentTestRefreshToken*' }
             @{
