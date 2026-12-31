@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $PackageDirectory,
-    [Parameter(Mandatory)] [ValidateSet('test', 'acc', 'prod')] [string] $Stage
+    [Parameter(Mandatory)] [ValidateSet('eval', 'test', 'acc', 'prod')] [string] $Stage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,8 +49,10 @@ foreach ($solution in $solutions) {
     if ($installed[$solution.name] -eq [version]$solution.version) {
         Write-Host "$($target.name) already has $($solution.name) $($solution.version)."
     } else {
+        # The stage that tests the agents has a file of its own when there are shared test sets.
+        $zip = "$package/$($solution.name).$Stage.zip", "$package/$($solution.name).zip" | Where-Object { Test-Path $_ } | Select-Object -First 1
         $import = @(
-            '--environment', $url, '--path', "$package/$($solution.name).zip", '--activate-plugins', '--async', '--max-async-wait-time', '120'
+            '--environment', $url, '--path', $zip, '--activate-plugins', '--async', '--max-async-wait-time', '120'
             # An upgrade also removes the components that are no longer in the solution. It needs an earlier version.
             if ($installed[$solution.name]) { '--stage-and-upgrade' }
         )

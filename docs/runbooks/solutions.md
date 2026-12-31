@@ -5,7 +5,8 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
 1. You start `export-solutions`. It gets the solutions from DEV, unpacks them and opens a pull request.
 2. `pr-validate` builds the solutions in the pull request and runs Microsoft's solution checker on them.
 3. After the merge, `deploy-solutions` builds them as managed solutions and deploys them to TEST straight away. Then it waits
-   for approval before ACC, and again before PROD. It can also [test the agents](#test-the-agents) in TEST.
+   for approval before ACC, and again before PROD. It can also [test the agents](#test-the-agents), in TEST or in [an environment
+   of their own](#test-in-an-environment-of-its-own) before that.
 
 ## Before you start
 
@@ -17,7 +18,7 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
   user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System Administrator in each of
   those environments.
 - Put the agent and everything it uses in one unmanaged solution in DEV.
-- Keep **Block unmanaged customizations** off in TEST, ACC and PROD when a solution has an agent. With that setting on, [an agent
+- Keep **Block unmanaged customizations** off in EVAL, TEST, ACC and PROD when a solution has an agent. With that setting on, [an agent
   cannot be published](https://learn.microsoft.com/power-platform/alm/block-unmanaged-customizations#known-limitations), so the
   stage fails.
 
@@ -82,14 +83,16 @@ for it](https://sarifweb.azurewebsites.net/), such as an extension for Visual St
 
 A merge that changes a solution starts `deploy-solutions` for the solutions in that merge. TEST needs no approval, because
 somebody already approved the pull request. Test the solution there, approve ACC in the run, and do the same for PROD. When
-TEST fails, or nobody approves ACC in time, or somebody rejects it, the later stages do not run.
+TEST fails, or nobody approves ACC in time, or somebody rejects it, the later stages do not run. A solution with `eval` in its
+`solution.yaml` goes to that environment before TEST.
 
 You can also start the pipeline by hand, with the names of the solutions and the last stage you want. It always deploys
 what is on `main`, and always passes through the earlier stages.
 
 For each solution the pipeline:
 
-1. Uses the version from DEV, with the number of the run as the last part. All stages get the same file.
+1. Uses the version from DEV, with the number of the run as the last part. All stages get the same file. Only the stage that tests
+   the agents also gets the [shared test sets](#give-every-agent-the-same-test-set).
 2. Stops if the environment has a newer version, or an unmanaged one.
 3. Imports the solution. For an existing solution this is an upgrade, which also removes what is no longer in it.
 4. Turns on the flows and publishes the agents.
@@ -107,9 +110,12 @@ skipped. A change in the settings needs a new pull request and a new run.
 
 ## Test the agents
 
-`deploy-solutions` can ask an agent in TEST a fixed set of questions, and only go on to ACC when enough answers are good. It uses
-the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro). Every
-test costs Copilot Credits.
+`deploy-solutions` can ask an agent a fixed set of questions, and only go on to the next stage when enough answers are good. It
+uses the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
+Every test costs Copilot Credits.
+
+The tests run in TEST, or in [an environment that is only for this](#test-in-an-environment-of-its-own). Copilot Studio always
+tests an agent in the environment where it is, so a separate environment gets its own copy of the agent.
 
 Copilot Studio only lets a signed-in user do this, and refuses the service connection of the pipelines. So for this part, the
 pipelines sign in as a test account, like [Microsoft's own
@@ -182,7 +188,7 @@ like for an export. The pipeline refuses production, because a question can make
 1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
    set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
    there once, to see that the answers pass, or use the `test-agent` pipeline.
-2. Export the solution with `export-solutions`. A test set is part of the agent and [goes to TEST with the
+2. Export the solution with `export-solutions`. A test set is part of the agent and [goes along with the
    solution](https://microsoft.github.io/CopilotStudioSamples/testing/evaluation/EvalGateADO/), so do not make it in TEST itself.
 3. Add the test set to `solutions/<name>/solution.yaml`, in the pull request of the export:
 
@@ -198,12 +204,41 @@ like for an export. The pipeline refuses production, because a question can make
    90%](https://learn.microsoft.com/agents/agent-evaluation/evaluation-checklist#stage-2-establish-a-baseline-and-improve). With
    only a few test cases, one answer already makes a big difference.
 
-4. Merge the pull request. The Test stage now runs the test set after the deployment. A test case passes when it passes all its test
+4. Merge the pull request. The pipeline now runs the test set after the deployment to TEST. A test case passes when it passes all its test
    methods. The **Tests** tab of the run shows each test case, with the reason when it failed. It shows failed test cases also when
    enough others passed and the release goes on.
 
-For a new agent, the first run stops at the tests, because nobody can share an agent that is not in TEST yet. Share it with the test
+For a new agent, the first run stops at the tests, because nobody can share an agent that is not there yet. Share it with the test
 account and choose **Rerun failed jobs**.
+
+### Test in an environment of its own
+
+With `eval` in its `solution.yaml`, a solution goes to a separate environment first. The agents are tested there, and only go on to
+TEST when they pass. The tests then use their own connections and data, and nobody in TEST sees an agent that did not pass.
+
+1. **Add the environment** as `environments/eval.yaml`. Copy `environments/test.yaml`, keep `stage: test`, and change the name, the
+   domain and the description. All agents can share this environment.
+2. **Add it to `solution.yaml`:**
+
+   ```yaml
+   environments:
+     dev: dev
+     eval: eval
+     test: test
+     acc: acc
+     prod: prod
+   ```
+
+   For a new solution with an agent, `export-solutions` does this when there is an `environments/eval.yaml`.
+3. **Run `export-solutions` again.** It adds `settings/eval.json`. Fill in the environment variables and connections of the test
+   environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST.
+4. **Give the test account access** to that environment and share the agents there, as in [Set up the test
+   account](#set-up-the-test-account).
+
+To only test the agents, start `deploy-solutions` by hand and choose `eval` as the last stage. It tests what is on `main`.
+
+If a solution needs another one with `dependsOn`, that one needs `eval` too. The environment needs [Dataverse
+capacity](https://learn.microsoft.com/power-platform/admin/capacity-storage), like every other one.
 
 ### Give every agent the same test set
 
@@ -223,9 +258,12 @@ and let `deploy-solutions` add it to all others. A maker then cannot forget it, 
        exclude: [con_voice] # agents that do not get it
    ```
 
-From then on, each release of another solution adds the test set to its agents, runs it in TEST, and only goes on to ACC when enough
-answers pass. A test set with the same name that an agent already has is replaced. After a change, export the solution again: every
-agent gets the new version with its own next release.
+From then on, each release of another solution adds the test set to its agents, runs it, and only goes on to the next stage when
+enough answers pass. For each agent, the pipeline copies the test set and its questions into the solution before it packs it. The
+import then puts them in the agent, next to its own test sets. The agent in DEV does not change.
+
+A test set with the same name that an agent already has is replaced. After a change, export the solution again: every agent gets the
+new version with its own next release.
 
 - **Pick a test method that fits.** [Content
   safety](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-overview#content-safety) checks for harmful
@@ -239,18 +277,18 @@ agent gets the new version with its own next release.
   this solution in the branch policy, because `exclude` and `passRate` are there too.
 - **It costs credits for each agent.** A set of 60 questions asks 60 questions to every agent in the release. In a
   trial that took 9 minutes for one agent, and all tests of a release together can take 45 minutes.
-- **It goes along to ACC and PROD**, because all stages get the same file. Nothing runs there, and only makers of the agent see it.
+- **Later stages do not get it.** Only the environment where the tests run has the shared test set.
 - **Agents that do not go through `deploy-solutions`** do not get it.
 
 ### Good to know
 
-- **When the test set is not in TEST** after the deployment, the run says which ones are. In DEV, open the solution, select the
+- **When the test set is not there** after the deployment, the run says which ones are. In DEV, open the solution, select the
   agent, choose **Advanced** > **Add required objects**, and export again.
 - **Rerun failed jobs** runs the tests again, and that costs Copilot Credits again. All tests together can take 45 minutes.
 - **The agent does not know who asks.** An agent that reads SharePoint or uses other connections then gives other answers than
-  a user gets. To test as a user, sign in to Power Automate as the test account, make a Copilot Studio connection in TEST, and add [its
+  a user gets. To test as a user, sign in to Power Automate as the test account, make a Copilot Studio connection in the environment of the tests, and add [its
   ID](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-automate-tools#find-the-copilot-studio-connection-id)
-  as `connectionId`. The data policy of TEST has to allow that connector.
+  as `connectionId`. The data policy of that environment has to allow that connector.
 - **Agents with manual authentication** cannot be tested this way, and neither can agents that do not use the [standard
   harness](https://learn.microsoft.com/microsoft-copilot-studio/harnesses-overview).
 - **The answers themselves** are not in Azure DevOps, only the questions and the results. In Copilot Studio, [only the one who started the

@@ -1,5 +1,5 @@
-# Runs after a merge to main that changes a solution: check, build, TEST, and then ACC and PROD with an approval
-# for each. Can also be started by hand, for one or more solutions.
+# Runs after a merge to main that changes a solution: check, build, EVAL, TEST, and then ACC and PROD with an approval
+# for each. Can also be started by hand, for one or more solutions. With eval as the last stage it only tests the agents.
 trigger:
   branches:
     include:
@@ -16,7 +16,7 @@ parameters:
   - name: lastStage
     displayName: Deploy up to and including
     type: string
-    values: [test, acc, prod]
+    values: [eval, test, acc, prod]
     default: prod
 
 resources:

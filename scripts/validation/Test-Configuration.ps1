@@ -374,6 +374,9 @@ foreach ($name in $policies.Keys) {
 }
 
 # --- Solutions -------------------------------------------------------------------------------------------------------
+$stageOf = @{ dev = 'dev', 'sandbox'; eval = 'test' }
+$evaluated = @{}
+foreach ($name in $solutions.Keys) { $evaluated[$name] = $solutions[$name].environments.eval ?? $solutions[$name].environments.test }
 foreach ($name in $solutions.Keys) {
     $file = "solutions/$name/solution.yaml"
     $manifest = Join-Path $repository "solutions/$name/src/Other/Solution.xml"
@@ -387,24 +390,25 @@ foreach ($name in $solutions.Keys) {
     }
     foreach ($test in $solutions[$name].agentTests | Where-Object { $_ }) {
         if (-not (Test-Path (Join-Path $repository "solutions/$name/src/bots/$($test.agent)"))) { $problems.Add("${file}: agentTests has agent '$($test.agent)', which is not in src/bots/.") }
-        if (-not $solutions[$name].environments.test) { $problems.Add("${file}: agentTests needs a test environment, because the tests run there.") }
+        if (-not $evaluated[$name]) { $problems.Add("${file}: agentTests needs an eval or test environment, because the tests run there.") }
     }
     foreach ($test in $solutions[$name].sharedTests | Where-Object { $_ }) {
         $count = @(Get-TestSet (Join-Path $repository "solutions/$name/src") | Where-Object Name -EQ $test.testSet).Count
         if ($count -ne 1) { $problems.Add("${file}: src/ has $count test sets with the name '$($test.testSet)', instead of one.") }
-        # Without TEST, an agent would go to production without the test.
-        foreach ($other in $solutions.Keys | Where-Object { -not $solutions[$_].environments.test -and ($solutions[$_].environments.acc -or $solutions[$_].environments.prod) }) {
+        # Without EVAL or TEST, an agent would go to production without the test.
+        foreach ($other in $solutions.Keys | Where-Object { -not $evaluated[$_] -and ($solutions[$_].environments.acc -or $solutions[$_].environments.prod) }) {
             Get-ChildItem (Join-Path $repository "solutions/$other/src/bots") -Directory -ErrorAction Ignore | Where-Object Name -NotIn $test.exclude | ForEach-Object {
-                $problems.Add("solutions/$other/solution.yaml: $($_.Name) needs a test environment, because every agent has to pass '$($test.testSet)'.")
+                $problems.Add("solutions/$other/solution.yaml: $($_.Name) needs an eval or test environment, because every agent has to pass '$($test.testSet)'.")
             }
         }
     }
     foreach ($stage in $solutions[$name].environments.Keys) {
         $target = $solutions[$name].environments[$stage]
         if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' is not in environments/ or business-lines/."); continue }
-        if ($environments[$target].stage -notin ($stage -eq 'dev' ? @('dev', 'sandbox') : $stage)) {
+        if ($environments[$target].stage -notin ($stageOf[$stage] ?? $stage)) {
             $problems.Add("${file}: '$target' cannot be the $stage environment, because its stage is $($environments[$target].stage).")
         }
+        if ($stage -eq 'eval' -and $target -eq $solutions[$name].environments.test) { $problems.Add("${file}: '$target' is also the test environment. Use a separate one for eval, or leave eval out.") }
         if ($stage -eq 'dev') { continue }
         $settingsFile = "solutions/$name/settings/$target.json"
         if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export-solutions pipeline to add it."); continue }

@@ -12,6 +12,10 @@
       "required": ["dev"],
       "properties": {
         "dev": { "description": "Where export-solutions gets the solution from.", "$ref": "#/$defs/environment" },
+        "eval": {
+          "description": "A separate environment to test the agents in, before the solution goes to TEST. Its file has stage: test. Without it, the tests run in TEST.",
+          "$ref": "#/$defs/environment"
+        },
         "test": { "$ref": "#/$defs/environment" },
         "acc": { "$ref": "#/$defs/environment" },
         "prod": { "$ref": "#/$defs/environment" }
@@ -24,7 +28,7 @@
       "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
     },
     "agentTests": {
-      "description": "Test sets of Copilot Studio that deploy-solutions runs in TEST. ACC only follows when they pass. Each run costs Copilot Credits.",
+      "description": "Test sets of Copilot Studio that deploy-solutions runs in EVAL, or in TEST without EVAL. The next stage only follows when they pass. Each run costs Copilot Credits.",
       "type": "array",
       "items": {
         "type": "object",
@@ -32,10 +36,10 @@
         "required": ["agent", "testSet"],
         "properties": {
           "agent": { "description": "Schema name of the agent, which is the name of its folder in src/bots.", "type": "string", "minLength": 1 },
-          "testSet": { "description": "Name of the test set on the Evaluation page of the agent. Make it in DEV: it goes to TEST with the solution.", "type": "string", "minLength": 1 },
+          "testSet": { "description": "Name of the test set on the Evaluation page of the agent. Make it in DEV: it goes along with the solution.", "type": "string", "minLength": 1 },
           "passRate": { "description": "Percentage of the test cases that has to pass. Default: 100.", "type": "integer", "minimum": 1, "maximum": 100 },
           "connectionId": {
-            "description": "ID of the Copilot Studio connection in TEST whose user asks the questions. Without it, nobody is signed in.",
+            "description": "ID of the Copilot Studio connection in the environment of the tests whose user asks the questions. Without it, nobody is signed in.",
             "type": "string",
             "minLength": 1
           }
@@ -43,7 +47,7 @@
       }
     },
     "sharedTests": {
-      "description": "Test sets of an agent in this solution that deploy-solutions adds to every agent in every solution, and runs in TEST. A test set with the same name that an agent already has is replaced.",
+      "description": "Test sets of an agent in this solution that deploy-solutions adds to every agent in every solution, and runs in EVAL, or in TEST without EVAL. A test set with the same name that an agent already has is replaced.",
       "type": "array",
       "items": {
         "type": "object",

@@ -36,9 +36,10 @@ simulated providers or without a sign-in:
   agent and the check after it have not run.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
-  Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`. The same test after a deployment to TEST has
-  not run yet. Neither has importing a [shared test set](runbooks/solutions.md#give-every-agent-the-same-test-set): the Power
-  Platform CLI packs it, and Microsoft does not describe adding one this way.
+  Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`. The same test after a deployment has not
+  run yet, in TEST or in an [environment of its own](runbooks/solutions.md#test-in-an-environment-of-its-own). Neither has importing
+  a [shared test set](runbooks/solutions.md#give-every-agent-the-same-test-set): the Power Platform CLI packs it, and Microsoft does
+  not describe adding one this way.
 
 ## Known risks
 

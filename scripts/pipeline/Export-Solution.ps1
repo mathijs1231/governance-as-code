@@ -31,8 +31,10 @@ $environments = Read-EnvironmentFile $root
 
 # Leaves out the environments that do not exist. A person can add them to solution.yaml later.
 function Write-SolutionFile {
-    param([string] $Path, [string] $Source)
+    param([string] $Path, [string] $Source, [bool] $HasAgent)
 
+    # All agents share this environment for their tests, so it has no name for each business line.
+    $evaluation = ($HasAgent -and $environments['eval'].stage -eq 'test') ? '  eval: eval' : @()
     $lines = foreach ($stage in 'test', 'acc', 'prod') {
         $target = $Source -replace 'dev$', $stage
         if ($target -ne $Source -and $environments[$target].stage -eq $stage) { "  ${stage}: $target" }
@@ -42,6 +44,7 @@ function Write-SolutionFile {
         '# Where the solution comes from (dev) and where it goes. The names are the ones in environments/ and business-lines/.'
         'environments:'
         "  dev: $Source"
+        $evaluation
         $lines
     ) | Set-Content $Path
 }
@@ -85,7 +88,7 @@ foreach ($name in $sources.Keys) {
     if (Test-Path "$folder/src") { Remove-Item "$folder/src" -Recurse -Force }
     pac solution unpack --zipfile "$work/$name.zip" --folder "$folder/src" --packagetype Both | Write-Host
 
-    if (-not (Test-Path "$folder/solution.yaml")) { Write-SolutionFile "$folder/solution.yaml" $sources[$name] }
+    if (-not (Test-Path "$folder/solution.yaml")) { Write-SolutionFile "$folder/solution.yaml" $sources[$name] (Test-Path "$folder/src/bots") }
 
     pac solution create-settings --solution-folder "$folder/src" --settings-file "$work/$name.json" | Write-Host
     $required = Get-Content "$work/$name.json" -Raw | ConvertFrom-Json

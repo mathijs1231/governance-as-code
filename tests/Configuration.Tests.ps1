@@ -280,15 +280,23 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'agent: con_helpdesk' 'agent: con_other' }
         }
         @{
-            Name = 'agent tests without a TEST environment'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: agentTests needs a test environment*'
+            Name = 'agent tests without a TEST environment'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: agentTests needs an eval or test environment*'
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '' }
+        }
+        @{
+            Name = 'agent tests that are not in a separate environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'test' is also the test environment*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' "  eval: test`n  test: test" }
+        }
+        @{
+            Name = 'agent tests in ACC'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'acc' cannot be the eval environment, because its stage is acc*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '  eval: acc' }
         }
         @{
             Name = 'a shared test set that does not exist'; Expected = "x solutions/HelpdeskAgent/solution.yaml: src/ has 0 test sets with the name 'Red teaming'*"
             Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`nsharedTests: [{ testSet: Red teaming }]" }
         }
         @{
-            Name = 'an agent that goes to PROD without the shared tests'; Expected = "x solutions/HelpdeskAgent/solution.yaml: con_helpdesk needs a test environment, because every agent has to pass 'Red teaming'*"
+            Name = 'an agent that goes to PROD without the shared tests'; Expected = "x solutions/HelpdeskAgent/solution.yaml: con_helpdesk needs an eval or test environment, because every agent has to pass 'Red teaming'*"
             Change = {
                 "environments: { dev: dev, prod: prod }`nsharedTests: [{ testSet: Red teaming }]" | Set-Content solutions/HelpdeskAgent/solution.yaml
                 $folder = New-Item solutions/HelpdeskAgent/src/botcomponents/mspva_1 -ItemType Directory
@@ -371,6 +379,13 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an environment without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/acc.json: file is missing*'
             Change = { Remove-Item solutions/HelpdeskAgent/settings/acc.json }
+        }
+        @{
+            Name = 'an environment for the tests of agents without settings'; Expected = '! solutions/HelpdeskAgent/settings/eval.json: file is missing*'
+            Change = {
+                (Get-Content environments/test.yaml -Raw).Replace('contoso-agents-test', 'contoso-agents-eval').Replace('CON-AGENTS-TEST', 'CON-AGENTS-TEST-EVAL') | Set-Content environments/eval.yaml
+                Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '  eval: eval'
+            }
         }
         @{
             Name = 'a business line without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/finance-prod.json: file is missing*'

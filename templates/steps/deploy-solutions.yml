@@ -1,9 +1,9 @@
-# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage, and in TEST also the tests of the agents. Uses the files of the
-# Build stage, not the repository.
+# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage, and in EVAL and TEST also the tests of the agents. Uses the files of
+# the Build stage, not the repository.
 parameters:
   - name: stage
     type: string
-    values: [test, acc, prod]
+    values: [eval, test, acc, prod]
   - name: azureServiceConnection
     type: string
   - name: agentTestClientId
@@ -29,7 +29,7 @@ steps:
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
-  - ${{ if eq(parameters.stage, 'test') }}:
+  - ${{ if in(parameters.stage, 'eval', 'test') }}:
       # A task of its own, so that the run shows whether the deployment or a test failed.
       - task: AzureCLI@2
         displayName: Test the agents
@@ -38,7 +38,7 @@ steps:
           scriptType: pscore
           scriptLocation: scriptPath
           scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
-          arguments: -PackageDirectory $(Pipeline.Workspace)/solutions
+          arguments: -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
         env:
           AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
           AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)

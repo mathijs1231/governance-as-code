@@ -4,7 +4,7 @@ parameters:
     type: string
   - name: lastStage
     type: string
-    values: [test, acc, prod]
+    values: [eval, test, acc, prod]
 
 stages:
   - stage: Build

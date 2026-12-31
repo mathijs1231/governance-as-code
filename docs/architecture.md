@@ -92,8 +92,8 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |
 | Add the test sets for every agent, pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
-| Import, publish agents and check the result | `Deploy-Solution.ps1` in the Test, Acc and Prod stages | Writes |
-| Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Test stage | Starts tests in Copilot Studio as the test account, in TEST |
+| Import, publish agents and check the result | `Deploy-Solution.ps1` in the Eval, Test, Acc and Prod stages | Writes |
+| Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Eval stage, or in the Test stage without EVAL | Starts tests in Copilot Studio as the test account |
 | Test one agent by hand | `Test-Agent.ps1` in `test-agent` | Starts a test in Copilot Studio as the test account, not in production |
 | Keep the test account signed in | `Update-AgentTestSignIn.ps1` in `renew-agent-sign-in`, every month | Only signs in |
 
@@ -119,8 +119,8 @@ identity signs in to Power Platform and Microsoft Entra, imports the solutions, 
 is kept there. PROD can have [another service connection](runbooks/solutions.md#a-separate-identity-for-prod) for solutions.
 
 Testing agents is the exception, because Copilot Studio only lets a signed-in user do that. A client who wants those tests keeps
-[the sign-in of a test account](runbooks/solutions.md#test-the-agents) as a secret in Azure DevOps. Only the Test stage,
-`test-agent` and `renew-agent-sign-in` get it.
+[the sign-in of a test account](runbooks/solutions.md#test-the-agents) as a secret in Azure DevOps. Only the Eval and Test
+stages, `test-agent` and `renew-agent-sign-in` get it.
 
 ## State
 

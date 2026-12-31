@@ -4,8 +4,8 @@
     Runs test sets of agents with the evaluation of Copilot Studio, and fails when too few answers are good.
 .DESCRIPTION
     Runs from Azure Pipelines in two ways:
-      deploy-solutions   after Deploy-Solution.ps1, in TEST, for the solutions with agentTests in their solution.yaml. Tests the
-                         published version, which is the one that users get.
+      deploy-solutions   after Deploy-Solution.ps1, for the solutions with agentTests in their solution.yaml: in EVAL, or in TEST
+                         for a solution without EVAL. Tests the published version, which is the one that users get.
       test-agent         by hand, for one agent in any environment except production. Without the name of a test set it only
                          lists the test sets, which is free and shows whether the test account has access.
     Every test costs Copilot Credits.
@@ -18,6 +18,8 @@
     account here.
 .PARAMETER PackageDirectory
     The output of Build-Solution.ps1.
+.PARAMETER Stage
+    The stage that was just deployed.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository.
 .PARAMETER EnvironmentName
@@ -34,6 +36,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, ParameterSetName = 'Package')] [string] $PackageDirectory,
+    [Parameter(Mandatory, ParameterSetName = 'Package')] [ValidateSet('eval', 'test')] [string] $Stage,
     [Parameter(Mandatory, ParameterSetName = 'Agent')] [string] $ConfigurationRoot,
     [Parameter(Mandatory, ParameterSetName = 'Agent')] [string] $EnvironmentName,
     [Parameter(Mandatory, ParameterSetName = 'Agent')] [string] $AgentName,
@@ -70,15 +73,15 @@ function Format-LogText {
 # --- What to test ----------------------------------------------------------------------------------------------------
 if ($PackageDirectory) {
     $requests = @(foreach ($solution in Get-Content "$PackageDirectory/solutions.json" -Raw | ConvertFrom-Json) {
-            if (-not $solution.environments.test) { continue }
+            if ($solution.testStage -ne $Stage) { continue }
             foreach ($test in $solution.agentTests | Where-Object { $_ }) {
                 @{
-                    Target = $solution.environments.test; Agent = $test.agent; TestSet = $test.testSet; PassRate = $test.passRate ?? 100
+                    Target = $solution.environments.$Stage; Agent = $test.agent; TestSet = $test.testSet; PassRate = $test.passRate ?? 100
                     Connection = $test.connectionId; Published = $true; RunName = "$($solution.version) from deploy-solutions"
                 }
             }
         })
-    if (-not $requests) { Write-Host 'No solution in this run has agentTests.'; return }
+    if (-not $requests) { Write-Host "There is no agent to test in $($Stage.ToUpperInvariant())."; return }
 } else {
     . (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
     $files = Read-EnvironmentFile (Resolve-Path $ConfigurationRoot).Path

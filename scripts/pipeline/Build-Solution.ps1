@@ -5,11 +5,12 @@
 .DESCRIPTION
     Has no access to the tenant. Writes to OutputDirectory:
       <name>.zip            the managed solution, with the number of the run as the last part of its version
+      <name>.<stage>.zip    the same with the shared test sets, for the stage that tests the agents: EVAL, or TEST without EVAL
       <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
       solutions.json        the solutions in the order to import them, with their environments and what to check after the import
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
-    first stage where one is missing, with a warning for each. Sets the output variables test, acc and prod to true or false.
-    Adds the test sets in sharedTests of any solution.yaml to every agent, and lets Test-Agent.ps1 run them.
+    first stage where one is missing, with a warning for each. Sets the output variables eval, test, acc and prod to true or
+    false. Adds the test sets in sharedTests of any solution.yaml to every agent, and lets Test-Agent.ps1 run them.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository. For 'changed' it needs the last two commits.
 .PARAMETER Solution
@@ -25,7 +26,7 @@ param(
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [Parameter(Mandatory)] [string[]] $Solution,
-    [ValidateSet('test', 'acc', 'prod')] [string] $LastStage = 'prod',
+    [ValidateSet('eval', 'test', 'acc', 'prod')] [string] $LastStage = 'prod',
     [switch] $CheckOnly
 )
 
@@ -75,7 +76,7 @@ $sharedTests = @(foreach ($file in Get-ChildItem "$root/solutions/*/solution.yam
 
 # --- Build -----------------------------------------------------------------------------------------------------------
 $environmentFiles = Read-EnvironmentFile $root
-$allStages = 'test', 'acc', 'prod'
+$allStages = 'eval', 'test', 'acc', 'prod'
 $stages = $allStages[0..$allStages.IndexOf($LastStage)]
 $missing = @{}
 $built = @(foreach ($name in $ordered) {
@@ -87,10 +88,12 @@ $built = @(foreach ($name in $ordered) {
         $version = [version]$xml.ImportExportXml.SolutionManifest.Version
         $xml.ImportExportXml.SolutionManifest.Version = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, [Math]::Max(0, $version.Build), $env:BUILD_BUILDID
         $xml.Save($manifest)
+        pac solution pack --zipfile "$output/$name.zip" --folder "$folder/src" --packagetype Managed | Write-Host
 
         $agents = @(Get-ChildItem "$folder/src/bots" -Directory -ErrorAction Ignore | ForEach-Object Name)
         $tests = @($definitions[$name].agentTests | Where-Object { $_ })
-        foreach ($shared in $sharedTests) {
+        $testStage = 'eval', 'test' | Where-Object { $definitions[$name].environments[$_] } | Select-Object -First 1
+        foreach ($shared in $testStage ? $sharedTests : @()) {
             foreach ($agent in $agents | Where-Object { $_ -notin $shared.Exclude }) {
                 $set = $shared.TestSet
                 if ($name -ne $shared.Owner -or $agent -ne $set.Agent) { Copy-TestSet $set $agent "$folder/src" }
@@ -99,7 +102,8 @@ $built = @(foreach ($name in $ordered) {
                 $tests = @($tests | Where-Object { $_ -notin $own }) + @{ agent = $agent; testSet = $set.Name; passRate = $shared.PassRate; connectionId = $own.connectionId }
             }
         }
-        pac solution pack --zipfile "$output/$name.zip" --folder "$folder/src" --packagetype Managed | Write-Host
+        # Later stages do not need the shared test sets, so only the stage that runs them gets this file.
+        if ($agents -and $sharedTests -and $testStage) { pac solution pack --zipfile "$output/$name.$testStage.zip" --folder "$folder/src" --packagetype Managed | Write-Host }
 
         $generated = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).json"
         pac solution create-settings --solution-folder "$folder/src" --settings-file $generated | Write-Host
@@ -138,6 +142,7 @@ $built = @(foreach ($name in $ordered) {
             flows                = @($flows)
             connectionReferences = @($required.ConnectionReferences | ForEach-Object LogicalName)
             agentTests           = $tests
+            testStage            = $testStage
             environments         = $environments
         }
     })
