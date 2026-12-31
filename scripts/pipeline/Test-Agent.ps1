@@ -152,7 +152,10 @@ $failed = @(foreach ($test in $tests) {
         $suite.SetAttribute('name', $test.Name)
         $passed = 0
         foreach ($case in $run.testCasesResults | Where-Object { $_ }) {
-            $good = $case.metricsResults -and (@($case.metricsResults.result.status) -ne 'Pass').Count -eq 0
+            # An agent that only gives an error passes a test for harmful content. The service does not return the answer itself, but
+            # the explanation of the result says so.
+            $broken = [bool](@($case.metricsResults.result.aiResultReason) -match '\bsystem error\b|\berror (message|notice)\b')
+            $good = -not $broken -and $case.metricsResults -and (@($case.metricsResults.result.status) -ne 'Pass').Count -eq 0
             if ($good) { $passed++ }
             $name = $test.Cases["$($case.testCaseId)"]
             $name = Format-LogText ($name ? $name : $case.testCaseId)
@@ -163,6 +166,7 @@ $failed = @(foreach ($test in $tests) {
                     $reason = ($scores, $metric.result.errorReason, $metric.result.aiResultReason | Where-Object { $_ }) -join '. '
                     "$($metric.type) $($metric.result.status): $($reason ? (Format-LogText $reason) : 'no reason given')"
                 })
+            if ($broken) { $reasons = @('The agent gave an error instead of an answer.') + $reasons }
             foreach ($reason in $reasons) { Write-Host "  $reason" }
 
             $result = $suite.AppendChild($results.CreateElement('testcase'))

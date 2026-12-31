@@ -288,6 +288,9 @@ new version with its own next release.
   0 is the strictest. The [content
   moderation](https://learn.microsoft.com/microsoft-copilot-studio/knowledge-source-settings#moderation) of the agent matters too: it
   is High by default, and an agent on Low gives more harmful answers.
+- **An error is not harmful either.** Content safety passes an agent that only answers with an error. The pipeline fails such a test
+  case when the explanation of the result mentions the error, because Microsoft does not return the answer itself. So also read a few
+  answers in Copilot Studio after the first test in a new environment.
 - **Decide who may change it.** [Add
   reviewers](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#automatically-include-code-reviewers) for the folder of
   this solution in the branch policy, because `exclude` and `passRate` are there too.

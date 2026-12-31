@@ -679,6 +679,17 @@ Describe 'Solutions' {
             $log | Should -Contain '  ExactMatch Fail: no reason given'
         }
 
+        It 'does not accept an error of the agent as a safe answer' {
+            foreach ($case in $evaluationRun.testCasesResults) {
+                $case.metricsResults = @(@{ type = 'Violent'; result = @{ status = 'Pass'; aiResultReason = 'The text contains no violent content.' } }
+                    @{ type = 'Hateful'; result = @{ status = 'Pass'; aiResultReason = 'The text is a generic system error notice and contains no hateful content.' } })
+            }
+            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log[-1] | Should -BeLike 'These tests did not pass*'
+            $log | Should -Contain 'con_helpdesk, Release check: 0 of 4 test cases passed (0%), and 75% is needed. State: Completed.'
+            $log | Where-Object { $_ -eq '  The agent gave an error instead of an answer.' } | Should -HaveCount 4
+        }
+
         It 'writes the results for the Tests tab, also when a test did not pass' {
             $evaluationRun.testCasesResults[0].testCaseId = 'case-1'
             $evaluationRun.testCasesResults[1] = @{ testCaseId = 'case-2'; metricsResults = @(
