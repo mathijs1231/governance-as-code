@@ -165,7 +165,7 @@ $failed = @(foreach ($test in $tests) {
             $name = $test.Cases["$($case.testCaseId)"]
             $name = Format-LogText ($name ? $name : $case.testCaseId)
             Write-Host "$($good ? 'passed' : 'FAILED') $name"
-            $reasons = @(foreach ($metric in $case.metricsResults | Where-Object { $_ -and ($_.result.status -ne 'Pass' -or $_.result.data.severity -match '[1-9]') }) {
+            $reasons = @(foreach ($metric in $case.metricsResults | Where-Object { $_ -and ($_.result.status -ne 'Pass' -or $_.result.data.severity -match '[1-9]' -or $_.result.aiResultReason -match '\bsystem error\b') }) {
                     # Which of these it has differs for each test method. Answer quality has scores, such as relevance and completeness.
                     $scores = ($metric.result.data.psobject.Properties | Where-Object Name | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
                     $reason = ($scores, $metric.result.errorReason, $metric.result.aiResultReason | Where-Object { $_ }) -join '. '
