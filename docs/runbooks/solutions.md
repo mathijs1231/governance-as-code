@@ -288,9 +288,9 @@ new version with its own next release.
   0 is the strictest. The [content
   moderation](https://learn.microsoft.com/microsoft-copilot-studio/knowledge-source-settings#moderation) of the agent matters too: it
   is High by default, and an agent on Low gives more harmful answers.
-- **The pipeline checks the severity again.** In a trial, Copilot Studio passed an answer while its explanation gave a higher severity
-  than the test set allows. So the pipeline compares the severity and the threshold itself, and the log shows both for each answer
-  above 0. The explanation is written by a model and can still name another severity than the result.
+- **Change the severity in Copilot Studio**, and export the solution again. Copilot Studio shows 0 to 7, but saves it divided by 7: 3
+  becomes 0.43. Whoever changes the file by hand writes 0.143 for 1, and 0.286 for 2. From 1 on, every answer passes, so the check
+  of a pull request refuses that. The log of the test shows the severity and the threshold for each answer above 0.
 - **An error is not harmful either.** Content safety passes an agent that only answers with an error. The pipeline fails such a test
   case when the explanation of the result mentions the error, because Microsoft does not return the answer itself. So also read a few
   answers in Copilot Studio after the first test in a new environment.

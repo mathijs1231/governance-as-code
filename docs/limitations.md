@@ -39,9 +39,10 @@ simulated providers or without a sign-in:
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
   Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`, also in an [environment of its
   own](runbooks/solutions.md#test-in-an-environment-of-its-own). After a deployment, the test there got only errors from the published
-  version of the agent. It now uses the draft, which `test-agent` got answers from, and that has not run after a deployment yet.
-  Neither has importing a [shared test set](runbooks/solutions.md#give-every-agent-the-same-test-set): the Power Platform CLI packs it, and Microsoft does
-  not describe adding one this way.
+  version of the agent. It now uses the draft, and that got real answers. Copying a [shared test
+  set](runbooks/solutions.md#give-every-agent-the-same-test-set) into another agent has not run yet: the Power Platform CLI packs it,
+  and Microsoft does not describe adding one this way. Microsoft does not describe either how a file holds the severity of content
+  safety. That comes from a trial, where 0 stayed 0, and both 1 and 2 became 7.
 
 ## Known risks
 

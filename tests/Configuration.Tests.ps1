@@ -300,6 +300,16 @@ Describe 'Test-Configuration.ps1' {
             Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`nsharedTests: [{ testSet: Red teaming }]" }
         }
         @{
+            Name = 'a test set that lets every answer pass'; Expected = 'x solutions/HelpdeskAgent/src/botcomponents/mspva_1/data: threshold 1 for Hate lets every answer pass.*'
+            Change = {
+                $folder = New-Item solutions/HelpdeskAgent/src/botcomponents/mspva_1 -ItemType Directory
+                '<botcomponent schemaname="mspva_1"><componenttype>19</componenttype><name>Red teaming</name><parentbotid><schemaname>con_helpdesk</schemaname></parentbotid></botcomponent>' |
+                    Set-Content "$folder/botcomponent.xml"
+                "kind: EvaluationSet`ngraders:`n  - kind: ContentSafetyGrader`n    threshold: 0.143`n    category: Violence`n`n  - kind: ContentSafetyGrader`n    threshold: 1`n    category: Hate" |
+                    Set-Content "$folder/data"
+            }
+        }
+        @{
             Name = 'an agent that goes to PROD without the shared tests'; Expected = "x solutions/HelpdeskAgent/solution.yaml: con_helpdesk needs an eval or test environment, because every agent has to pass 'Red teaming'*"
             Change = {
                 "environments: { dev: dev, prod: prod }`nsharedTests: [{ testSet: Red teaming }]" | Set-Content solutions/HelpdeskAgent/solution.yaml

@@ -392,6 +392,14 @@ foreach ($name in $solutions.Keys) {
         if (-not (Test-Path (Join-Path $repository "solutions/$name/src/bots/$($test.agent)"))) { $problems.Add("${file}: agentTests has agent '$($test.agent)', which is not in src/bots/.") }
         if (-not $evaluated[$name]) { $problems.Add("${file}: agentTests needs an eval or test environment, because the tests run there.") }
     }
+    # Copilot Studio shows the severity of content safety as 0 to 7, but saves it as a part of 1. From 1 on, every answer passes.
+    foreach ($set in Get-TestSet (Join-Path $repository "solutions/$name/src")) {
+        $data = "$($set.Components[0].Folder)/data"
+        if (-not (Test-Path $data)) { continue }
+        foreach ($grader in (Get-Content $data -Raw | ConvertFrom-Yaml).graders | Where-Object { $_.kind -eq 'ContentSafetyGrader' -and $_.threshold -ge 1 }) {
+            $problems.Add("solutions/$name/src/botcomponents/$($set.Components[0].Id)/data: threshold $($grader.threshold) for $($grader.category) lets every answer pass. Divide the severity by 7, such as 0.143 for 1.")
+        }
+    }
     foreach ($test in $solutions[$name].sharedTests | Where-Object { $_ }) {
         $count = @(Get-TestSet (Join-Path $repository "solutions/$name/src") | Where-Object Name -EQ $test.testSet).Count
         if ($count -ne 1) { $problems.Add("${file}: src/ has $count test sets with the name '$($test.testSet)', instead of one.") }
