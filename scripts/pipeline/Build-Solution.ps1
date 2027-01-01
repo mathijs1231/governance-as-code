@@ -3,29 +3,35 @@
 .SYNOPSIS
     Packs solutions from the client's repository as managed solutions, ready for every stage.
 .DESCRIPTION
-    Has no access to the tenant. Writes to OutputDirectory:
+    Has no access to the tenant. templates/steps/build-solutions.yml has a step for each action:
+      Choose     finds the solutions and the order to import them
+      Pack       makes the packages
+      Settings   makes the settings for each stage, and decides which stages can be deployed
+    They write to OutputDirectory:
       <name>.zip            the managed solution, with the number of the run as the last part of its version
       <name>.<stage>.zip    the same with the shared test sets, for the stage that tests the agents: EVAL, or TEST without EVAL
       <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
-      solutions.json        the solutions in the order to import them, with their environments and what to check after the import
+      solutions.json        the solutions in the order to import them, with their environments and what to check after the import.
+                            Every action adds its part.
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
-    first stage where one is missing, with a warning for each. Sets the output variables eval, test, acc and prod to true or
-    false. Adds the test sets in sharedTests of any solution.yaml to every agent, and lets Test-Agent.ps1 run them.
+    first stage where one is missing, with a warning for each. Settings sets the output variables eval, test, acc and prod to
+    true or false. Pack adds the test sets in sharedTests of any solution.yaml to every agent, and lets Test-Agent.ps1 run them.
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository. For 'changed' it needs the last two commits.
 .PARAMETER Solution
-    Unique names, or 'changed' for the solutions that the last commit on main changed. In a pull request, that commit is the
-    merge that Azure DevOps prepares.
+    Only for Choose. Unique names, or 'changed' for the solutions that the last commit on main changed. In a pull request, that
+    commit is the merge that Azure DevOps prepares.
 .PARAMETER LastStage
-    Stages after this one are left out.
+    Only for Settings. Stages after this one are left out.
 .PARAMETER CheckOnly
     For a pull request: also builds another branch than main, and only warns about missing values.
 #>
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)] [ValidateSet('Choose', 'Pack', 'Settings')] [string] $Action,
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $OutputDirectory,
-    [Parameter(Mandatory)] [string[]] $Solution,
+    [string[]] $Solution,
     [ValidateSet('eval', 'test', 'acc', 'prod')] [string] $LastStage = 'prod',
     [switch] $CheckOnly
 )
@@ -38,7 +44,7 @@ $root = (Resolve-Path $ConfigurationRoot).Path
 $output = (New-Item $OutputDirectory -ItemType Directory -Force).FullName
 
 if (-not $CheckOnly -and $env:BUILD_SOURCEBRANCH -ne 'refs/heads/main') { throw 'Only the branch main can be deployed. Merge the change first.' }
-if (-not $env:BUILD_BUILDID) { throw 'Environment variable BUILD_BUILDID is missing. Run this script from templates/stages/build-solutions.yml.' }
+if (-not $env:BUILD_BUILDID) { throw 'Environment variable BUILD_BUILDID is missing. Run this script from templates/steps/build-solutions.yml.' }
 
 function Write-PipelineWarning {
     param([string] $Message)
@@ -47,46 +53,60 @@ function Write-PipelineWarning {
 }
 
 # --- Which solutions, and in which order -----------------------------------------------------------------------------
-if ("$Solution" -eq 'changed') {
-    $Solution = git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
-        Select-Object -Unique | Where-Object { Test-Path "$root/solutions/$_/solution.yaml" }
-}
-$definitions = @{}
-foreach ($name in $Solution) {
-    $file = "$root/solutions/$name/solution.yaml"
-    if ($name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path $file)) { throw "There is no solution '$name' in solutions/." }
-    $definitions[$name] = Get-Content $file -Raw | ConvertFrom-Yaml
-}
-$remaining = [System.Collections.Generic.List[string]]@($definitions.Keys | Sort-Object)
-$ordered = @(while ($remaining.Count) {
-        $next = $remaining | Where-Object { -not ($definitions[$_].dependsOn | Where-Object { $_ -in $remaining }) } | Select-Object -First 1
-        if (-not $next) { throw "These solutions depend on each other in a circle: $($remaining -join ', '). Correct dependsOn." }
-        $null = $remaining.Remove($next)
-        $next
-    })
+function Read-Definition {
+    param([string[]] $Name)
 
-# --- Test sets for every agent ---------------------------------------------------------------------------------------
-$sharedTests = @(foreach ($file in Get-ChildItem "$root/solutions/*/solution.yaml") {
-        foreach ($test in (Get-Content $file -Raw | ConvertFrom-Yaml).sharedTests | Where-Object { $_ }) {
-            $set = @(Get-TestSet "$($file.Directory)/src" | Where-Object Name -EQ $test.testSet)
-            if ($set.Count -ne 1) { throw "solutions/$($file.Directory.Name) has $($set.Count) test sets with the name '$($test.testSet)', instead of one." }
-            @{ Owner = $file.Directory.Name; TestSet = $set[0]; PassRate = $test.passRate; Exclude = $test.exclude }
-        }
-    })
+    $definitions = @{}
+    foreach ($item in $Name) { $definitions[$item] = Get-Content "$root/solutions/$item/solution.yaml" -Raw | ConvertFrom-Yaml }
+    $definitions
+}
 
-# --- Build -----------------------------------------------------------------------------------------------------------
-$environmentFiles = Read-EnvironmentFile $root
-$allStages = 'eval', 'test', 'acc', 'prod'
-$stages = $allStages[0..$allStages.IndexOf($LastStage)]
-$missing = @{}
-$built = @(foreach ($name in $ordered) {
+if ($Action -eq 'Choose') {
+    if (-not $Solution) { throw "Choose needs the names of the solutions, or 'changed'." }
+    if ("$Solution" -eq 'changed') {
+        $Solution = git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
+            Select-Object -Unique | Where-Object { Test-Path "$root/solutions/$_/solution.yaml" }
+    }
+    foreach ($name in $Solution) {
+        if ($name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path "$root/solutions/$name/solution.yaml")) { throw "There is no solution '$name' in solutions/." }
+    }
+    $definitions = Read-Definition $Solution
+    $remaining = [System.Collections.Generic.List[string]]@($definitions.Keys | Sort-Object)
+    $ordered = @(while ($remaining.Count) {
+            $next = $remaining | Where-Object { -not ($definitions[$_].dependsOn | Where-Object { $_ -in $remaining }) } | Select-Object -First 1
+            if (-not $next) { throw "These solutions depend on each other in a circle: $($remaining -join ', '). Correct dependsOn." }
+            $null = $remaining.Remove($next)
+            $next
+        })
+    ConvertTo-Json @($ordered | ForEach-Object { [ordered]@{ name = $_ } }) | Set-Content "$output/solutions.json"
+    Write-Host ($ordered ? "Solutions in the order to import them: $($ordered -join ', ')." : 'There is no solution to build.')
+    return
+}
+
+$built = @(Get-Content "$output/solutions.json" -Raw | ConvertFrom-Json -AsHashtable)
+$definitions = Read-Definition $built.name
+
+# --- Pack ------------------------------------------------------------------------------------------------------------
+if ($Action -eq 'Pack') {
+    # Test sets for every agent
+    $sharedTests = @(foreach ($file in Get-ChildItem "$root/solutions/*/solution.yaml") {
+            foreach ($test in (Get-Content $file -Raw | ConvertFrom-Yaml).sharedTests | Where-Object { $_ }) {
+                $set = @(Get-TestSet "$($file.Directory)/src" | Where-Object Name -EQ $test.testSet)
+                if ($set.Count -ne 1) { throw "solutions/$($file.Directory.Name) has $($set.Count) test sets with the name '$($test.testSet)', instead of one." }
+                @{ Owner = $file.Directory.Name; TestSet = $set[0]; PassRate = $test.passRate; Exclude = $test.exclude }
+            }
+        })
+
+    foreach ($item in $built) {
+        $name = $item.name
         $folder = "$root/solutions/$name"
         $manifest = "$folder/src/Other/Solution.xml"
         $xml = [xml]::new()
         $xml.PreserveWhitespace = $true
         $xml.Load($manifest)
         $version = [version]$xml.ImportExportXml.SolutionManifest.Version
-        $xml.ImportExportXml.SolutionManifest.Version = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, [Math]::Max(0, $version.Build), $env:BUILD_BUILDID
+        $item.version = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, [Math]::Max(0, $version.Build), $env:BUILD_BUILDID
+        $xml.ImportExportXml.SolutionManifest.Version = $item.version
         $xml.Save($manifest)
         pac solution pack --zipfile "$output/$name.zip" --folder "$folder/src" --packagetype Managed | Write-Host
 
@@ -105,47 +125,55 @@ $built = @(foreach ($name in $ordered) {
         # Later stages do not need the shared test sets, so only the stage that runs them gets this file.
         if ($agents -and $sharedTests -and $testStage) { pac solution pack --zipfile "$output/$name.$testStage.zip" --folder "$folder/src" --packagetype Managed | Write-Host }
 
-        $generated = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).json"
-        pac solution create-settings --solution-folder "$folder/src" --settings-file $generated | Write-Host
-        $required = Get-Content $generated -Raw | ConvertFrom-Json
-        Remove-Item $generated
-
-        $environments = [ordered]@{}
-        foreach ($stage in $stages | Where-Object { $definitions[$name].environments[$_] }) {
-            $environment = $definitions[$name].environments[$stage]
-            $file = "solutions/$name/settings/$environment.json"
-            $settings = (Test-Path "$root/$file") ? (Get-Content "$root/$file" -Raw | ConvertFrom-Json) : $null
-            $variables = @($settings.EnvironmentVariables | Where-Object { $_.Value -and $_.SchemaName -in $required.EnvironmentVariables.SchemaName } |
-                    Select-Object SchemaName, Value)
-            $connections = @($settings.ConnectionReferences | Where-Object { $_.ConnectionId -and $_.LogicalName -in $required.ConnectionReferences.LogicalName } |
-                    Select-Object LogicalName, ConnectionId, ConnectorId)
-
-            foreach ($variable in $required.EnvironmentVariables | Where-Object { -not $_.DefaultValue -and $_.SchemaName -notin $variables.SchemaName }) {
-                $missing[$stage] += @("${file}: environment variable $($variable.SchemaName) has no value.")
-            }
-            foreach ($reference in $required.ConnectionReferences | Where-Object LogicalName -NotIn $connections.LogicalName) {
-                Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off, and the run stops there, until someone chooses one in the environment."
-            }
-            [ordered]@{ EnvironmentVariables = $variables; ConnectionReferences = $connections } | ConvertTo-Json -Depth 5 | Set-Content "$output/$name.$stage.json"
-            $environments[$stage] = [ordered]@{ name = $environment; domain = $environmentFiles[$environment].domain }
-        }
         # Category 5 is a cloud flow. One that is off in DEV may stay off.
         $flows = Get-ChildItem "$folder/src/Workflows" -Filter *.data.xml -File -ErrorAction Ignore | ForEach-Object {
             $flow = ([xml](Get-Content $_ -Raw)).Workflow
             if ($flow.Category -eq '5' -and $flow.StateCode -eq '1') { [ordered]@{ id = $flow.WorkflowId.Trim('{}'); name = $flow.GetAttribute('Name') } }
         }
-        [ordered]@{
-            name                 = $name
-            version              = $xml.ImportExportXml.SolutionManifest.Version
-            source               = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
-            agents               = $agents
-            flows                = @($flows)
-            connectionReferences = @($required.ConnectionReferences | ForEach-Object LogicalName)
-            agentTests           = $tests
-            testStage            = $testStage
-            environments         = $environments
+        $item.agents = $agents
+        $item.flows = @($flows)
+        $item.agentTests = $tests
+        $item.testStage = $testStage
+        Write-Host "Packed $name $($item.version)."
+    }
+    ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"
+    return
+}
+
+# --- Settings --------------------------------------------------------------------------------------------------------
+$environmentFiles = Read-EnvironmentFile $root
+$allStages = 'eval', 'test', 'acc', 'prod'
+$stages = $allStages[0..$allStages.IndexOf($LastStage)]
+$missing = @{}
+foreach ($item in $built) {
+    $name = $item.name
+    $generated = Join-Path ([System.IO.Path]::GetTempPath()) "$([guid]::NewGuid()).json"
+    pac solution create-settings --solution-folder "$root/solutions/$name/src" --settings-file $generated | Write-Host
+    $required = Get-Content $generated -Raw | ConvertFrom-Json
+    Remove-Item $generated
+
+    $item.source = [ordered]@{ name = $definitions[$name].environments.dev; domain = $environmentFiles[$definitions[$name].environments.dev].domain }
+    $item.connectionReferences = @($required.ConnectionReferences | ForEach-Object LogicalName)
+    $item.environments = [ordered]@{}
+    foreach ($stage in $stages | Where-Object { $definitions[$name].environments[$_] }) {
+        $environment = $definitions[$name].environments[$stage]
+        $file = "solutions/$name/settings/$environment.json"
+        $settings = (Test-Path "$root/$file") ? (Get-Content "$root/$file" -Raw | ConvertFrom-Json) : $null
+        $variables = @($settings.EnvironmentVariables | Where-Object { $_.Value -and $_.SchemaName -in $required.EnvironmentVariables.SchemaName } |
+                Select-Object SchemaName, Value)
+        $connections = @($settings.ConnectionReferences | Where-Object { $_.ConnectionId -and $_.LogicalName -in $required.ConnectionReferences.LogicalName } |
+                Select-Object LogicalName, ConnectionId, ConnectorId)
+
+        foreach ($variable in $required.EnvironmentVariables | Where-Object { -not $_.DefaultValue -and $_.SchemaName -notin $variables.SchemaName }) {
+            $missing[$stage] += @("${file}: environment variable $($variable.SchemaName) has no value.")
         }
-    })
+        foreach ($reference in $required.ConnectionReferences | Where-Object LogicalName -NotIn $connections.LogicalName) {
+            Write-PipelineWarning "${file}: $($reference.LogicalName) has no connection. Flows that use it stay off, and the run stops there, until someone chooses one in the environment."
+        }
+        [ordered]@{ EnvironmentVariables = $variables; ConnectionReferences = $connections } | ConvertTo-Json -Depth 5 | Set-Content "$output/$name.$stage.json"
+        $item.environments[$stage] = [ordered]@{ name = $environment; domain = $environmentFiles[$environment].domain }
+    }
+}
 ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"
 
 # --- Which stages can go on ------------------------------------------------------------------------------------------

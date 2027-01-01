@@ -6,45 +6,42 @@ parameters:
 
 stages:
   - stage: Solutions
+    displayName: 🔎 Check the solutions
     dependsOn: Validate
     condition: and(succeeded(), eq(dependencies.Validate.outputs['Validate.solutions.changed'], 'true'))
     jobs:
       - job: Check
+        displayName: 🔎 Build and check the solutions
         pool:
           vmImage: ubuntu-24.04
         steps:
-          - checkout: self
-            path: s/client
-            fetchDepth: 2 # to see what the pull request changes
-          - checkout: product
-            path: s/product
-          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
-          - template: ../steps/power-platform-cli.yml
-          - task: PowerShell@2
-            displayName: Build solutions
-            inputs:
-              pwsh: true
-              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Build-Solution.ps1
-              arguments: >-
-                -ConfigurationRoot $(Pipeline.Workspace)/s/client
-                -OutputDirectory $(Agent.TempDirectory)/solutions
-                -Solution changed
-                -CheckOnly
+          - template: ../steps/build-solutions.yml
+            parameters:
+              solutions: changed
+              checkOnly: true
           - task: AzureCLI@2
-            displayName: Run the solution checker
+            displayName: 🔎 Run the solution checker
             inputs:
               azureSubscription: ${{ parameters.azureServiceConnection }}
               addSpnToEnvironment: true
               scriptType: pscore
               scriptLocation: scriptPath
               scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Solution.ps1
-              arguments: -PackageDirectory $(Agent.TempDirectory)/solutions -ReportDirectory $(Build.ArtifactStagingDirectory)
+              arguments: >-
+                -Action Run
+                -PackageDirectory $(Agent.TempDirectory)/solutions
+                -ReportDirectory $(Build.ArtifactStagingDirectory)
             env:
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)
               SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
-          # The report matters most when the check fails. A second attempt needs another name for its artifact.
+          # A second attempt needs another name for its artifact.
           - publish: $(Build.ArtifactStagingDirectory)
             artifact: solution-check-$(System.JobAttempt)
-            displayName: Publish report
+            displayName: 📤 Publish the report
             condition: succeededOrFailed()
+          - task: PowerShell@2
+            displayName: 🛑 Stop at critical issues
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Solution.ps1
+              arguments: -Action Judge -PackageDirectory $(Agent.TempDirectory)/solutions

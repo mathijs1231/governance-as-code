@@ -26,6 +26,29 @@ BeforeAll {
         }
     }
 
+    # Returns the steps of a template, also the ones that depend on a parameter.
+    function Get-Step {
+        param($Steps)
+
+        foreach ($step in $Steps) {
+            if ("$($step.Keys)" -like '${{*}}') { $step.Values | ForEach-Object { Get-Step $_ } } else { $step }
+        }
+    }
+
+    # Returns the stages, jobs and steps without a name. The name of a step can depend on a parameter.
+    function Get-Unnamed {
+        param($Node)
+
+        if ($Node -is [System.Collections.IDictionary]) {
+            $kind = $Node.Keys | Where-Object { $_ -in 'stage', 'job', 'deployment', 'task', 'pwsh', 'bash', 'checkout', 'download', 'publish' } | Select-Object -First 1
+            $keys = @($Node.Keys) + @($Node.Keys | Where-Object { $_ -like '${{*' -and $Node[$_] -is [System.Collections.IDictionary] } | ForEach-Object { $Node[$_].Keys })
+            if ($kind -and 'displayName' -notin $keys) { "${kind}: $($Node[$kind])" }
+            foreach ($key in $Node.Keys | Where-Object { $_ -notin 'parameters', 'inputs' }) { Get-Unnamed $Node[$key] }
+        } elseif ($Node -is [System.Collections.IList]) {
+            foreach ($item in $Node) { Get-Unnamed $item }
+        }
+    }
+
     function Resolve-Template {
         param([string] $Template, [string] $From)
 
@@ -61,6 +84,10 @@ Describe 'Pipeline files' {
         $scripts | Where-Object { -not (Test-Path (Join-Path $script:root $_)) } | Should -BeNullOrEmpty
     }
 
+    It 'gives every stage, job and step in <Name> a name that says what it does' -ForEach $yamlFiles {
+        Get-Unnamed (Get-Content $Path -Raw | ConvertFrom-Yaml) | Should -BeNullOrEmpty
+    }
+
     It 'pins the product version in <Name>' -ForEach $pipelines {
         $product = (Get-Content $Path -Raw | ConvertFrom-Yaml)['resources']['repositories'] | Where-Object { $_['repository'] -eq 'product' }
         $product['ref'] | Should -Match '^refs/tags/v\d+\.\d+\.\d+$'
@@ -88,6 +115,13 @@ Describe 'Pipeline files' {
         $allowed | Should -Be '${{ parameters.allowDelete }}', $true
         $form = (Get-Content (Join-Path $script:root 'client-template/pipelines/platform-provision.yml') -Raw | ConvertFrom-Yaml)['parameters']
         ($form | Where-Object { $_['name'] -eq 'allowDelete' })['default'] | Should -BeFalse
+    }
+
+    It 'saves the state after an error too, but only with the lock' {
+        $steps = @(Get-Step (Get-Content (Join-Path $script:root 'templates/steps/terraform.yml') -Raw | ConvertFrom-Yaml)['steps'])
+        $actions = $steps | ForEach-Object { "$($_['inputs'].arguments)" -match '-(Action|Command) (\S+)' ? $Matches[2] : $null }
+        $actions | Where-Object { $_ } | Should -Be 'Init', 'Get', 'Lock', '${{', 'Save', '${{', '${{'
+        ($steps | Where-Object { $_['inputs'].arguments -match '-Action Save' })['condition'] | Should -Be "and(succeededOrFailed(), eq(variables.stateIsLocked, 'true'))"
     }
 
     It 'applies only through an environment that can require approval' {

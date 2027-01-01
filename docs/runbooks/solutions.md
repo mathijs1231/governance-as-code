@@ -93,17 +93,18 @@ TEST fails, or nobody approves ACC in time, or somebody rejects it, the later st
 You can also start the pipeline by hand, with the names of the solutions and the last stage you want. It always deploys
 what is on `main`, and always passes through the earlier stages.
 
-For each solution the pipeline:
+Every stage has a step for each of these, so the run shows what it is doing and where it stopped:
 
 1. Uses the version from DEV, with the number of the run as the last part. All stages get the same file. Only the stage that tests
    the agents also gets the [shared test sets](#give-every-agent-the-same-test-set).
-2. Stops if the environment has a newer version, or an unmanaged one.
-3. Imports the solution. For an existing solution this is an upgrade, which also removes what is no longer in it.
-4. Turns on the flows and publishes the agents. Right after its first import, an agent can refuse that. The pipeline then tries
-   again, for about two minutes.
-5. Checks the result. The stage fails when an agent is not published, or when a flow is off that was on in DEV. The log
-   names them, with the reason when publishing was refused. A connection reference without a connection gives a warning, because
-   an agent can also ask each user to sign in.
+2. Stops if an environment has a newer version, or an unmanaged one. Nothing changes before all of them passed this check.
+3. Imports the solutions and turns on their flows. For an existing solution this is an upgrade, which also removes what is no
+   longer in it.
+4. Publishes the agents, after all imports. Right after its first import, an agent can refuse that. The pipeline then tries again,
+   for about two minutes. The stage fails when an agent is not published, and the log has the reason.
+5. Checks the flows and connections, also when an agent could not be published. The stage fails when a flow is off that was on in
+   DEV. A connection reference without a connection gives a warning, because an agent can also ask each user to sign in.
+6. [Tests the agents](#test-the-agents), in EVAL or TEST.
 
 **Go back to an earlier version:** revert the pull request in Azure Repos and merge that. The old content then gets a new
 version number and goes through the same stages.
@@ -306,6 +307,9 @@ new version with its own next release.
 
 - **When the test set is not there** after the deployment, the run says which ones are. In DEV, open the solution, select the
   agent, choose **Advanced** > **Add required objects**, and export again.
+- **Which step failed** says what went wrong. When *Find the test sets of the agents* or *Ask the agents the test questions* fails,
+  the tests could not run. When *Stop when too few answers are good* fails, they did run, and the **Tests** tab shows the answers
+  that were not good.
 - **Rerun failed jobs** runs the tests again, and that costs Copilot Credits again. All tests together can take 45 minutes.
 - **The tests use the draft of the agent**, also after a deployment. That is the version from the solution. In a trial, the
   published version of an agent that signs its users in answered every question with `SystemError`, because nobody was signed in.

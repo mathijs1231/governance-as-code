@@ -9,38 +9,76 @@ parameters:
 
 stages:
   - stage: Export
+    displayName: 📤 Export
     jobs:
       - job: Export
+        displayName: 📤 Export the solutions
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         pool:
           vmImage: ubuntu-24.04
         steps:
           - checkout: self
+            displayName: 📥 Get the settings of this repository
             path: s/client
             persistCredentials: true
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
+            displayName: 📦 Install powershell-yaml
           - template: ../steps/power-platform-cli.yml
-          - task: AzureCLI@2
-            displayName: Export solutions
-            inputs:
-              azureSubscription: ${{ parameters.azureServiceConnection }}
-              addSpnToEnvironment: true
-              scriptType: pscore
-              scriptLocation: inlineScript
-              inlineScript: |
-                $request = @{
-                    ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
-                    Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
-                }
-                if ($env:REQUEST_ENVIRONMENT -ne 'from solution.yaml') { $request.Environment = $env:REQUEST_ENVIRONMENT.Trim() }
-                & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1' @request
+          - pwsh: |
+              $request = @{
+                  ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                  WorkDirectory     = '$(Agent.TempDirectory)/export'
+                  Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
+              }
+              if ($env:REQUEST_ENVIRONMENT -ne 'from solution.yaml') { $request.Environment = $env:REQUEST_ENVIRONMENT.Trim() }
+              & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1' -Action Check @request
+            displayName: 🔎 Check what is filled in
             # What people type goes through variables, never into the script itself. Without the dollar
             # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
             env:
               REQUEST_SOLUTIONS: ${{ replace(parameters.solutions, '$', '') }}
               REQUEST_ENVIRONMENT: ${{ replace(parameters.environment, '$', '') }}
+          - task: AzureCLI@2
+            displayName: 📢 Publish the changes in DEV
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              addSpnToEnvironment: true
+              scriptType: pscore
+              scriptLocation: scriptPath
+              scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
+              arguments: >-
+                -Action Publish
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+            env:
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)
               SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+          - task: AzureCLI@2
+            displayName: 📤 Export the solutions
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              addSpnToEnvironment: true
+              scriptType: pscore
+              scriptLocation: scriptPath
+              scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
+              arguments: >-
+                -Action Export
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+          - task: PowerShell@2
+            displayName: 📝 Write the source and the settings
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
+              arguments: >-
+                -Action Write
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+                -PullRequestFile $(Agent.TempDirectory)/pull-request.json
+          - template: ../steps/open-pull-request.yml

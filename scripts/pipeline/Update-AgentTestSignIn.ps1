@@ -5,10 +5,14 @@
 .DESCRIPTION
     A sign-in stops working after 90 days. Microsoft Entra gives a new one every time it is used, so a run every month keeps the
     account signed in. When a run fails, the old sign-in stays in the variable group.
+    Check only looks at the variable group, so it needs no sign-in. Renew does the same and then replaces the sign-in. That stays
+    one step, so that the new sign-in never leaves it.
     Saves it with the access token of the pipeline run. For that, the build service needs the role Administrator on the group.
 #>
 [CmdletBinding()]
-param()
+param(
+    [Parameter(Mandatory)] [ValidateSet('Check', 'Renew')] [string] $Action
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -24,6 +28,10 @@ if ($group.Count -ne 1) { throw "The pipeline does not see the variable group ag
 $group = Invoke-RestMethod "$groups/$($group[0].id)?api-version=7.1" -Headers $headers
 if ($group.isShared -and -not $group.variableGroupProjectReferences) { throw 'The variable group agent-tests is shared, but Azure DevOps does not say with which projects. Use a group that only this project has.' }
 if ($group.type -eq 'AzureKeyVault') { throw 'The variable group agent-tests is linked to a Key Vault. This pipeline can only save the sign-in in the group itself.' }
+if ($Action -eq 'Check') {
+    Write-Host 'The pipeline can read the variable group agent-tests.'
+    return
+}
 
 $refreshToken = (Get-AgentTestSignIn).refresh_token
 if (-not $refreshToken) { throw 'Microsoft Entra did not give a new sign-in. The old one is still in the variable group.' }

@@ -17,9 +17,11 @@ parameters:
 
 stages:
   - stage: Plan
+    displayName: 📝 Plan
     dependsOn: Validate
     jobs:
       - job: Plan
+        displayName: 📝 Compare the settings with the tenant
         pool:
           vmImage: ubuntu-24.04
         steps:
@@ -35,8 +37,8 @@ stages:
               allowDelete: ${{ parameters.allowDelete }}
           - publish: $(Build.ArtifactStagingDirectory)
             artifact: plan
-            displayName: Publish plan
+            displayName: 📤 Publish the plan
           # The settings as Terraform reads them, with the files that the business lines stand for.
           - publish: $(Pipeline.Workspace)/settings
             artifact: settings
-            displayName: Publish settings
+            displayName: 📤 Publish the combined settings

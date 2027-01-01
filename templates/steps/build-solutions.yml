@@ -1,0 +1,59 @@
+# Packs solutions from the client's repository with scripts/pipeline/Build-Solution.ps1, in the folder solutions of
+# $(Agent.TempDirectory). Has no access to the tenant. The last step has the output variables eval, test, acc and prod.
+parameters:
+  - name: solutions # unique names, or changed for the ones in the last commit
+    type: string
+  - name: lastStage
+    type: string
+    default: prod
+    values: [eval, test, acc, prod]
+  - name: checkOnly # for a pull request
+    type: boolean
+    default: false
+
+steps:
+  - checkout: self
+    displayName: 📥 Get the solutions of this repository
+    path: s/client
+    fetchDepth: 2 # to see what the last commit changed
+  - checkout: product
+    displayName: 📥 Get the shared code
+    path: s/product
+  - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+    displayName: 📦 Install powershell-yaml
+  - template: power-platform-cli.yml
+  - pwsh: |
+      $request = @{
+          ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+          OutputDirectory   = '$(Agent.TempDirectory)/solutions'
+          Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
+          CheckOnly         = $${{ parameters.checkOnly }}
+      }
+      & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Build-Solution.ps1' -Action Choose @request
+    displayName: 🔎 Choose the solutions and their order
+    # Without the dollar signs, Azure Pipelines cannot replace $(...) in what people type with the value of a variable or
+    # secret.
+    env:
+      REQUEST_SOLUTIONS: ${{ replace(parameters.solutions, '$', '') }}
+  - task: PowerShell@2
+    displayName: 🔨 Pack the solutions
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Build-Solution.ps1
+      arguments: >-
+        -Action Pack
+        -ConfigurationRoot $(Pipeline.Workspace)/s/client
+        -OutputDirectory $(Agent.TempDirectory)/solutions
+        -CheckOnly:$${{ parameters.checkOnly }}
+  - task: PowerShell@2
+    name: solutions
+    displayName: 🧩 Make the settings for each stage
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Build-Solution.ps1
+      arguments: >-
+        -Action Settings
+        -ConfigurationRoot $(Pipeline.Workspace)/s/client
+        -OutputDirectory $(Agent.TempDirectory)/solutions
+        -LastStage ${{ parameters.lastStage }}
+        -CheckOnly:$${{ parameters.checkOnly }}

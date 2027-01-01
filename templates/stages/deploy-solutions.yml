@@ -21,6 +21,7 @@ parameters:
 
 stages:
   - stage: Eval
+    displayName: 🧪 EVAL
     dependsOn: Build
     condition: >-
       and(
@@ -30,6 +31,7 @@ stages:
     lockBehavior: sequential
     jobs:
       - job: Eval
+        displayName: 🧪 Deploy to EVAL and test the agents
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         ${{ if ne(parameters.agentTestClientId, '') }}:
           variables:
@@ -44,6 +46,7 @@ stages:
               agentTestClientId: ${{ parameters.agentTestClientId }}
 
   - stage: Test
+    displayName: 🧪 TEST
     dependsOn: [Build, Eval]
     condition: >-
       and(
@@ -57,6 +60,7 @@ stages:
     lockBehavior: sequential
     jobs:
       - job: Test
+        displayName: 🧪 Deploy to TEST and test the agents
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         ${{ if ne(parameters.agentTestClientId, '') }}:
           variables:
@@ -71,6 +75,7 @@ stages:
               agentTestClientId: ${{ parameters.agentTestClientId }}
 
   - stage: Acc
+    displayName: 🚀 ACC
     dependsOn: [Build, Eval, Test]
     condition: >-
       and(
@@ -88,6 +93,7 @@ stages:
     lockBehavior: sequential
     jobs:
       - deployment: Acc
+        displayName: 🚀 Deploy to ACC
         environment: ${{ parameters.accApprovalEnvironment }}
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         pool:
@@ -102,6 +108,7 @@ stages:
                     azureServiceConnection: ${{ parameters.azureServiceConnection }}
 
   - stage: Prod
+    displayName: 🚀 PROD
     dependsOn: [Build, Eval, Test, Acc]
     condition: >-
       and(
@@ -123,6 +130,7 @@ stages:
     lockBehavior: sequential
     jobs:
       - deployment: Prod
+        displayName: 🚀 Deploy to PROD
         environment: ${{ parameters.prodApprovalEnvironment }}
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         pool:

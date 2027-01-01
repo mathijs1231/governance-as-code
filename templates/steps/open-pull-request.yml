@@ -1,0 +1,23 @@
+# Checks the files that the steps before it wrote in s/client, and opens a pull request with them. Those steps stage the files
+# and write the title and description in pull-request.json. Without changes there is no pull request.
+parameters:
+  - name: checkCondition # when to check the settings
+    type: string
+    default: succeeded()
+
+steps:
+  - task: PowerShell@2
+    displayName: 🔎 Check all settings
+    condition: ${{ parameters.checkCondition }}
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
+      arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client
+  - task: PowerShell@2
+    displayName: 🔀 Open a pull request
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/New-PullRequest.ps1
+      arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -PullRequestFile $(Agent.TempDirectory)/pull-request.json
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)

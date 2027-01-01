@@ -17,6 +17,7 @@ parameters:
 
 stages:
   - stage: Apply
+    displayName: 🚀 Apply
     dependsOn: Plan
     condition: >-
       and(succeeded(), or(
@@ -25,6 +26,7 @@ stages:
       eq(dependencies.Plan.outputs['Plan.environmentSettings.hasChanges'], 'true')))
     jobs:
       - deployment: Apply
+        displayName: 🚀 Apply the plan to the tenant
         environment: ${{ parameters.approvalEnvironment }}
         pool:
           vmImage: ubuntu-24.04
@@ -34,9 +36,11 @@ stages:
               steps:
                 - download: current
                   artifact: plan
+                  displayName: 📥 Get the plan
                 # In the same place as in the stage Plan, because the saved plan refers to these files.
                 - download: current
                   artifact: settings
+                  displayName: 📥 Get the combined settings
                 - template: ../steps/terraform.yml
                   parameters:
                     command: Apply
@@ -48,5 +52,5 @@ stages:
                     planDirectory: $(Pipeline.Workspace)/plan
                 - publish: $(Pipeline.Workspace)/plan/evidence
                   artifact: evidence
-                  displayName: Publish evidence
+                  displayName: 📤 Publish the evidence
                   condition: succeededOrFailed()

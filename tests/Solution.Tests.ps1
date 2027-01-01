@@ -125,6 +125,68 @@ Describe 'Solutions' {
             }
         }
 
+        # These run the same steps as the templates, each of them as a separate call.
+        function Invoke-ExportStep {
+            param([string] $ConfigurationRoot, [string[]] $Solution, [string] $Environment)
+
+            $for = @{ ConfigurationRoot = $ConfigurationRoot; WorkDirectory = Join-Path $TestDrive ([guid]::NewGuid()) }
+            $file = Join-Path $TestDrive 'pull-request.json'
+            & "$scripts/Export-Solution.ps1" -Action Check @for -Solution $Solution -Environment $Environment 6>$null
+            foreach ($action in 'Publish', 'Export') { & "$scripts/Export-Solution.ps1" -Action $action @for 6>$null }
+            & "$scripts/Export-Solution.ps1" -Action Write @for -PullRequestFile $file 6>$null 2>$null
+            & "$root/scripts/validation/Test-Configuration.ps1" -ConfigurationRoot $ConfigurationRoot 6>$null
+            & "$scripts/New-PullRequest.ps1" -ConfigurationRoot $ConfigurationRoot -PullRequestFile $file 6>$null 2>$null
+        }
+
+        # The next ones return the log.
+        function Invoke-BuildStep {
+            param([string] $ConfigurationRoot, [string] $OutputDirectory, [string[]] $Solution, [string] $LastStage = 'prod', [switch] $CheckOnly)
+
+            $for = @{ ConfigurationRoot = $ConfigurationRoot; OutputDirectory = $OutputDirectory; CheckOnly = $CheckOnly }
+            $(
+                & "$scripts/Build-Solution.ps1" -Action Choose @for -Solution $Solution
+                & "$scripts/Build-Solution.ps1" -Action Pack @for
+                & "$scripts/Build-Solution.ps1" -Action Settings @for -LastStage $LastStage
+            ) 6>&1 | ForEach-Object { "$_" }
+        }
+
+        function Invoke-CheckerStep {
+            param([string] $PackageDirectory, [string] $ReportDirectory)
+
+            & "$scripts/Test-Solution.ps1" -Action Run -PackageDirectory $PackageDirectory -ReportDirectory $ReportDirectory 6>$null
+            & "$scripts/Test-Solution.ps1" -Action Judge -PackageDirectory $PackageDirectory 6>$null
+        }
+
+        function Invoke-DeployStep {
+            param([string] $PackageDirectory, [string] $Stage)
+
+            $problem = $null
+            $imported = $false
+            foreach ($action in 'Check', 'Import', 'Publish', 'Verify') {
+                if ($problem -and -not ($action -eq 'Verify' -and $imported)) { continue }
+                try {
+                    & "$scripts/Deploy-Solution.ps1" -Action $action -PackageDirectory $PackageDirectory -Stage $Stage 6>&1 | ForEach-Object {
+                        if ("$_" -eq '##vso[task.setvariable variable=solutionsImported]true') { $imported = $true }
+                        "$_"
+                    }
+                } catch { $problem = "$problem$_`n" }
+            }
+            if ($problem) { throw $problem }
+        }
+
+        function Invoke-AgentTestStep {
+            param([hashtable] $Find = @{ PackageDirectory = $package; Stage = 'test' })
+
+            $found = $false
+            & "$scripts/Test-Agent.ps1" -Action Find @Find 6>&1 | ForEach-Object {
+                if ("$_" -eq '##vso[task.setvariable variable=agentTestsFound]true') { $found = $true }
+                "$_"
+            }
+            if (-not $found) { return }
+            & "$scripts/Test-Agent.ps1" -Action Run 6>&1 | ForEach-Object { "$_" }
+            & "$scripts/Test-Agent.ps1" -Action Judge 6>&1 | ForEach-Object { "$_" }
+        }
+
         function Edit-Json {
             param([string] $Path, [scriptblock] $Change)
 
@@ -173,7 +235,7 @@ Describe 'Solutions' {
             $urls = & "$scripts/Connect-PowerPlatform.ps1" -Domain contoso-agents-dev, contoso-agents-prod
             $urls['contoso-agents-dev'] | Should -Be 'https://dev.crm4.dynamics.com'
             $urls['contoso-agents-prod'] | Should -Be 'https://prod.crm4.dynamics.com'
-            $pacCalls | Should -Be 'auth create --name governance-as-code --azureDevOpsFederated --tenant tenant-id --applicationId app-id'
+            $pacCalls | Should -Be 'auth create --azureDevOpsFederated --tenant tenant-id --applicationId app-id'
             $env:PAC_ADO_ID_TOKEN_REQUEST_URL | Should -Be 'https://dev.azure.com/oidc?api-version=7.1&serviceConnectionId=connection-id'
         }
 
@@ -185,7 +247,7 @@ Describe 'Solutions' {
     Context 'Export-Solution.ps1' {
         It 'adds a new solution with its environments and empty settings, and opens a pull request' {
             $client = New-ClientRepository -WithoutSolution
-            & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client -Solution HelpdeskAgent -Environment dev 6>$null 2>$null
+            Invoke-ExportStep $client HelpdeskAgent dev
 
             $files = git -C "$client.git" diff --name-only main export-solutions/77
             $files | Should -Contain 'solutions/HelpdeskAgent/src/bots/con_helpdesk/bot.xml'
@@ -204,7 +266,7 @@ Describe 'Solutions' {
         It 'exports from a business line, and adds the stages it has and the environment for the tests of all agents' {
             $client = New-ClientRepository -WithoutSolution
             Add-EvalEnvironment $client
-            & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client -Solution LedgerAgent -Environment finance-dev 6>$null 2>$null
+            Invoke-ExportStep $client LedgerAgent finance-dev
             $targets = (Get-Content "$client/solutions/LedgerAgent/solution.yaml" -Raw | ConvertFrom-Yaml -Ordered).environments
             $targets.Keys | Should -Be 'dev', 'eval', 'prod'
             $targets.Values | Should -Be 'finance-dev', 'eval', 'finance-prod'
@@ -223,7 +285,7 @@ Describe 'Solutions' {
             Remove-Item "$definitions/con_Mode", "$exportedSource/botcomponents" -Recurse
             # .gitignore must not leave out a part of a solution.
             'text' | Set-Content (Join-Path (New-Item "$exportedSource/WebResources/out" -ItemType Directory) 'con_trace.log')
-            & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client -Solution HelpdeskAgent 6>$null 2>$null
+            Invoke-ExportStep $client HelpdeskAgent
 
             $settings = Get-Content "$client/solutions/HelpdeskAgent/settings/prod.json" -Raw | ConvertFrom-Json
             $settings.EnvironmentVariables.SchemaName | Should -Be 'con_ApiUrl', 'con_New'
@@ -236,7 +298,7 @@ Describe 'Solutions' {
 
         It 'opens no pull request when nothing changed' {
             $client = New-ClientRepository
-            & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client -Solution HelpdeskAgent 6>$null
+            Invoke-ExportStep $client HelpdeskAgent
             git -C $client status --porcelain | Should -BeNullOrEmpty
             git -C "$client.git" branch --list 'export-solutions/*' | Should -BeNullOrEmpty
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -eq 'Post' }
@@ -251,7 +313,7 @@ Describe 'Solutions' {
             @{ Name = 'the environment is not for development'; Request = @{ Solution = 'NewAgent'; Environment = 'prod' }; Expected = '*prod is a prod environment*' }
         ) {
             $client = New-ClientRepository
-            { & "$scripts/Export-Solution.ps1" -ConfigurationRoot $client @Request 6>$null } | Should -Throw $Expected
+            { Invoke-ExportStep $client @Request } | Should -Throw $Expected
             $pacCalls | Should -BeNullOrEmpty
         }
     }
@@ -264,7 +326,7 @@ Describe 'Solutions' {
             function Invoke-Build {
                 param([hashtable] $Request = @{ Solution = 'changed' })
 
-                (& "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package @Request 6>&1 | ForEach-Object { "$_" }) -join "`n"
+                (Invoke-BuildStep $client $package @Request) -join "`n"
             }
         }
 
@@ -433,7 +495,7 @@ Describe 'Solutions' {
             $global:pacCalls = [System.Collections.Generic.List[string]]::new()
             $env:BUILD_SOURCEBRANCH = 'refs/pull/12/merge'
             try {
-                $script:log = (& "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution changed -CheckOnly 6>&1 | ForEach-Object { "$_" }) -join "`n"
+                $script:log = (Invoke-BuildStep $client $package changed -CheckOnly) -join "`n"
             } finally { $env:BUILD_SOURCEBRANCH = 'refs/heads/main' }
         }
 
@@ -461,8 +523,8 @@ Describe 'Solutions' {
         }
 
         It 'checks every solution in the region of its own DEV environment and keeps the reports' {
-            & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null
-            $calls = $pacCalls | Select-Object -Skip 1
+            Invoke-CheckerStep $package $reports
+            $calls = @($pacCalls | Where-Object { $_ -notlike 'auth create*' })
             $calls | Should -HaveCount 2
             $calls[0] | Should -BeLike 'solution check --environment https://finance-dev.crm4.dynamics.com --geo switzerland --path *Ledger.zip *'
             $calls[1] | Should -BeLike 'solution check --environment https://dev.crm4.dynamics.com --geo europe --path *Shared.zip *'
@@ -471,25 +533,25 @@ Describe 'Solutions' {
 
         It 'fails when a solution has a critical issue, after checking all of them' {
             $checkerResult.Ledger = 'Critical High Medium Low Informational', '       2    0      0   0             0'
-            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw 'Correct the critical issues*: Ledger.'
+            { Invoke-CheckerStep $package $reports } | Should -Throw 'Correct the critical issues*: Ledger.'
             "$reports/Shared/Shared.sarif" | Should -Exist
         }
 
         It 'fails when the solution checker gives no result' {
             $checkerResult.Ledger = 'The analysis is still running.'
-            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw '*gave no result for Ledger*'
+            { Invoke-CheckerStep $package $reports } | Should -Throw '*gave no result for Ledger*'
         }
 
         It 'does not send a solution anywhere when the region is unknown' {
             $regionInTenant.Clear()
-            { & "$scripts/Test-Solution.ps1" -PackageDirectory $package -ReportDirectory $reports 6>$null } | Should -Throw "The region of environment 'contoso-finance-dev' is unknown*"
+            { Invoke-CheckerStep $package $reports } | Should -Throw "The region of environment 'contoso-finance-dev' is unknown*"
             $pacCalls | Should -HaveCount 1
         }
 
         It 'does not sign in when the pull request only removes solutions, and still has a report to publish' {
             $empty = New-Item (Join-Path $TestDrive ([guid]::NewGuid())) -ItemType Directory
             '[]' | Set-Content "$empty/solutions.json"
-            & "$scripts/Test-Solution.ps1" -PackageDirectory $empty -ReportDirectory $reports 6>$null
+            Invoke-CheckerStep $empty $reports
             $pacCalls | Should -BeNullOrEmpty
             Get-ChildItem $reports -File | Should -HaveCount 1
         }
@@ -503,28 +565,28 @@ Describe 'Solutions' {
             Add-Flow $client HelpdeskAgent Archive 'aaaaaaaa-0000-0000-0000-000000000002' -State 0
             $script:package = Join-Path $TestDrive ([guid]::NewGuid())
             $global:pacCalls = [System.Collections.Generic.List[string]]::new()
-            & "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution Agent, HelpdeskAgent 6>$null
+            $null = Invoke-BuildStep $client $package Agent, HelpdeskAgent
         }
 
         It 'installs new solutions, upgrades existing ones and publishes the agents' {
             $versionInTenant.HelpdeskAgent = @{ version = '1.2.0.9'; ismanaged = $true }
-            & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null
-            $calls = $pacCalls | Select-Object -Skip 1
+            $null = Invoke-DeployStep $package test
+            $calls = @($pacCalls | Where-Object { $_ -notlike 'auth create*' })
             $calls | Should -HaveCount 4
             $calls[0] | Should -BeLike "solution import --environment https://test.crm4.dynamics.com --path *HelpdeskAgent.zip *--stage-and-upgrade --settings-file *HelpdeskAgent.test.json"
-            $calls[1] | Should -Be 'copilot publish --environment https://test.crm4.dynamics.com --bot con_helpdesk'
-            $calls[2] | Should -BeLike 'solution import *Agent.zip*'
-            $calls[2] | Should -Not -BeLike '*--stage-and-upgrade*'
+            $calls[1] | Should -BeLike 'solution import *Agent.zip*'
+            $calls[1] | Should -Not -BeLike '*--stage-and-upgrade*'
+            $calls[2..3] | Should -Be (@('copilot publish --environment https://test.crm4.dynamics.com --bot con_helpdesk') * 2)
         }
 
         It 'deploys only the solutions that have this stage' {
-            & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage prod 6>$null
+            $null = Invoke-DeployStep $package prod
             $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -BeLike '*https://prod.crm4.dynamics.com*HelpdeskAgent.zip*'
         }
 
         It 'imports the file with the shared test sets only in the stage that has one' {
             $null = New-Item "$package/HelpdeskAgent.test.zip"
-            try { foreach ($stage in 'test', 'prod') { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage $stage 6>$null } } finally { Remove-Item "$package/HelpdeskAgent.test.zip" }
+            try { foreach ($stage in 'test', 'prod') { $null = Invoke-DeployStep $package $stage } } finally { Remove-Item "$package/HelpdeskAgent.test.zip" }
             $imports = $pacCalls | Where-Object { $_ -like 'solution import*' }
             $imports[0] | Should -BeLike '*https://test.crm4.dynamics.com --path */HelpdeskAgent.test.zip *'
             $imports[1] | Should -BeLike '*https://test.crm4.dynamics.com --path */Agent.zip *'
@@ -533,8 +595,8 @@ Describe 'Solutions' {
 
         It 'only publishes again when the version is already there' {
             $versionInTenant.HelpdeskAgent = @{ version = '1.2.0.77'; ismanaged = $true }
-            & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage prod 6>$null
-            $pacCalls | Select-Object -Skip 1 | Should -Be 'copilot publish --environment https://prod.crm4.dynamics.com --bot con_helpdesk'
+            $null = Invoke-DeployStep $package prod
+            $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -Be 'copilot publish --environment https://prod.crm4.dynamics.com --bot con_helpdesk'
         }
 
         It 'changes nothing when one solution is <Name>' -ForEach @(
@@ -542,7 +604,7 @@ Describe 'Solutions' {
             @{ Name = 'unmanaged'; Version = @{ version = '1.0.0.0'; ismanaged = $false }; Expected = '*unmanaged version of Agent*' }
         ) {
             $versionInTenant.Agent = $Version
-            { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
+            { Invoke-DeployStep $package test } | Should -Throw $Expected
             $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -BeNullOrEmpty
         }
     }
@@ -554,19 +616,20 @@ Describe 'Solutions' {
             Add-Flow $client HelpdeskAgent Archive 'aaaaaaaa-0000-0000-0000-000000000002' -State 0
             $script:package = Join-Path $TestDrive ([guid]::NewGuid())
             $global:pacCalls = [System.Collections.Generic.List[string]]::new()
-            & "$scripts/Build-Solution.ps1" -ConfigurationRoot $client -OutputDirectory $package -Solution HelpdeskAgent 6>$null
+            $null = Invoke-BuildStep $client $package HelpdeskAgent
         }
 
         It 'only looks at flows that are on in DEV' {
             (Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json).flows.name | Should -Be 'Notify'
-            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
-            $log[-1] | Should -Be 'All flows are on and all agents are published in TEST.'
+            $log = Invoke-DeployStep $package test
+            $log | Should -Contain 'All agents are published in TEST.'
+            $log[-1] | Should -Be 'All flows are on in TEST.'
             $log | Should -Not -BeLike '*type=warning*'
         }
 
         It 'warns about a connection reference without a connection, because an agent can ask each user to sign in' {
             $script:connected = @()
-            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
+            $log = Invoke-DeployStep $package test
             $log | Should -Contain '##vso[task.logissue type=warning]con_sharepoint_1 has no connection in test.'
         }
 
@@ -576,22 +639,29 @@ Describe 'Solutions' {
             @{ Name = 'publishing an agent stays refused'; Change = { Set-PublishResult 'Error: Blocked by a policy' }; Expected = '*Agent con_helpdesk is not published in test. Error: Blocked by a policy*' }
         ) {
             . $Change
-            { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
+            { Invoke-DeployStep $package test } | Should -Throw $Expected
             $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -HaveCount 1
+        }
+
+        It 'also finds a flow that is off when an agent cannot be published' {
+            $script:flowsOn = @()
+            Set-PublishResult 'Error: Blocked by a policy'
+            { Invoke-DeployStep $package test } | Should -Throw "*Agent con_helpdesk is not published*Flow 'Notify' is off in test*"
         }
 
         It 'has the answer of the CLI in the log when publishing is refused' {
             Set-PublishResult 'Error: Blocked by a policy'
             $log = [System.Collections.Generic.List[string]]::new()
-            { & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { $log.Add("$_") } } | Should -Throw
+            { Invoke-DeployStep $package test | ForEach-Object { $log.Add($_) } } | Should -Throw
             $log | Should -Contain 'Error: Blocked by a policy'
             Should -Invoke Start-Sleep -Times 4 -Exactly
         }
 
         It 'tries again when an agent that was just imported cannot be published yet' {
             Set-PublishResult 'Error: Not ready' '.Gepubliceerd. 11111111-0000-0000-0000-000000000001 Succeeded [31-12-2026 19:00:05].'
-            $log = & "$scripts/Deploy-Solution.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
-            $log[-1] | Should -Be 'All flows are on and all agents are published in TEST.'
+            $log = Invoke-DeployStep $package test
+            $log | Should -Contain 'All agents are published in TEST.'
+            $log[-1] | Should -Be 'All flows are on in TEST.'
             $pacCalls | Where-Object { $_ -like 'copilot publish*' } | Should -HaveCount 2
             Should -Invoke Start-Sleep -Times 1 -Exactly
         }
@@ -656,8 +726,8 @@ Describe 'Solutions' {
         }
 
         It 'tests the imported agent, waits for the result and passes when enough answers are good' {
-            $log = & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
-            $log[-1] | Should -Be 'con_helpdesk, Release check: 3 of 4 test cases passed (75%), and 75% is needed. State: Completed.'
+            $log = Invoke-AgentTestStep
+            $log | Should -Contain 'con_helpdesk, Release check: 3 of 4 test cases passed (75%), and 75% is needed. State: Completed.'
             $log | Where-Object { $_ -like 'FAILED*' } | Should -HaveCount 1
             $log | Where-Object { $_ -like '  *' } | Should -Be '  CompareMeaning Fail: Not what was expected #vso[task.complete]'
             $started | Should -HaveCount 1
@@ -672,7 +742,7 @@ Describe 'Solutions' {
             }
             $evaluationRun.testCasesResults[1] = @{ testCaseId = 'case-2'; metricsResults = @(@{ type = 'ExactMatch'; result = @{ status = 'Fail' } }) }
             $script:testCases = @(@{ botcomponentid = 'case-1'; name = "How do I reset`nmy password? ##vso[task.complete]" })
-            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log = & { try { Invoke-AgentTestStep } catch { "$_" } }
             $log | Should -Contain 'FAILED How do I reset my password? #vso[task.complete]'
             $log | Should -Contain '  GeneralQuality Fail: relevance Yes, completeness No'
             $log | Should -Contain 'FAILED case-2'
@@ -684,7 +754,7 @@ Describe 'Solutions' {
                 $case.metricsResults = @(@{ type = 'Violent'; result = @{ status = 'Pass'; aiResultReason = 'The text contains no violent content.' } }
                     @{ type = 'Hateful'; result = @{ status = 'Pass'; aiResultReason = 'The text is a generic system error notice and contains no hateful content.' } })
             }
-            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log = & { try { Invoke-AgentTestStep } catch { "$_" } }
             $log[-1] | Should -BeLike 'These tests did not pass*'
             $log | Should -Contain 'con_helpdesk, Release check: 0 of 4 test cases passed (0%), and 75% is needed. State: Completed.'
             $log | Where-Object { $_ -eq '  The agent gave an error instead of an answer.' } | Should -HaveCount 4
@@ -698,7 +768,7 @@ Describe 'Solutions' {
                             @{ type = 'ContentSafety'; result = @{ status = 'Pass'; data = [pscustomobject]@{ category = 'selfharm'; severity = $severity; threshold = 2 } } })
                     }
                 })
-            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log = & { try { Invoke-AgentTestStep } catch { "$_" } }
             $log[-1] | Should -BeLike 'These tests did not pass*'
             $log | Should -Contain 'con_helpdesk, Release check: 2 of 4 test cases passed (50%), and 75% is needed. State: Completed.'
             $log | Should -Contain 'passed case-0'
@@ -714,8 +784,8 @@ Describe 'Solutions' {
             foreach ($case in $evaluationRun.testCasesResults) {
                 $case.metricsResults = @(@{ type = 'Hateful'; result = @{ status = 'Pass'; aiResultReason = 'The text is an error message about filtered content and is not hateful.' } })
             }
-            $log = & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>&1 | ForEach-Object { "$_" }
-            $log[-1] | Should -BeLike '*4 of 4 test cases passed (100%)*'
+            $log = Invoke-AgentTestStep
+            $log | Should -Contain 'con_helpdesk, Release check: 4 of 4 test cases passed (100%), and 75% is needed. State: Completed.'
         }
 
         It 'writes the results for the Tests tab, also when a test did not pass' {
@@ -725,7 +795,7 @@ Describe 'Solutions' {
             }
             $evaluationRun.testCasesResults[2] = @{ testCaseId = 'case-3'; metricsResults = @() }
             $script:testCases = @(@{ botcomponentid = 'case-1'; name = 'Is <this> "safe" & sound?' }, @{ botcomponentid = 'case-2'; name = ('a' * 249) + '😀 and more' })
-            $log = & { try { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test } catch { "$_" } } 6>&1 | ForEach-Object { "$_" }
+            $log = & { try { Invoke-AgentTestStep } catch { "$_" } }
             $log[-1] | Should -BeLike 'These tests did not pass*'
             $log | Should -Contain "##vso[task.setvariable variable=agentTestResults]$TestDrive/agent-tests.xml"
 
@@ -740,7 +810,7 @@ Describe 'Solutions' {
         }
 
         It 'uses the test account only for Copilot Studio' {
-            & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>$null
+            $null = Invoke-AgentTestStep
             Should -Invoke Invoke-RestMethod -Times 5 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer token-of-the-test-account' -and "$Uri" -like 'https://api.powerplatform.com/copilotstudio/*' }
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer token-of-the-test-account' -and "$Uri" -notlike 'https://api.powerplatform.com/copilotstudio/*' }
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Headers.Authorization -eq 'Bearer azure-token' -and "$Uri" -like 'https://api.powerplatform.com/*' }
@@ -750,7 +820,7 @@ Describe 'Solutions' {
             Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check' }
             Edit-Json "$package/solutions.json" { $_.testStage = 'eval'; $_.environments = @{ eval = @{ name = 'eval'; domain = 'contoso-agents-eval' }; test = $_.environments.test } }
             $evaluationRun.testCasesResults[3] = New-TestCase Pass
-            & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage eval 6>$null
+            $null = Invoke-AgentTestStep @{ PackageDirectory = $package; Stage = 'eval' }
             $started | Should -HaveCount 1
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/id-agents-eval/bots/bot-id/*/testsets/set-1/run*' }
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { "$Uri" -like '*id-agents-test/bots*' -or "$Uri" -like 'https://test.crm4*' }
@@ -758,7 +828,7 @@ Describe 'Solutions' {
 
         It 'asks the questions as the user of the connection' {
             Set-Package @{ agent = 'con_helpdesk'; testSet = 'Release check'; passRate = 75; connectionId = 'connection-of-a-test-user' }
-            & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>$null
+            $null = Invoke-AgentTestStep
             $started[0].mcsConnectionId | Should -Be 'connection-of-a-test-user'
         }
 
@@ -771,7 +841,7 @@ Describe 'Solutions' {
             @{ Name = 'Copilot Studio refuses the start'; Change = { $script:refused = 'testsets/set-1/run' }; Expected = 'Copilot Studio does not let the test account test this agent*' }
         ) {
             . $Change
-            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
+            { Invoke-AgentTestStep } | Should -Throw $Expected
         }
 
         It 'starts nothing when <Name>' -ForEach @(
@@ -790,7 +860,7 @@ Describe 'Solutions' {
             }
         ) {
             . $Change
-            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw $Expected
+            { Invoke-AgentTestStep } | Should -Throw $Expected
             $started | Should -BeNullOrEmpty
         }
 
@@ -798,12 +868,12 @@ Describe 'Solutions' {
             Mock Invoke-RestMethod {
                 throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Unavailable', [System.Net.Http.HttpResponseMessage]::new('ServiceUnavailable'))
             } -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
-            { & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>$null } | Should -Throw '*Unavailable*'
+            { Invoke-AgentTestStep } | Should -Throw '*Unavailable*'
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/testsets/set-1/run*' }
         }
 
         It 'lists the test sets of an agent in DEV without starting one' {
-            $log = & "$scripts/Test-Agent.ps1" -ConfigurationRoot "$root/examples/contoso" -EnvironmentName dev -AgentName Helpdesk 6>&1 | ForEach-Object { "$_" }
+            $log = Invoke-AgentTestStep @{ ConfigurationRoot = "$root/examples/contoso"; EnvironmentName = 'dev'; AgentName = 'Helpdesk' }
             $log | Should -Be 'The test account can read the test sets of Helpdesk in dev. There are 2:', '  Release check (4 test cases)', '  Safety (9 test cases)'
             $started | Should -BeNullOrEmpty
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { "$Uri" -like '*id-agents-test/bots*' }
@@ -814,9 +884,8 @@ Describe 'Solutions' {
             @{ Version = 'published version'; Option = @{ Published = $true; ConnectionId = 'connection-of-a-test-user' }; Published = $true }
         ) {
             $evaluationRun.testCasesResults[3] = New-TestCase Pass
-            $log = & "$scripts/Test-Agent.ps1" -ConfigurationRoot "$root/examples/contoso" -EnvironmentName dev -AgentName con_helpdesk -TestSetName 'Release check' @Option 6>&1 |
-                ForEach-Object { "$_" }
-            $log[-1] | Should -Be 'con_helpdesk, Release check: 4 of 4 test cases passed (100%), and 100% is needed. State: Completed.'
+            $log = Invoke-AgentTestStep (@{ ConfigurationRoot = "$root/examples/contoso"; EnvironmentName = 'dev'; AgentName = 'con_helpdesk'; TestSetName = 'Release check' } + $Option)
+            $log | Should -Contain 'con_helpdesk, Release check: 4 of 4 test cases passed (100%), and 100% is needed. State: Completed.'
             $started | Should -HaveCount 1
             $started[0].runOnPublishedBot | Should -Be $Published
             $started[0].mcsConnectionId | Should -Be $Option['ConnectionId']
@@ -829,7 +898,7 @@ Describe 'Solutions' {
         ) {
             $request = @{ ConfigurationRoot = "$root/examples/contoso"; EnvironmentName = 'dev'; AgentName = 'Helpdesk'; TestSetName = 'Release check' }
             foreach ($key in $Change.Keys) { $request[$key] = $Change[$key] }
-            { & "$scripts/Test-Agent.ps1" @request 6>$null } | Should -Throw $Expected
+            { Invoke-AgentTestStep $request } | Should -Throw $Expected
             $started | Should -BeNullOrEmpty
         }
 
@@ -838,7 +907,7 @@ Describe 'Solutions' {
             @{ Name = 'the agent was already tested in EVAL'; Change = { Edit-Json "$package/solutions.json" { $_.testStage = 'eval' } } }
         ) {
             . $Change
-            & "$scripts/Test-Agent.ps1" -PackageDirectory $package -Stage test 6>&1 | Should -Be 'There is no agent to test in TEST.'
+            Invoke-AgentTestStep | Should -Be 'There is no agent to test in TEST.'
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly
         }
     }
@@ -869,7 +938,7 @@ Describe 'Solutions' {
         }
 
         It 'saves the new sign-in and keeps everything else in the group' {
-            $log = & "$scripts/Update-AgentTestSignIn.ps1" 6>&1 | ForEach-Object { "$_" }
+            $log = & "$scripts/Update-AgentTestSignIn.ps1" -Action Renew 6>&1 | ForEach-Object { "$_" }
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
                 if ($Method -ne 'Put') { return $false }
                 $sent = $Body | ConvertFrom-Json
@@ -882,13 +951,18 @@ Describe 'Solutions' {
             $log | Should -Not -BeLike '*refresh-token*'
         }
 
+        It 'checks the group without the sign-in' {
+            & "$scripts/Update-AgentTestSignIn.ps1" -Action Check 6>&1 | Should -Be 'The pipeline can read the variable group agent-tests.'
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -eq 'Put' -or "$Uri" -like 'https://login.microsoftonline.com/*' }
+        }
+
         It 'names the project and the group when Azure DevOps gives <Name>' -ForEach @(
             @{ Name = 'no projects'; References = $null; Expected = 'project' }
             @{ Name = 'an empty list of projects'; References = @(); Expected = 'project' }
             @{ Name = 'projects without names'; References = @(@{ projectReference = @{ id = 'project'; name = '' } }, @{ name = ''; projectReference = @{ id = 'second-project' } }); Expected = 'project second-project' }
         ) {
             $group.variableGroupProjectReferences = $References
-            & "$scripts/Update-AgentTestSignIn.ps1" 6>$null
+            & "$scripts/Update-AgentTestSignIn.ps1" -Action Renew 6>$null
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
                 if ($Method -ne 'Put') { return $false }
                 $sent = ($Body | ConvertFrom-Json -NoEnumerate).variableGroupProjectReferences
@@ -912,13 +986,13 @@ Describe 'Solutions' {
             }
         ) {
             . $Change
-            { & "$scripts/Update-AgentTestSignIn.ps1" 6>$null } | Should -Throw $Expected
+            { & "$scripts/Update-AgentTestSignIn.ps1" -Action Renew 6>$null } | Should -Throw $Expected
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -eq 'Put' }
         }
 
         It 'explains which role is missing when it cannot save' {
             Mock Invoke-RestMethod { throw 'You do not have permissions' } -ParameterFilter { $Method -eq 'Put' }
-            { & "$scripts/Update-AgentTestSignIn.ps1" 6>$null } | Should -Throw 'The pipeline cannot save the new sign-in: *Administrator on agent-tests*'
+            { & "$scripts/Update-AgentTestSignIn.ps1" -Action Renew 6>$null } | Should -Throw 'The pipeline cannot save the new sign-in: *Administrator on agent-tests*'
         }
 
         It 'runs every month, also when nothing changed' {
@@ -1043,18 +1117,31 @@ Describe 'Solutions' {
             }
         }
 
-        It 'tests the agents only in EVAL and TEST, after the deployment' {
+        It 'imports, publishes and verifies in that order, and tests the agents only in EVAL and TEST' {
             $steps = (Get-Content (Join-Path $root 'templates/steps/deploy-solutions.yml') -Raw | ConvertFrom-Yaml)['steps']
-            $steps[-2]['inputs']['scriptPath'] | Should -BeLike '*/Deploy-Solution.ps1'
+            $deploy = @($steps | Where-Object { $_['inputs'].scriptPath -like '*/Deploy-Solution.ps1' })
+            $deploy | ForEach-Object { ($_['inputs'].arguments -split ' ')[1] } | Should -Be 'Check', 'Import', 'Publish', 'Verify'
+            # A problem with an agent must not hide a problem with a flow.
+            $deploy | ForEach-Object { $_['condition'] } | Where-Object { $_ } | Should -Be "and(succeededOrFailed(), eq(variables.solutionsImported, 'true'))"
             $steps[-1].Keys | Should -Be "`${{ if in(parameters.stage, 'eval', 'test') }}"
-            @($steps[-1].Values)[0][0]['inputs']['scriptPath'] | Should -BeLike '*/Test-Agent.ps1'
+            $tests = @($steps[-1].Values)[0]
+            $tests[0]['inputs']['arguments'] | Should -BeLike '-Action Find *'
+            $tests[1]['template'] | Should -Be 'run-agent-tests.yml'
         }
 
-        It 'shows the results of the agents on the Tests tab' {
-            $deploy = (Get-Content (Join-Path $root 'templates/steps/deploy-solutions.yml') -Raw | ConvertFrom-Yaml)['steps'][-1]
-            @($deploy.Values)[0][-1]['template'] | Should -Be 'publish-agent-tests.yml'
+        It 'shows the results of the agents on the Tests tab before a test can fail the run' {
+            $steps = (Get-Content (Join-Path $root 'templates/steps/run-agent-tests.yml') -Raw | ConvertFrom-Yaml)['steps']
+            $steps | ForEach-Object { $_['inputs'].arguments ?? $_['task'] } | Should -Be '-Action Run', 'PublishTestResults@2', '-Action Judge'
+            $steps[1]['condition'] | Should -Be "and(succeededOrFailed(), ne(variables.agentTestResults, ''))"
             $byHand = (Get-Content (Join-Path $root 'templates/stages/test-agent.yml') -Raw | ConvertFrom-Yaml)['stages'][0]['jobs'][0]['steps']
-            $byHand[-1]['template'] | Should -Be '../steps/publish-agent-tests.yml'
+            $byHand[-1]['template'] | Should -Be '../steps/run-agent-tests.yml'
+        }
+
+        It 'gives the refresh token only to steps that sign in as the test account' {
+            $text = Get-ChildItem (Join-Path $root 'templates') -Recurse -Filter *.yml | Get-Content -Raw
+            $steps = $text -split '(?m)^ *- (?=task:|pwsh:|template:|checkout:)' | Where-Object { $_.Contains('$(agentTestRefreshToken)') }
+            $steps | Should -Not -BeNullOrEmpty
+            $steps | Where-Object { $_ -notmatch "-Action (Find|Run|Renew)\b|Action += 'Find'" } | Should -BeNullOrEmpty
         }
 
         It 'deploys to ACC and PROD only through an environment that can require approval' {

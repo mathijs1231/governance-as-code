@@ -11,6 +11,14 @@
     docs/compliance-rules.md describes the rules, such as GAC001. Nothing is sent to a tenant.
 .PARAMETER ConfigurationRoot
     Folder of the client's repository. Defaults to the client template.
+.PARAMETER Part
+    Only reports the problems and warnings of one part, so that each part can have its own step in a pipeline. Every part needs
+    the other files too, so the check itself stays the same. Without this parameter, the script reports everything.
+      Files         the business lines and the format of every file. Sets the variable settingsAreCombined when the other parts
+                    can run.
+      Environments  environments, environment groups, security groups and access
+      Policies      connector policies, exceptions and data policies
+      Solutions     solutions and their settings
 .PARAMETER AsOf
     Date used to decide whether something has expired. Defaults to today (UTC), like the Terraform code.
 .EXAMPLE
@@ -19,6 +27,7 @@
 [CmdletBinding()]
 param(
     [string] $ConfigurationRoot = (Join-Path $PSScriptRoot '../../client-template'),
+    [ValidateSet('Files', 'Environments', 'Policies', 'Solutions')] [string[]] $Part = @('Files', 'Environments', 'Policies', 'Solutions'),
     [datetime] $AsOf = [datetime]::UtcNow.Date
 )
 
@@ -28,8 +37,17 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../configuration/TestSet.ps1')
 $repository = (Resolve-Path $ConfigurationRoot).Path
 $schemas = (Resolve-Path (Join-Path $PSScriptRoot '../../configuration/schemas')).Path
-$problems = [System.Collections.Generic.List[string]]::new()
-$warnings = [System.Collections.Generic.List[string]]::new()
+# Everything below adds to these two lists. Enter-Part replaces them, and remembers the lists of the parts to report.
+$problems = $warnings = $null
+$reported = [System.Collections.Generic.List[object]]::new()
+
+function Enter-Part {
+    param([string] $Name)
+
+    $script:problems = [System.Collections.Generic.List[string]]::new()
+    $script:warnings = [System.Collections.Generic.List[string]]::new()
+    if ($Name -in $Part) { $reported.Add(@{ Problems = $problems; Warnings = $warnings }) }
+}
 
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 # https://learn.microsoft.com/power-platform/admin/managed-environment-overview
@@ -86,6 +104,7 @@ function Add-DuplicateProblem {
 }
 
 # --- Business lines --------------------------------------------------------------------------------------------------
+Enter-Part 'Files'
 $combined = Join-Path ([System.IO.Path]::GetTempPath()) "settings-$([guid]::NewGuid())"
 try {
     $businessLines = & (Join-Path $PSScriptRoot '../configuration/Expand-BusinessLine.ps1') -ConfigurationRoot $repository -Destination $combined -PassThru 6>$null
@@ -97,6 +116,7 @@ try {
     throw "Configuration check failed with $($lineProblems.Count) problem(s) in the business lines or their standard. The other files are checked after that."
 }
 $root = (Resolve-Path $combined).Path
+if ($env:TF_BUILD) { Write-Host '##vso[task.setvariable variable=settingsAreCombined]true' }
 
 # --- Read everything -------------------------------------------------------------------------------------------------
 $unreadable = $false
@@ -151,6 +171,7 @@ function Add-RuleFinding {
 }
 
 # --- Groups ----------------------------------------------------------------------------------------------------------
+Enter-Part 'Environments'
 Add-DuplicateProblem $environmentGroups.key "configuration/environment-groups: key '{0}' is used more than once."
 Add-DuplicateProblem $securityGroups.key "configuration/security/groups: key '{0}' is used more than once."
 $groupProfiles = @{}
@@ -303,6 +324,7 @@ Add-DuplicateProblem $applicationUsers.name "${file}: name '{0}' is used more th
 Add-DuplicateProblem $applicationUsers.applicationId "${file}: applicationId '{0}' is used more than once."
 
 # --- Connector policies ----------------------------------------------------------------------------------------------
+Enter-Part 'Policies'
 function Test-PolicyScope {
     param([System.Collections.IDictionary] $Policy, [string] $Environment)
 
@@ -373,7 +395,23 @@ foreach ($name in $policies.Keys) {
     }
 }
 
+# Skipped when a file could not be used, because the answer would be a guess.
+if (-not $unreadable) {
+    foreach ($key in $environmentGroups.key | Where-Object { $_ -and $_ -notin $connectorPolicies.Values.environmentGroup }) {
+        Add-RuleFinding GAC011 "configuration/environment-groups: group '$key' has no file in policies/advanced-connector-policies/, so nothing limits the connectors in its environments."
+    }
+    $covered = foreach ($name in $policies.Keys) {
+        $inScope = $environments.Keys | Where-Object { Test-PolicyScope $policies[$name] $_ }
+        if (-not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
+        $inScope
+    }
+    foreach ($name in $environments.Keys) {
+        if ($name -notin $covered) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no data policy applies to this environment.") }
+    }
+}
+
 # --- Solutions -------------------------------------------------------------------------------------------------------
+Enter-Part 'Solutions'
 $stageOf = @{ dev = 'dev', 'sandbox'; eval = 'test' }
 $evaluated = @{}
 foreach ($name in $solutions.Keys) { $evaluated[$name] = $solutions[$name].environments.eval ?? $solutions[$name].environments.test }
@@ -430,21 +468,6 @@ foreach ($name in $solutions.Keys) {
     }
 }
 
-# Skipped when a file could not be used, because the answer would be a guess.
-if (-not $unreadable) {
-    foreach ($key in $environmentGroups.key | Where-Object { $_ -and $_ -notin $connectorPolicies.Values.environmentGroup }) {
-        Add-RuleFinding GAC011 "configuration/environment-groups: group '$key' has no file in policies/advanced-connector-policies/, so nothing limits the connectors in its environments."
-    }
-    $covered = foreach ($name in $policies.Keys) {
-        $inScope = $environments.Keys | Where-Object { Test-PolicyScope $policies[$name] $_ }
-        if (-not $inScope) { $problems.Add("dlp/policies/$name.yaml: the policy applies to no environment.") }
-        $inScope
-    }
-    foreach ($name in $environments.Keys) {
-        if ($name -notin $covered) { $problems.Add("environments/$($sandboxes.Contains($name) ? 'sandboxes/' : '')$name.yaml: no data policy applies to this environment.") }
-    }
-}
-
 # --- Result ----------------------------------------------------------------------------------------------------------
 # A file that a business line stands for is not in the repository, so say where to change it.
 function Add-Source {
@@ -459,9 +482,11 @@ function Add-Source {
     $Message
 }
 
-foreach ($setting in $tenantSettings.manualSettings) {
+foreach ($setting in $tenantSettings.manualSettings | Where-Object { 'Environments' -in $Part }) {
     Write-Host "  - Check by hand: $($setting.description) ($($setting.portal), $($setting.owner))"
 }
+$warnings = @($reported | ForEach-Object { $_.Warnings })
+$problems = @($reported | ForEach-Object { $_.Problems })
 $warnings | ForEach-Object { Write-Host "  ! $(Add-Source $_)" }
 $problems | ForEach-Object { Write-Host "  x $(Add-Source $_)" }
 if ($problems.Count) { throw "Configuration check failed with $($problems.Count) problem(s)." }

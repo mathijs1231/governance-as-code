@@ -29,7 +29,8 @@ foreach ($name in 'servicePrincipalId', 'tenantId', 'AZURESUBSCRIPTION_SERVICE_C
 # The CLI asks Azure DevOps for a token of the service connection, and does that again when the old one has expired.
 $env:PAC_ADO_ID_TOKEN_REQUEST_URL = "$env:SYSTEM_OIDCREQUESTURI`?api-version=7.1&serviceConnectionId=$env:AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
 $env:PAC_ADO_ID_TOKEN_REQUEST_TOKEN = $env:SYSTEM_ACCESSTOKEN
-pac auth create --name governance-as-code --azureDevOpsFederated --tenant $env:tenantId --applicationId $env:servicePrincipalId | Write-Host
+# Without a name, because every step of a job signs in again and the CLI refuses a name that is already there.
+pac auth create --azureDevOpsFederated --tenant $env:tenantId --applicationId $env:servicePrincipalId | Write-Host
 
 # The region is not in the URL of every environment in the same way, so the URL comes from the service.
 $environments = Get-Environment | ForEach-Object { $_.properties.linkedEnvironmentMetadata }

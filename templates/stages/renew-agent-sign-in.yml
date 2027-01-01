@@ -7,8 +7,10 @@ parameters:
 
 stages:
   - stage: RenewAgentSignIn
+    displayName: 🔑 Renew the sign-in
     jobs:
       - job: RenewAgentSignIn
+        displayName: 🔑 Renew the sign-in of the test account
         ${{ if ne(parameters.agentTestClientId, '') }}:
           variables:
             - group: agent-tests # with the secret agentTestRefreshToken
@@ -16,14 +18,24 @@ stages:
           vmImage: ubuntu-24.04
         steps:
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
+          - task: PowerShell@2
+            displayName: 🔎 Check the variable group
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Update-AgentTestSignIn.ps1
+              arguments: -Action Check
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           - task: AzureCLI@2
-            displayName: Renew the sign-in
+            displayName: 🔑 Renew and save the sign-in
             inputs:
               azureSubscription: ${{ parameters.azureServiceConnection }}
               scriptType: pscore
               scriptLocation: scriptPath
               scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Update-AgentTestSignIn.ps1
+              arguments: -Action Renew
             env:
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)
               AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}

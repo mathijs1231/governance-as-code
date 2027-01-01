@@ -8,25 +8,56 @@ parameters:
 
 stages:
   - stage: Export
+    displayName: 📤 Export
     jobs:
       - job: Export
+        displayName: 📤 Export the settings of the tenant
         pool:
           vmImage: ubuntu-24.04
         steps:
           - checkout: self
+            displayName: 📥 Get the settings of this repository
             path: s/client
             persistCredentials: true
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
+            displayName: 📦 Install powershell-yaml
           - task: AzureCLI@2
-            displayName: Export settings
+            displayName: 📥 Read the environment groups
             inputs:
               azureSubscription: ${{ parameters.azureServiceConnection }}
               scriptType: pscore
               scriptLocation: scriptPath
               scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Settings.ps1
-              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -AddToFiles:$${{ parameters.addToFiles }}
-            env:
-              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              arguments: >-
+                -Action Groups
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+          - task: AzureCLI@2
+            displayName: 📥 Read the environments
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: scriptPath
+              scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Settings.ps1
+              arguments: >-
+                -Action Environments
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+          - task: PowerShell@2
+            displayName: 📝 Write the files
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Settings.ps1
+              arguments: >-
+                -Action Write
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
+                -PullRequestFile $(Agent.TempDirectory)/pull-request.json
+                -AddToFiles:$${{ parameters.addToFiles }}
+          # The overview in inventory/ needs no check, because nothing reads it.
+          - template: ../steps/open-pull-request.yml
+            parameters:
+              checkCondition: and(succeeded(), eq(variables.settingsAdded, 'true'))

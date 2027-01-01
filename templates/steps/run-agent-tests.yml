@@ -1,0 +1,37 @@
+# Runs the tests that "Test-Agent.ps1 -Action Find" found in the step before this template. Skips everything when it found none.
+# The refresh token of the test account goes only to the steps that sign in with it.
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: agentTestClientId
+    type: string
+
+steps:
+  - task: AzureCLI@2
+    displayName: 🧪 Ask the agents the test questions
+    condition: and(succeeded(), eq(variables.agentTestsFound, 'true'))
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
+      arguments: -Action Run
+    env:
+      AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
+      AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)
+  # Also when a later test set broke off.
+  - task: PublishTestResults@2
+    displayName: 📊 Show the results on the Tests tab
+    condition: and(succeededOrFailed(), ne(variables.agentTestResults, ''))
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: $(agentTestResults)
+      testRunTitle: Agent tests
+  # A step of its own, so that the run shows whether the tests could not run, or the answers were not good enough.
+  - task: PowerShell@2
+    displayName: 🛑 Stop when too few answers are good
+    condition: and(succeeded(), eq(variables.agentTestsFound, 'true'))
+    inputs:
+      pwsh: true
+      filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
+      arguments: -Action Judge

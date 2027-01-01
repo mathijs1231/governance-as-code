@@ -17,8 +17,10 @@ parameters:
 
 stages:
   - stage: TestAgent
+    displayName: 🧪 Test the agent
     jobs:
       - job: TestAgent
+        displayName: 🧪 Run the test set
         ${{ if ne(parameters.agentTestClientId, '') }}:
           variables:
             - group: agent-tests # with the secret agentTestRefreshToken
@@ -26,19 +28,22 @@ stages:
           vmImage: ubuntu-24.04
         steps:
           - checkout: self
+            displayName: 📥 Get the settings of this repository
             path: s/client
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
+            displayName: 📦 Install powershell-yaml
           - task: AzureCLI@2
-            displayName: Test the agent
+            displayName: 🔎 Find the agent and its test sets
             inputs:
               azureSubscription: ${{ parameters.azureServiceConnection }}
               scriptType: pscore
               scriptLocation: inlineScript
               inlineScript: |
                 $request = @{
+                    Action            = 'Find'
                     ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
                     EnvironmentName   = $env:REQUEST_ENVIRONMENT.Trim()
                     AgentName         = $env:REQUEST_AGENT.Trim()
@@ -57,4 +62,7 @@ stages:
               REQUEST_CONNECTION: ${{ replace(parameters.connectionId, '$', '') }}
               AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
               AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)
-          - template: ../steps/publish-agent-tests.yml
+          - template: ../steps/run-agent-tests.yml
+            parameters:
+              azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              agentTestClientId: ${{ parameters.agentTestClientId }}

@@ -1,9 +1,0 @@
-# Shows the outcome of Test-Agent.ps1 on the Tests tab of the run, also when a test did not pass.
-steps:
-  - task: PublishTestResults@2
-    displayName: Show the results on the Tests tab
-    condition: and(succeededOrFailed(), ne(variables.agentTestResults, ''))
-    inputs:
-      testResultsFormat: JUnit
-      testResultsFiles: $(agentTestResults)
-      testRunTitle: Agent tests

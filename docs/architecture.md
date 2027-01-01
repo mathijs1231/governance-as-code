@@ -18,18 +18,22 @@ identity or state is shared between clients.
 ## From file to tenant
 
 The files come from a person who edits them, or from the pipelines `new-environments` and `new-developer-environment`, which have
-no access to the tenant. All of them end in a pull request, and from there the steps are the same:
+no access to the tenant. All of them end in a pull request, and from there the steps are the same. In a run, each of them is a
+step with its own name, so you can see where a run is and where it stopped:
 
 | Step | Where | Access to the tenant |
 |---|---|---|
-| Check the YAML files | `Test-Configuration.ps1` in the Validate stage | None |
+| Check the YAML files, with a step for the format, the environments, the policies and the solutions | `Test-Configuration.ps1` in the Validate stage | None |
 | Combine the blueprint with the business lines, and groups with their environments | `Expand-BusinessLine.ps1` in the Plan stage | None |
+| Get the [state](runbooks/state.md) | `Sync-TerraformState.ps1` in the Plan stage | None |
 | Make the plan | `Invoke-Terraform.ps1` in the Plan stage | Reads |
 | Stop on deletions | `Test-TerraformPlan.ps1` in the Plan stage | None |
 | Compare the group rules that Terraform does not support | `Invoke-GroupRule.ps1` in the Plan stage | Reads |
 | Compare the environment settings that Terraform leaves out or does not support | `Invoke-EnvironmentSetting.ps1` in the Plan stage | Reads |
 | Approve | Check on the Azure DevOps environment | None |
+| Get and lock the state | `Sync-TerraformState.ps1` in the Apply stage | None |
 | Apply the saved plan | `Invoke-Terraform.ps1` in the Apply stage | Writes |
+| Save and unlock the state, also when the step before it failed | `Sync-TerraformState.ps1` in the Apply stage | None |
 | Set those group rules | `Invoke-GroupRule.ps1` in the Apply stage | Writes |
 | Set those environment settings | `Invoke-EnvironmentSetting.ps1` in the Apply stage | Writes |
 
@@ -88,12 +92,13 @@ Solutions do not go through Terraform. The provider can import one, but it canno
 
 | Step | Where | Access to the tenant |
 |---|---|---|
-| Export, unpack and open a pull request | `Export-Solution.ps1` in `export-solutions` | Publishes customizations and reads, in DEV |
+| Publish the changes in DEV and export | `Export-Solution.ps1` in `export-solutions` | Publishes customizations and reads, in DEV |
+| Unpack, check all settings and open a pull request | `Export-Solution.ps1`, `Test-Configuration.ps1` and `New-PullRequest.ps1` in `export-solutions` | None |
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |
-| Add the test sets for every agent, pack as managed, stamp the version | `Build-Solution.ps1` in the Build stage | None |
+| Choose the solutions, add the test sets for every agent, pack as managed, stamp the version, and make the settings for each stage | `Build-Solution.ps1` in the Build stage | None |
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
-| Import, publish agents and check the result | `Deploy-Solution.ps1` in the Eval, Test, Acc and Prod stages | Writes |
-| Test the agents, if the solution asks for it | `Test-Agent.ps1` in the Eval stage, or in the Test stage without EVAL | Starts tests in Copilot Studio as the test account |
+| Check what is there, import, publish the agents and check the flows, each in its own step | `Deploy-Solution.ps1` in the Eval, Test, Acc and Prod stages | Writes |
+| Find the test sets, run them and judge the answers, if the solution asks for it | `Test-Agent.ps1` in the Eval stage, or in the Test stage without EVAL | Starts tests in Copilot Studio as the test account |
 | Test one agent by hand | `Test-Agent.ps1` in `test-agent` | Starts a test in Copilot Studio as the test account, not in production |
 | Keep the test account signed in | `Update-AgentTestSignIn.ps1` in `renew-agent-sign-in`, every month | Only signs in |
 

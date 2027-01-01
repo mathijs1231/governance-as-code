@@ -8,7 +8,7 @@ BeforeAll {
 
     # Runs the check on a copy of the complete example after applying one change to it.
     function Invoke-CheckWithChange {
-        param([scriptblock] $Change)
+        param([scriptblock] $Change, [hashtable] $With = @{})
 
         $copy = Join-Path $TestDrive ([guid]::NewGuid())
         Copy-Item (Join-Path $script:root 'examples/contoso') $copy -Recurse
@@ -17,7 +17,7 @@ BeforeAll {
         $output = [System.Collections.Generic.List[string]]::new()
         $failed = $false
         # A fixed date, so the tests do not depend on the day they run.
-        try { & $script:check -ConfigurationRoot $copy -AsOf 2027-01-01 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
+        try { & $script:check -ConfigurationRoot $copy -AsOf 2027-01-01 @With 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
         [pscustomobject]@{ Failed = $failed; Output = $output -join "`n" }
     }
 
@@ -433,5 +433,21 @@ Describe 'Test-Configuration.ps1' {
         $result = Invoke-CheckWithChange $Change
         $result.Output | Should -BeLike "*$Expected"
         $result.Failed | Should -BeFalse
+    }
+
+    It 'reports the problems of <Part> only in that part' -ForEach @(
+        @{ Part = 'Files'; Expected = 'x configuration/tenant-settings.yaml*disableTypo*' }
+        @{ Part = 'Environments'; Expected = "x environments/test.yaml: environmentGroup 'missing'*" }
+        @{ Part = 'Policies'; Expected = "x dlp/policies/*environment group 'unknown' is not in configuration/environment-groups." }
+        @{ Part = 'Solutions'; Expected = "x solutions/HelpdeskAgent/solution.yaml: dependsOn 'Missing' has no folder in solutions/." }
+    ) {
+        $result = Invoke-CheckWithChange -With @{ Part = $Part } {
+            Edit-File configuration/tenant-settings.yaml 'disableAdminDigest' 'disableTypo'
+            Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' 'environmentGroup: missing'
+            Edit-File (Get-ChildItem dlp/policies/*.yaml | Select-Object -Last 1) 'environmentGroups: [' 'environmentGroups: [unknown, '
+            Add-Content solutions/HelpdeskAgent/solution.yaml "`ndependsOn: [Missing]"
+        }
+        $result.Failed | Should -BeTrue
+        @($result.Output -split "`n" -like '  x *') | Should -BeLike "  $Expected"
     }
 }
