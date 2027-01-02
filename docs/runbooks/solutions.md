@@ -29,11 +29,18 @@ client's repository:
 
 ## Add a solution
 
-Do this once for each solution.
+Do this once for each solution. Its OTAP line has to be there first: [`new-environments`](environments.md#create-environments-with-the-form)
+makes that, and it can hold more than one solution. Then make the solution in DEV.
 
-1. Run the `new-solution` pipeline. Fill in the unique name of the solution, which is in the **Name** column in the list of solutions
-   and not the display name. Then fill in its [variable group](#a-service-connection-for-each-otap-line), such as `otap-hr`, and the
-   environment for each stage, such as `hr-dev` and `hr-test`, or `none` to skip a stage.
+1. Run the `new-solution` pipeline. It only asks for:
+
+   | Field | Meaning |
+   |---|---|
+   | Solution | Its unique name, which is in the **Name** column in the list of solutions. Not the display name |
+   | OTAP line | The short name from `new-environments`, such as `hr` |
+
+   The solution gets the environments `hr-dev`, `hr-test`, `hr-acc` and `hr-prod`, as far as they exist, and the [variable
+   group](#a-service-connection-for-each-otap-line) `otap-hr`. It always goes through [EVAL](#test-in-an-environment-of-its-own) too.
 2. Merge the pull request. It has these files:
 
    | Path | Content |
@@ -54,6 +61,8 @@ Do this once for each solution.
 
 4. Run the export pipeline. Azure DevOps asks for permission to use the variable group and the service connection the first time, and
    the same for the deploy pipeline with the approval environment and `agent-tests`.
+
+When the line gets another stage later, such as ACC, add it to `solution.yaml` by hand.
 
 The files in `pipelines/new-solution/` are the example that `new-solution` copies. Change them there for the next solutions, and in
 `pipelines/solutions/` for the ones that exist.
@@ -258,12 +267,14 @@ account and choose **Rerun failed jobs**.
 
 ### Test in an environment of its own
 
-With `eval` in its `solution.yaml`, a solution goes to a separate environment first. The agents are tested there, and only go on to
-TEST when they pass. The tests then use their own connections and data, and nobody in TEST sees an agent that did not pass.
+With an environment called `eval` in the repository, every solution goes there first, and `pr-validate` refuses a `solution.yaml`
+without it. That also goes for a solution without an agent: EVAL then only shows whether it can be imported and its flows work. The
+agents are tested there, and only go on to TEST when they pass. The tests then use their own connections and data, and nobody in TEST
+sees an agent that did not pass.
 
 1. **Add the environment** as `environments/eval.yaml`. Copy `environments/test.yaml`, keep `stage: test`, and change the name, the
    domain and the description. All agents can share this environment.
-2. **Add it to `solution.yaml`:**
+2. **Add it to the `solution.yaml` of every solution that exists.** `new-solution` does that for new ones:
 
    ```yaml
    environments:
@@ -275,13 +286,12 @@ TEST when they pass. The tests then use their own connections and data, and nobo
    ```
 
 3. **Export the solution again.** It adds `settings/eval.json`. Fill in the environment variables and connections of the test
-   environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST.
+   environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST, also
+   when the solution has no agent.
 4. **Give the test account access** to that environment and share the agents there, as in [Set up the test
    account](#set-up-the-test-account).
 
 To only test the agents, start the deploy pipeline by hand and choose `eval` as the last stage. It tests what is on `main`.
-
-If a solution needs another one with `dependsOn`, that one needs `eval` too.
 
 **Without free capacity:** a new Sandbox needs [1 GB of Dataverse
 capacity](https://learn.microsoft.com/power-platform/admin/create-environment#create-an-environment-with-a-database). The type
@@ -377,7 +387,8 @@ pull request and `test-agent` keep using `azureServiceConnection` in `variables.
    the permissions for Microsoft Graph and the role for environment groups.
 2. Make the new app registration an application user with the role System Administrator in the environments of the line, with
    `configuration/security/app-users.yaml`, and share the connections there with it.
-3. Create the variable group, such as `otap-hr`, with the two variables. You may use the same service connection for both.
+3. Create the variable group with the two variables. `new-solution` expects the name `otap-` and the short name of the line, such as
+   `otap-hr`. You may use the same service connection for both.
 4. Allow only the pipelines of the line to use the service connection and the variable group, under **Security** and **Pipeline
    permissions**. For PROD, also add [Branch
    control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) under **Approvals and checks** of the

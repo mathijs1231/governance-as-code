@@ -43,9 +43,13 @@ if ($SharedGroup -eq 'new') {
 if ($ownFiles) { & (Join-Path $PSScriptRoot '../configuration/New-EnvironmentSet.ps1') @request -Stage $ownFiles }
 git -C $ConfigurationRoot add --all
 
+# A developer environment has no solutions of its own to deploy.
+$connections = ($Stage | Where-Object { $_ -ne 'developer' }) ? "`n`nTo deploy solutions here, also prepare this in Azure DevOps, if it is not there yet: a service connection for $Name, and the variable group " +
+"otap-$Name in the Library with its name as serviceConnection and prodServiceConnection. See 'A service connection for each OTAP line' in docs/runbooks/solutions.md of the product. " +
+'After the merge, make the solution in DEV and run new-solution.' : ''
 [ordered]@{
     Branch      = "new-environments/$Name-$env:BUILD_BUILDID"
     Title       = "Add $($Stage.ToUpperInvariant() -join ', ') for $Name"
     Description = "$Purpose`n`nRequested by $env:BUILD_REQUESTEDFOR with the $env:BUILD_DEFINITIONNAME pipeline.`n`n" +
-    'Change the files in this branch if something has to be different. For a business line, that is one file in business-lines/. After the merge, platform-provision makes a plan and waits for approval.'
+    'Change the files in this branch if something has to be different. For a business line, that is one file in business-lines/. After the merge, platform-provision makes a plan and waits for approval.' + $connections
 } | ConvertTo-Json | Set-Content $PullRequestFile

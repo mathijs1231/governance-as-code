@@ -259,12 +259,12 @@ Describe 'Solutions' {
         BeforeEach {
             $script:client = New-ClientRepository -WithoutSolution
             Copy-Item "$root/client-template/pipelines" $client -Recurse
-            $script:request = @{ ConfigurationRoot = $client; Solution = 'LedgerAgent'; VariableGroup = 'otap-finance'; PullRequestFile = Join-Path $TestDrive 'pull-request.json' }
+            $script:request = @{ ConfigurationRoot = $client; Solution = 'LedgerAgent'; BusinessLine = 'finance'; PullRequestFile = Join-Path $TestDrive 'pull-request.json' }
         }
 
         It 'writes the environments and the pipelines of a solution, and the export then adds the rest' {
             Add-EvalEnvironment $client
-            & "$scripts/Invoke-SolutionRequest.ps1" @request -Environment @{ dev = 'finance-dev'; eval = 'eval'; test = 'none'; acc = 'none'; prod = 'finance-prod' }
+            & "$scripts/Invoke-SolutionRequest.ps1" @request
             $targets = (Get-Content "$client/solutions/LedgerAgent/solution.yaml" -Raw | ConvertFrom-Yaml -Ordered).environments
             $targets.Keys | Should -Be 'dev', 'eval', 'prod'
             $targets.Values | Should -Be 'finance-dev', 'eval', 'finance-prod'
@@ -295,12 +295,11 @@ Describe 'Solutions' {
 
         It 'writes nothing when <Name>' -ForEach @(
             @{ Name = 'the name is a display name'; Change = @{ Solution = 'Ledger Agent' }; Expected = '*not a unique name*' }
-            @{ Name = 'the variable group is not a name'; Change = @{ VariableGroup = 'otap: hr' }; Expected = '*not a name for a variable group*' }
-            @{ Name = 'an environment is not a name'; Change = @{ Environment = @{ dev = "dev`nprod: prod" } }; Expected = '*not the name of an environment for dev*' }
+            @{ Name = 'the OTAP line does not exist'; Change = @{ BusinessLine = "hr`nprod: prod" }; Expected = '*no hr*-dev to export from*There is: finance.' }
+            @{ Name = 'there is no EVAL'; Change = @{}; Expected = 'Every solution goes through EVAL first*' }
             @{ Name = 'the solution is already there'; Change = @{ Solution = 'Existing' }; Expected = '*already in solutions/*' }
         ) {
             $null = New-Item "$client/solutions/Existing" -ItemType Directory
-            $request.Environment = @{ dev = 'dev'; eval = 'none'; test = 'none'; acc = 'none'; prod = 'none' }
             foreach ($key in $Change.Keys) { $request[$key] = $Change[$key] }
             { & "$scripts/Invoke-SolutionRequest.ps1" @request } | Should -Throw $Expected
             git -C $client status --porcelain solutions | Should -BeNullOrEmpty

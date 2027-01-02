@@ -423,6 +423,7 @@ foreach ($name in $solutions.Keys) {
         $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
         if ($uniqueName -cne $name) { $problems.Add("${file}: the folder must have the unique name of the solution, '$uniqueName'.") }
     }
+    if ($environments.Contains('eval') -and -not $solutions[$name].environments.eval) { $problems.Add("${file}: add 'eval: eval' to its environments. Every solution goes through EVAL first.") }
     foreach ($dependency in $solutions[$name].dependsOn | Where-Object { $_ -and $_ -cnotin $solutions.Keys }) {
         $problems.Add("${file}: dependsOn '$dependency' has no folder in solutions/.")
     }

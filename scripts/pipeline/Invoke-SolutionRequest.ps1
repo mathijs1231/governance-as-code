@@ -10,10 +10,9 @@
     Checkout of the client's repository.
 .PARAMETER Solution
     Unique name of the solution.
-.PARAMETER VariableGroup
-    The variable group in the Azure DevOps Library with the names of the service connections.
-.PARAMETER Environment
-    The name of the environment for dev, eval, test, acc and prod. 'none' skips a stage.
+.PARAMETER BusinessLine
+    Short name of the OTAP line, such as hr. Its environments hr-dev, hr-test, hr-acc and hr-prod are used, as far as they exist,
+    and the variable group otap-hr. Every solution also goes through the environment eval.
 .PARAMETER PullRequestFile
     Gets the branch, title and description for New-PullRequest.ps1.
 #>
@@ -21,26 +20,30 @@
 param(
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $Solution,
-    [Parameter(Mandatory)] [string] $VariableGroup,
-    [Parameter(Mandatory)] [hashtable] $Environment,
+    [Parameter(Mandatory)] [string] $BusinessLine,
     [Parameter(Mandatory)] [string] $PullRequestFile
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
 
 if ($Solution -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
     throw "'$Solution' is not a unique name. It is in the Name column of the solution list, not the Display name."
 }
-# It goes into YAML files.
-if ($VariableGroup -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw "'$VariableGroup' is not a name for a variable group. Use letters, digits, '-', '_' and '.', such as otap-hr." }
 if (Test-Path "$root/solutions/$Solution") { throw "$Solution is already in solutions/." }
+$environments = Read-EnvironmentFile $root
+# The names come from a file, so what somebody typed cannot change the YAML.
+if ("$BusinessLine-dev" -cnotin $environments.Keys) {
+    $known = $environments.Keys | Where-Object { $_ -clike '*-dev' } | ForEach-Object { $_ -replace '-dev$' } | Sort-Object
+    throw "There is no $BusinessLine-dev to export from. Run new-environments first and merge its pull request. There is: $($known -join ', ')."
+}
+if ('eval' -cnotin $environments.Keys) { throw "Every solution goes through EVAL first. Add environments/eval.yaml, see 'Test in an environment of its own' in docs/runbooks/solutions.md." }
+$variableGroup = "otap-$BusinessLine"
 $lines = foreach ($stage in 'dev', 'eval', 'test', 'acc', 'prod') {
-    $name = "$($Environment[$stage])".Trim()
-    if ($name -eq 'none' -and $stage -ne 'dev') { continue }
-    if ($name -cnotmatch '^[a-z0-9-]+$') { throw "'$name' is not the name of an environment for $stage. It is the name of its file in environments/, such as hr-dev." }
-    "  ${stage}: $name"
+    $name = $stage -eq 'eval' ? 'eval' : "$BusinessLine-$stage"
+    if ($name -cin $environments.Keys) { "  ${stage}: $name" }
 }
 
 $null = New-Item "$root/solutions/$Solution", "$root/pipelines/solutions/$Solution" -ItemType Directory -Force
@@ -51,7 +54,7 @@ $null = New-Item "$root/solutions/$Solution", "$root/pipelines/solutions/$Soluti
     $lines
 ) | Set-Content "$root/solutions/$Solution/solution.yaml"
 foreach ($name in 'export.yml', 'deploy.yml') {
-    (Get-Content "$root/pipelines/new-solution/$name" -Raw).Replace('SolutionName', $Solution).Replace('OtapVariableGroup', $VariableGroup) |
+    (Get-Content "$root/pipelines/new-solution/$name" -Raw).Replace('SolutionName', $Solution).Replace('OtapVariableGroup', $variableGroup) |
         Set-Content "$root/pipelines/solutions/$Solution/$name" -NoNewline
 }
 git -C $root add --all "solutions/$Solution" "pipelines/solutions/$Solution"
@@ -61,7 +64,7 @@ git -C $root add --all "solutions/$Solution" "pipelines/solutions/$Solution"
     Title       = "Add the solution $Solution"
     Description = "Requested by $env:BUILD_REQUESTEDFOR with the $env:BUILD_DEFINITIONNAME pipeline.`n`n" +
     "After the merge:`n`n" +
-    "1. Create the variable group $VariableGroup in the Library, if it is not there yet, with serviceConnection and prodServiceConnection.`n" +
+    "1. Create the variable group $variableGroup in the Library, if it is not there yet, with serviceConnection and prodServiceConnection.`n" +
     "2. Create two pipelines in Azure DevOps, from pipelines/solutions/$Solution/export.yml and deploy.yml.`n" +
     "3. Run the export pipeline. It opens a pull request with the solution.`n" +
     '4. Merge that one. The deploy pipeline then starts.'

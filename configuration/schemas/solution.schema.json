@@ -13,7 +13,7 @@
       "properties": {
         "dev": { "description": "Where the export pipeline gets the solution from.", "$ref": "#/$defs/environment" },
         "eval": {
-          "description": "A separate environment to test the agents in, before the solution goes to TEST. Its file has stage: test. Without it, the tests run in TEST.",
+          "description": "A separate environment to test the agents in, before the solution goes to TEST. Its file has stage: test. Required when the repository has an environment eval. Without one, the tests run in TEST.",
           "$ref": "#/$defs/environment"
         },
         "test": { "$ref": "#/$defs/environment" },

@@ -1,33 +1,14 @@
-# Started by hand, once for each new solution. Opens a pull request with the environments of the solution and its own export and
-# deploy pipelines, copied from new-solution/. Create those two in Azure DevOps after the merge.
+# Started by hand, once for each new solution, after new-environments made its OTAP line. Opens a pull request with the environments
+# of the solution and its own export and deploy pipelines, copied from new-solution/. Create those two in Azure DevOps after the merge.
 trigger: none
 
 parameters:
   - name: solution
     displayName: Solution (its unique name, from the Name column in the list of solutions)
     type: string
-  - name: variableGroup
-    displayName: Variable group in the Library with its service connections (for example otap-hr)
+  - name: businessLine
+    displayName: OTAP line (the short name that new-environments used, for example hr)
     type: string
-  - name: dev
-    displayName: DEV environment to export from (for example hr-dev)
-    type: string
-  - name: eval
-    displayName: EVAL, only to test agents (name of the environment, or none)
-    type: string
-    default: none
-  - name: test
-    displayName: TEST (name of the environment, or none)
-    type: string
-    default: none
-  - name: acc
-    displayName: ACC (name of the environment, or none)
-    type: string
-    default: none
-  - name: prod
-    displayName: PROD (name of the environment, or none)
-    type: string
-    default: none
 
 resources:
   repositories:
@@ -41,9 +22,4 @@ stages:
   - template: templates/stages/new-solution.yml@product
     parameters:
       solution: ${{ parameters.solution }}
-      variableGroup: ${{ parameters.variableGroup }}
-      dev: ${{ parameters.dev }}
-      eval: ${{ parameters.eval }}
-      test: ${{ parameters.test }}
-      acc: ${{ parameters.acc }}
-      prod: ${{ parameters.prod }}
+      businessLine: ${{ parameters.businessLine }}

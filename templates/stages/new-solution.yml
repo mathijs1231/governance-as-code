@@ -2,17 +2,7 @@
 parameters:
   - name: solution
     type: string
-  - name: variableGroup
-    type: string
-  - name: dev
-    type: string
-  - name: eval
-    type: string
-  - name: test
-    type: string
-  - name: acc
-    type: string
-  - name: prod
+  - name: businessLine
     type: string
 
 stages:
@@ -37,10 +27,7 @@ stages:
               $request = @{
                   ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
                   Solution          = $env:REQUEST_SOLUTION.Trim()
-                  VariableGroup     = $env:REQUEST_VARIABLE_GROUP.Trim()
-                  Environment       = @{
-                      dev = $env:REQUEST_DEV; eval = $env:REQUEST_EVAL; test = $env:REQUEST_TEST; acc = $env:REQUEST_ACC; prod = $env:REQUEST_PROD
-                  }
+                  BusinessLine      = $env:REQUEST_BUSINESS_LINE.Trim()
                   PullRequestFile   = '$(Agent.TempDirectory)/pull-request.json'
               }
               & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-SolutionRequest.ps1' @request
@@ -49,10 +36,5 @@ stages:
             # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
             env:
               REQUEST_SOLUTION: ${{ replace(parameters.solution, '$', '') }}
-              REQUEST_VARIABLE_GROUP: ${{ replace(parameters.variableGroup, '$', '') }}
-              REQUEST_DEV: ${{ replace(parameters.dev, '$', '') }}
-              REQUEST_EVAL: ${{ replace(parameters.eval, '$', '') }}
-              REQUEST_TEST: ${{ replace(parameters.test, '$', '') }}
-              REQUEST_ACC: ${{ replace(parameters.acc, '$', '') }}
-              REQUEST_PROD: ${{ replace(parameters.prod, '$', '') }}
+              REQUEST_BUSINESS_LINE: ${{ replace(parameters.businessLine, '$', '') }}
           - template: ../steps/open-pull-request.yml

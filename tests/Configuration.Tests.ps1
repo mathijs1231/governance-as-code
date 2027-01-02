@@ -284,6 +284,12 @@ Describe 'Test-Configuration.ps1' {
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '' }
         }
         @{
+            Name = 'a solution that leaves out EVAL'; Expected = "x solutions/HelpdeskAgent/solution.yaml: add 'eval: eval' to its environments*"
+            Change = {
+                (Get-Content environments/test.yaml -Raw).Replace('contoso-agents-test', 'contoso-agents-eval').Replace('CON-AGENTS-TEST', 'CON-AGENTS-TEST-EVAL') | Set-Content environments/eval.yaml
+            }
+        }
+        @{
             Name = 'agent tests that are not in a separate environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'test' is also the test environment*"
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' "  eval: test`n  test: test" }
         }

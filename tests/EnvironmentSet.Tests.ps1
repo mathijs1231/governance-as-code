@@ -182,7 +182,7 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
             $sent = $Body | ConvertFrom-Json
             $Uri -eq 'https://dev.azure.com/contoso/project/_apis/git/repositories/repository/pullrequests?api-version=7.1' -and
             $sent.sourceRefName -eq 'refs/heads/new-environments/hr-7' -and $sent.targetRefName -eq 'refs/heads/main' -and
-            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe with the new-environments pipeline*'
+            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe with the new-environments pipeline*variable group otap-hr*'
         }
     }
 

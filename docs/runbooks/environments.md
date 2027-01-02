@@ -25,6 +25,10 @@ The pull request contains one of these:
 
 [Business lines](business-lines.md) explains what a business line gets, and how to give it other rules and connectors.
 
+To deploy solutions in the new environments, also make [a service connection and a variable
+group](solutions.md#a-service-connection-for-each-otap-line) for them. The pull request says which. Then [add the
+solution](solutions.md#add-a-solution).
+
 After the environments exist, add the members to the new groups in Microsoft Entra. Until then only administrators can
 open them. Everyone who uses an environment in a group needs a [premium
 licence](https://learn.microsoft.com/power-platform/admin/managed-environment-licensing).
