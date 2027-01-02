@@ -1,18 +1,15 @@
-# Runs after a merge to main that changes a solution: check, build, EVAL, TEST, and then ACC and PROD with an approval
-# for each. Can also be started by hand, for one or more solutions. With eval as the last stage it only tests the agents.
+# Runs after a merge to main that changes SolutionName: check, build, EVAL, TEST, and then ACC and PROD with an approval for each.
+# The environments are in solutions/SolutionName/solution.yaml. Can also be started by hand. With eval as the last stage it only
+# tests the agents.
 trigger:
   branches:
     include:
       - main
   paths:
     include:
-      - solutions
+      - solutions/SolutionName/*
 
 parameters:
-  - name: solutions
-    displayName: Solutions (unique names, separated by commas, or changed for the ones in the last merge)
-    type: string
-    default: changed
   - name: lastStage
     displayName: Deploy up to and including
     type: string
@@ -28,13 +25,13 @@ resources:
       ref: refs/tags/v0.1.0
 
 variables:
-  - template: ../variables.yml
+  - template: /variables.yml
 
 stages:
   - template: templates/stages/validate.yml@product
   - template: templates/stages/build-solutions.yml@product
     parameters:
-      solutions: ${{ parameters.solutions }}
+      solution: SolutionName
       lastStage: ${{ parameters.lastStage }}
   - template: templates/stages/deploy-solutions.yml@product
     parameters:

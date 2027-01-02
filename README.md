@@ -43,9 +43,9 @@ or only some of them. `new-developer-environment` has a shorter form, for a deve
 
 ## Move solutions from DEV to production
 
-Start the `export-solutions` pipeline with the names of one or more solutions. It gets them from DEV, unpacks them and opens a
-pull request, where `pr-validate` builds them and runs the solution checker. After the merge, `deploy-solutions` deploys them to
-TEST, and then to ACC and PROD with an approval before each. It checks that flows are on and agents are published, and can test
+The `new-solution` pipeline gives each solution an export and a deploy pipeline of its own. The export gets the solution from DEV,
+unpacks it and opens a pull request, where `pr-validate` builds it and runs the solution checker. After the merge, the deploy pipeline
+brings it to TEST, and then to ACC and PROD with an approval before each. It checks that flows are on and agents are published, and can test
 the agents first, in an environment of their own.
 [Export and deploy solutions](docs/runbooks/solutions.md) explains the steps.
 

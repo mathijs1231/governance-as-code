@@ -3,7 +3,7 @@ BeforeDiscovery {
     $documents = Get-ChildItem $root -Recurse -Filter '*.md' | ForEach-Object {
         @{ Name = [System.IO.Path]::GetRelativePath($root, $_.FullName); Path = $_.FullName }
     }
-    $pipelines = Get-ChildItem (Join-Path $root 'client-template/pipelines') -Filter '*.yml' | ForEach-Object {
+    $pipelines = Get-ChildItem (Join-Path $root 'client-template/pipelines') -Recurse -Filter '*.yml' | ForEach-Object {
         @{ Name = $_.Name; Path = $_.FullName }
     }
     $yamlFiles = Get-ChildItem (Join-Path $root 'client-template'), (Join-Path $root 'templates') -Recurse -Filter '*.yml' |
@@ -31,7 +31,7 @@ BeforeAll {
         param($Steps)
 
         foreach ($step in $Steps) {
-            if ("$($step.Keys)" -like '${{*}}') { $step.Values | ForEach-Object { Get-Step $_ } } else { $step }
+            if ($step.Count -eq 1 -and "$($step.Keys)" -like '${{*}}') { $step.Values | ForEach-Object { Get-Step $_ } } else { $step }
         }
     }
 
@@ -52,7 +52,8 @@ BeforeAll {
     function Resolve-Template {
         param([string] $Template, [string] $From)
 
-        if ($Template.EndsWith('@product')) { Join-Path $script:root ($Template -replace '@product$') }
+        if ($Template.StartsWith('/')) { Join-Path $script:root "client-template$Template" }
+        elseif ($Template.EndsWith('@product')) { Join-Path $script:root ($Template -replace '@product$') }
         else { Join-Path (Split-Path $From) $Template }
     }
 }
@@ -95,10 +96,10 @@ Describe 'Pipeline files' {
 
     It 'starts one pipeline for a change in any settings folder' {
         $folders = (Get-ChildItem (Join-Path $script:root 'examples/contoso') -Directory).Name | Sort-Object
-        $paths = foreach ($name in 'platform-provision', 'deploy-solutions') {
+        $paths = foreach ($name in 'platform-provision', 'new-solution/deploy') {
             (Get-Content (Join-Path $script:root "client-template/pipelines/$name.yml") -Raw | ConvertFrom-Yaml)['trigger']['paths']['include']
         }
-        $paths | Sort-Object | Should -Be $folders
+        $paths -replace '/SolutionName/\*$' | Sort-Object | Should -Be $folders
     }
 
     It 'never applies or deploys from a pull request' {

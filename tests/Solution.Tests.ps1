@@ -53,6 +53,12 @@ Describe 'Solutions' {
                     Compress-Archive "TestDrive:/$name.sarif" (Join-Path $option['--outputDirectory'] "$name.zip")
                     $global:checkerResult[$name] ?? @('Critical High Medium Low Informational', '       0    3     12   0             1')
                 }
+                'solution import' {
+                    if ($global:importResult.Count) {
+                        $global:importResult.Dequeue()
+                        git rev-parse --verify --quiet no-such-commit
+                    } else { $global:LASTEXITCODE = 0 }
+                }
                 'copilot publish' {
                     $result = $global:publishResult.Count -gt 1 ? $global:publishResult.Dequeue() : $global:publishResult.Peek()
                     $result
@@ -127,12 +133,14 @@ Describe 'Solutions' {
 
         # These run the same steps as the templates, each of them as a separate call.
         function Invoke-ExportStep {
-            param([string] $ConfigurationRoot, [string[]] $Solution, [string] $Environment)
+            param([string] $ConfigurationRoot, [string] $Solution)
 
-            $for = @{ ConfigurationRoot = $ConfigurationRoot; WorkDirectory = Join-Path $TestDrive ([guid]::NewGuid()) }
+            $for = @{ ConfigurationRoot = $ConfigurationRoot; WorkDirectory = Join-Path $TestDrive ([guid]::NewGuid()); Solution = $Solution }
             $file = Join-Path $TestDrive 'pull-request.json'
-            & "$scripts/Export-Solution.ps1" -Action Check @for -Solution $Solution -Environment $Environment 6>$null
-            foreach ($action in 'Publish', 'Export') { & "$scripts/Export-Solution.ps1" -Action $action @for 6>$null }
+            # Azure DevOps checks out a commit, not a branch.
+            git -C $ConfigurationRoot checkout --quiet --detach main
+            & "$scripts/Resume-PullRequest.ps1" -ConfigurationRoot $ConfigurationRoot -Branch "export-solutions/$Solution" -ReplacedFolder "solutions/$Solution/src" 6>$null 2>$null
+            foreach ($action in 'Check', 'Publish', 'Export') { & "$scripts/Export-Solution.ps1" -Action $action @for 6>$null }
             & "$scripts/Export-Solution.ps1" -Action Write @for -PullRequestFile $file 6>$null 2>$null
             & "$root/scripts/validation/Test-Configuration.ps1" -ConfigurationRoot $ConfigurationRoot 6>$null
             & "$scripts/New-PullRequest.ps1" -ConfigurationRoot $ConfigurationRoot -PullRequestFile $file 6>$null 2>$null
@@ -140,7 +148,7 @@ Describe 'Solutions' {
 
         # The next ones return the log.
         function Invoke-BuildStep {
-            param([string] $ConfigurationRoot, [string] $OutputDirectory, [string[]] $Solution, [string] $LastStage = 'prod', [switch] $CheckOnly)
+            param([string] $ConfigurationRoot, [string] $OutputDirectory, [string] $Solution, [string] $LastStage = 'prod', [switch] $CheckOnly)
 
             $for = @{ ConfigurationRoot = $ConfigurationRoot; OutputDirectory = $OutputDirectory; CheckOnly = $CheckOnly }
             $(
@@ -199,13 +207,14 @@ Describe 'Solutions' {
     AfterAll {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
         Remove-Item function:global:az, function:global:pac
-        Remove-Variable pacCalls, exportedSource, checkerResult, publishResult -Scope Global
+        Remove-Variable pacCalls, exportedSource, checkerResult, publishResult, importResult -Scope Global
     }
 
     BeforeEach {
         $global:pacCalls = [System.Collections.Generic.List[string]]::new()
         $global:exportedSource = $example
         $global:checkerResult = @{}
+        $global:importResult = [System.Collections.Generic.Queue[string]]::new() # One for each import that is refused.
         # What the CLI writes. The dots are its progress.
         Set-PublishResult '......Published successfully! 11111111-0000-0000-0000-000000000001 Succeeded [12/31/2026 19:00:05].'
         Mock Start-Sleep {}
@@ -213,7 +222,9 @@ Describe 'Solutions' {
         $script:regionInTenant = @{ 'agents-dev' = 'europe'; 'finance-dev' = 'switzerland' }
         $script:flowsOn = @('aaaaaaaa-0000-0000-0000-000000000001')
         $script:connected = @('con_sharepoint_1')
-        Mock Invoke-RestMethod { @{ pullRequestId = 12 } } -ParameterFilter { $Uri -like '*/pullrequests?*' }
+        $script:openPullRequest = $null
+        Mock Invoke-RestMethod { @{ pullRequestId = 12 } } -ParameterFilter { $Uri -like '*/pullrequests?*' -and $Method -eq 'Post' }
+        Mock Invoke-RestMethod { @{ value = @($openPullRequest | Where-Object { $_ }) } } -ParameterFilter { $Uri -like '*/pullrequests?*searchCriteria.status=active*' }
         Mock Invoke-RestMethod {
             # Two pages, to check that both are read.
             $second = "$Uri" -like '*page=2'
@@ -244,37 +255,55 @@ Describe 'Solutions' {
         }
     }
 
-    Context 'Export-Solution.ps1' {
-        It 'adds a new solution with its environments and empty settings, and opens a pull request' {
-            $client = New-ClientRepository -WithoutSolution
-            Invoke-ExportStep $client HelpdeskAgent dev
-
-            $files = git -C "$client.git" diff --name-only main export-solutions/77
-            $files | Should -Contain 'solutions/HelpdeskAgent/src/bots/con_helpdesk/bot.xml'
-            (Get-Content "$client/solutions/HelpdeskAgent/solution.yaml" -Raw | ConvertFrom-Yaml).environments.Values | Sort-Object | Should -Be 'acc', 'dev', 'prod', 'test'
-            $settings = Get-Content "$client/solutions/HelpdeskAgent/settings/prod.json" -Raw | ConvertFrom-Json
-            $settings.EnvironmentVariables.SchemaName | Should -Be 'con_ApiUrl', 'con_Mode'
-            $settings.EnvironmentVariables.Value | Should -Be '', ''
-            $settings.ConnectionReferences.LogicalName | Should -Be 'con_sharepoint_1'
-            $pacCalls | Where-Object { $_ -like 'solution publish*' -or $_ -like 'solution export*' } | Should -HaveCount 3
-            $pacCalls | Where-Object { $_ -like '*--environment*' -and $_ -notlike '*https://dev.crm4.dynamics.com *' } | Should -BeNullOrEmpty
-            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
-                $Method -eq 'Post' -and ($Body | ConvertFrom-Json).title -eq 'Export HelpdeskAgent from dev'
-            }
+    Context 'Invoke-SolutionRequest.ps1' {
+        BeforeEach {
+            $script:client = New-ClientRepository -WithoutSolution
+            Copy-Item "$root/client-template/pipelines" $client -Recurse
+            $script:request = @{ ConfigurationRoot = $client; Solution = 'LedgerAgent'; PullRequestFile = Join-Path $TestDrive 'pull-request.json' }
         }
 
-        It 'exports from a business line, and adds the stages it has and the environment for the tests of all agents' {
-            $client = New-ClientRepository -WithoutSolution
+        It 'writes the environments and the pipelines of a solution, and the export then adds the rest' {
             Add-EvalEnvironment $client
-            Invoke-ExportStep $client LedgerAgent finance-dev
+            & "$scripts/Invoke-SolutionRequest.ps1" @request -Environment @{ dev = 'finance-dev'; eval = 'eval'; test = 'none'; acc = 'none'; prod = 'finance-prod' }
             $targets = (Get-Content "$client/solutions/LedgerAgent/solution.yaml" -Raw | ConvertFrom-Yaml -Ordered).environments
             $targets.Keys | Should -Be 'dev', 'eval', 'prod'
             $targets.Values | Should -Be 'finance-dev', 'eval', 'finance-prod'
-            "$client/solutions/LedgerAgent/settings/finance-prod.json" | Should -Exist
-            $pacCalls | Where-Object { $_ -like 'solution export*' } | Should -BeLike '*--environment https://finance-dev.crm4.dynamics.com *'
-            git -C "$client.git" diff --name-only main export-solutions/77 | Should -Not -BeLike 'environments/*'
+            $files = git -C $client diff --cached --name-only
+            $files | Should -Be 'pipelines/solutions/LedgerAgent/deploy.yml', 'pipelines/solutions/LedgerAgent/export.yml', 'solutions/LedgerAgent/solution.yaml'
+            $deploy = Get-Content "$client/pipelines/solutions/LedgerAgent/deploy.yml" -Raw
+            $deploy | Should -Not -BeLike '*SolutionName*'
+            ($deploy | ConvertFrom-Yaml).trigger.paths.include | Should -Be 'solutions/LedgerAgent/*'
+            { & "$root/scripts/validation/Test-Configuration.ps1" -ConfigurationRoot $client 6>$null } | Should -Not -Throw
+
+            Save-Client $client
+            Invoke-ExportStep $client LedgerAgent
+            $settings = Get-Content "$client/solutions/LedgerAgent/settings/finance-prod.json" -Raw | ConvertFrom-Json
+            $settings.EnvironmentVariables.SchemaName | Should -Be 'con_ApiUrl', 'con_Mode'
+            $settings.EnvironmentVariables.Value | Should -Be '', ''
+            $settings.ConnectionReferences.LogicalName | Should -Be 'con_sharepoint_1'
+            $calls = @($pacCalls | Where-Object { $_ -like 'solution publish*' -or $_ -like 'solution export*' })
+            $calls | Should -HaveCount 3
+            $calls | Should -BeLike '*--environment https://finance-dev.crm4.dynamics.com *'
+            git -C "$client.git" diff --name-only main export-solutions/LedgerAgent | Should -Contain 'solutions/LedgerAgent/src/bots/con_helpdesk/bot.xml'
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Post' -and ($Body | ConvertFrom-Json).title -eq 'Export LedgerAgent from finance-dev'
+            }
         }
 
+        It 'writes nothing when <Name>' -ForEach @(
+            @{ Name = 'the name is a display name'; Change = @{ Solution = 'Ledger Agent' }; Expected = '*not a unique name*' }
+            @{ Name = 'an environment is not a name'; Change = @{ Environment = @{ dev = "dev`nprod: prod" } }; Expected = '*not the name of an environment for dev*' }
+            @{ Name = 'the solution is already there'; Change = @{ Solution = 'Existing' }; Expected = '*already in solutions/*' }
+        ) {
+            $null = New-Item "$client/solutions/Existing" -ItemType Directory
+            $request.Environment = @{ dev = 'dev'; eval = 'none'; test = 'none'; acc = 'none'; prod = 'none' }
+            foreach ($key in $Change.Keys) { $request[$key] = $Change[$key] }
+            { & "$scripts/Invoke-SolutionRequest.ps1" @request } | Should -Throw $Expected
+            git -C $client status --porcelain solutions | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Export-Solution.ps1' {
         It 'keeps values, adds new settings and removes old source and settings' {
             $client = New-ClientRepository
             $global:exportedSource = Join-Path $TestDrive ([guid]::NewGuid())
@@ -291,7 +320,7 @@ Describe 'Solutions' {
             $settings.EnvironmentVariables.SchemaName | Should -Be 'con_ApiUrl', 'con_New'
             $settings.EnvironmentVariables.Value | Should -Be 'https://helpdesk-prod.contoso.com', ''
             $settings.ConnectionReferences.ConnectionId | Should -Be '2a1b2c3d4e5f60718293a4b5c6d7e8f2'
-            $files = git -C "$client.git" ls-tree -r --name-only export-solutions/77 solutions/HelpdeskAgent/src
+            $files = git -C "$client.git" ls-tree -r --name-only export-solutions/HelpdeskAgent solutions/HelpdeskAgent/src
             $files | Should -Contain 'solutions/HelpdeskAgent/src/WebResources/out/con_trace.log'
             $files | Should -Not -BeLike '*botcomponents*'
         }
@@ -304,16 +333,82 @@ Describe 'Solutions' {
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Method -eq 'Post' }
         }
 
+        It 'adds a commit to the open pull request, and keeps what people filled in there' {
+            $client = New-ClientRepository
+            $global:exportedSource = Join-Path $TestDrive ([guid]::NewGuid())
+            Copy-Item $example $exportedSource -Recurse
+            'first' | Set-Content "$exportedSource/note.txt"
+            Invoke-ExportStep $client HelpdeskAgent
+
+            # Somebody fills in a value in the pull request, and both the source and another file change on main.
+            $branch = 'export-solutions/HelpdeskAgent'
+            Edit-Json "$client/solutions/HelpdeskAgent/settings/test.json" { $_.EnvironmentVariables[0].Value = 'https://filled-in.contoso.com' }
+            git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Fill in'
+            git -C $client push --quiet origin $branch 2>$null
+            git -C $client checkout --quiet main
+            'on main' | Set-Content "$client/solutions/HelpdeskAgent/src/note.txt"
+            'new' | Set-Content "$client/environments.txt"
+            Save-Client $client
+
+            $script:openPullRequest = @{ pullRequestId = 12; title = 'Export HelpdeskAgent from dev' }
+            'second' | Set-Content "$exportedSource/note.txt"
+            Invoke-ExportStep $client HelpdeskAgent
+            git -C "$client.git" show "${branch}:solutions/HelpdeskAgent/src/note.txt" | Should -Be 'second'
+            git -C "$client.git" show "${branch}:solutions/HelpdeskAgent/settings/test.json" | Out-String | Should -BeLike '*https://filled-in.contoso.com*'
+            git -C "$client.git" diff --name-only main $branch | Should -Be 'solutions/HelpdeskAgent/settings/test.json', 'solutions/HelpdeskAgent/src/note.txt'
+            git -C "$client.git" log --format=%s "main..$branch" | Should -Contain 'Fill in'
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+
+            # The same export again is no reason for a commit, also when main changed.
+            $before = git -C "$client.git" rev-parse $branch
+            git -C $client checkout --quiet main
+            'newer' | Set-Content "$client/environments.txt"
+            Save-Client $client
+            Invoke-ExportStep $client HelpdeskAgent
+            git -C "$client.git" rev-parse $branch | Should -Be $before
+        }
+
+        It 'starts again from main when the branch has no open pull request' {
+            $client = New-ClientRepository
+            git -C $client checkout --quiet -b export-solutions/HelpdeskAgent
+            'old' | Set-Content "$client/old.txt"
+            git -C $client add --all
+            git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'Old'
+            git -C $client push --quiet origin export-solutions/HelpdeskAgent 2>$null
+            git -C $client checkout --quiet main
+            git -C $client branch --quiet -D export-solutions/HelpdeskAgent
+            $global:exportedSource = Join-Path $TestDrive ([guid]::NewGuid())
+            Copy-Item $example $exportedSource -Recurse
+            'new' | Set-Content "$exportedSource/note.txt"
+            Invoke-ExportStep $client HelpdeskAgent
+            git -C "$client.git" diff --name-only main export-solutions/HelpdeskAgent | Should -Be 'solutions/HelpdeskAgent/src/note.txt'
+            git -C "$client.git" log --format=%s export-solutions/HelpdeskAgent | Should -Not -Contain 'Old'
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+        }
+
+        It 'stops at a conflict with main outside the source, and changes nothing' {
+            $client = New-ClientRepository
+            git -C $client checkout --quiet -b export-solutions/HelpdeskAgent
+            'environments: { dev: dev, test: test }' | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'In the pull request'
+            git -C $client push --quiet origin export-solutions/HelpdeskAgent 2>$null
+            git -C $client checkout --quiet main
+            'environments: { dev: dev, prod: prod }' | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            Save-Client $client
+            $script:openPullRequest = @{ pullRequestId = 12; title = 'Export HelpdeskAgent from dev' }
+            { Invoke-ExportStep $client HelpdeskAgent } | Should -Throw 'Pull request 12 has conflicts with main*solutions/HelpdeskAgent/solution.yaml.'
+            $pacCalls | Should -BeNullOrEmpty
+        }
+
         It 'reads nothing from the tenant when <Name>' -ForEach @(
-            @{ Name = 'the name is a display name'; Request = @{ Solution = 'Helpdesk Agent'; Environment = 'dev' }; Expected = '*not a unique name*' }
-            @{ Name = 'a new solution has no environment'; Request = @{ Solution = 'NewAgent' }; Expected = '*Fill in the environment*' }
-            @{ Name = 'the solution comes from another environment'; Request = @{ Solution = 'HelpdeskAgent'; Environment = 'hr-dev' }; Expected = '*comes from dev, not from hr-dev*' }
-            @{ Name = 'the environment has no file'; Request = @{ Solution = 'NewAgent'; Environment = 'hr-dev' }; Expected = "*no environment 'hr-dev'*" }
-            @{ Name = 'the environment is a path'; Request = @{ Solution = 'NewAgent'; Environment = '../dev' }; Expected = "*no environment '../dev'*" }
-            @{ Name = 'the environment is not for development'; Request = @{ Solution = 'NewAgent'; Environment = 'prod' }; Expected = '*prod is a prod environment*' }
+            @{ Name = 'the name is a display name'; Solution = 'Helpdesk Agent'; Dev = 'dev'; Expected = '*not a unique name*' }
+            @{ Name = 'the solution is not in the repository'; Solution = 'NewAgent'; Dev = 'dev'; Expected = '*Run the new-solution pipeline first*' }
+            @{ Name = 'the environment has no file'; Solution = 'HelpdeskAgent'; Dev = 'hr-dev'; Expected = "*no environment 'hr-dev'*" }
+            @{ Name = 'the environment is not for development'; Solution = 'HelpdeskAgent'; Dev = 'prod'; Expected = '*prod is a prod environment*' }
         ) {
             $client = New-ClientRepository
-            { Invoke-ExportStep $client @Request } | Should -Throw $Expected
+            "environments: { dev: $Dev }" | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            { & "$scripts/Export-Solution.ps1" -Action Check -ConfigurationRoot $client -WorkDirectory $TestDrive -Solution $Solution } | Should -Throw $Expected
             $pacCalls | Should -BeNullOrEmpty
         }
     }
@@ -324,26 +419,25 @@ Describe 'Solutions' {
             $script:package = Join-Path $TestDrive ([guid]::NewGuid())
 
             function Invoke-Build {
-                param([hashtable] $Request = @{ Solution = 'changed' })
+                param([hashtable] $Request = @{ Solution = 'HelpdeskAgent' })
 
                 (Invoke-BuildStep $client $package @Request) -join "`n"
             }
         }
 
-        It 'builds only what the last commit changed, in the order of dependsOn' {
+        It 'builds one solution for all its stages' {
             Add-Solution $client Shared
             Add-Solution $client Agent "environments: { dev: dev, test: test, prod: prod }`ndependsOn: [Shared]"
-            Save-Client $client
-            $log = Invoke-Build
-            $solutions = Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json
-            $solutions.name | Should -Be 'Shared', 'Agent'
-            $solutions.version | Should -Be '1.2.0.77', '1.2.0.77'
-            $solutions[0].agents | Should -Be 'con_helpdesk'
-            $solutions[0].environments.acc.domain | Should -Be 'contoso-agents-acc'
-            $solutions[1].environments.psobject.Properties.Name | Should -Be 'test', 'prod'
+            $log = Invoke-Build @{ Solution = 'Agent' }
+            $solution = Get-Content "$package/solutions.json" -Raw | ConvertFrom-Json
+            $solution.name | Should -Be 'Agent'
+            $solution.version | Should -Be '1.2.0.77'
+            $solution.dependsOn | Should -Be 'Shared'
+            $solution.agents | Should -Be 'con_helpdesk'
+            $solution.environments.prod.domain | Should -Be 'contoso-agents-prod'
+            $solution.environments.psobject.Properties.Name | Should -Be 'test', 'prod'
             ([xml](Get-Content "$package/Agent.zip" -Raw)).ImportExportXml.SolutionManifest.Version | Should -Be '1.2.0.77'
-            foreach ($stage in 'test', 'acc', 'prod') { $log | Should -BeLike "*variable=$stage;isOutput=true]true*" }
-            $log | Should -BeLike '*Shared 1.2.0.77: test, acc, prod*Agent 1.2.0.77: test, prod*'
+            $log | Should -BeLike '*variable=test;isOutput=true]true*variable=acc;isOutput=true]false*variable=prod;isOutput=true]true*Agent 1.2.0.77: test, prod*'
             $pacCalls | Where-Object { $_ -like 'solution pack*' -and $_ -notlike '*--packagetype Managed' } | Should -BeNullOrEmpty
         }
 
@@ -380,14 +474,6 @@ Describe 'Solutions' {
             (Get-Content "$package/HelpdeskAgent.prod.json" -Raw | ConvertFrom-Json).ConnectionReferences | Should -BeNullOrEmpty
         }
 
-        It 'deploys nothing when the last commit removed the solution' {
-            Remove-Item "$client/solutions/HelpdeskAgent" -Recurse
-            Save-Client $client
-            $log = Invoke-Build
-            $log | Should -BeLike '*There is nothing to deploy*'
-            $log | Should -Not -BeLike '*isOutput=true]true*'
-        }
-
         It 'fails when <Name>' -ForEach @(
             @{ Name = 'the solution does not exist'; Solution = 'Other'; Change = {}; Expected = "There is no solution 'Other'*" }
             @{ Name = 'the name is a path'; Solution = '../solutions/HelpdeskAgent'; Change = {}; Expected = 'There is no solution*' }
@@ -400,11 +486,8 @@ Describe 'Solutions' {
                 Change = { Add-Solution $client Central "environments: { dev: dev }`nsharedTests: [{ testSet: Red teaming }]" }
             }
             @{
-                Name = 'solutions depend on each other'; Solution = 'One', 'Two'; Expected = '*in a circle: One, Two*'
-                Change = {
-                    Add-Solution $client One "environments: { dev: dev }`ndependsOn: [Two]"
-                    Add-Solution $client Two "environments: { dev: dev }`ndependsOn: [One]"
-                }
+                Name = 'the solution is not exported yet'; Solution = 'HelpdeskAgent'; Expected = '*not exported yet*'
+                Change = { Remove-Item "$client/solutions/HelpdeskAgent/src" -Recurse }
             }
         ) {
             & $Change
@@ -487,6 +570,8 @@ Describe 'Solutions' {
             Add-Solution $client Shared
             Save-Client $client
             Add-Solution $client Ledger 'environments: { dev: finance-dev, prod: finance-prod }'
+            Add-Solution $client NotExported
+            Remove-Item "$client/solutions/NotExported/src" -Recurse
             Save-Client $client
             git -C $client checkout --quiet main
             git -C $client -c user.name=test -c user.email=test@contoso.com merge --quiet --no-ff -m 'Merge pull request 12' feature
@@ -560,28 +645,42 @@ Describe 'Solutions' {
     Context 'Deploy-Solution.ps1' {
         BeforeAll {
             $client = New-ClientRepository
-            Add-Solution $client Agent "environments: { dev: dev, test: test }`ndependsOn: [HelpdeskAgent]"
+            Add-Content "$client/solutions/HelpdeskAgent/solution.yaml" "`ndependsOn: [Shared]"
             Add-Flow $client HelpdeskAgent Notify 'aaaaaaaa-0000-0000-0000-000000000001'
             Add-Flow $client HelpdeskAgent Archive 'aaaaaaaa-0000-0000-0000-000000000002' -State 0
             $script:package = Join-Path $TestDrive ([guid]::NewGuid())
             $global:pacCalls = [System.Collections.Generic.List[string]]::new()
-            $null = Invoke-BuildStep $client $package Agent, HelpdeskAgent
+            $null = Invoke-BuildStep $client $package HelpdeskAgent
         }
 
-        It 'installs new solutions, upgrades existing ones and publishes the agents' {
+        BeforeEach { $versionInTenant.Shared = @{ version = '1.0.0.0'; ismanaged = $true } }
+
+        It 'installs a new solution, upgrades an existing one and publishes the agents' {
+            $null = Invoke-DeployStep $package test
             $versionInTenant.HelpdeskAgent = @{ version = '1.2.0.9'; ismanaged = $true }
             $null = Invoke-DeployStep $package test
             $calls = @($pacCalls | Where-Object { $_ -notlike 'auth create*' })
             $calls | Should -HaveCount 4
-            $calls[0] | Should -BeLike "solution import --environment https://test.crm4.dynamics.com --path *HelpdeskAgent.zip *--stage-and-upgrade --settings-file *HelpdeskAgent.test.json"
-            $calls[1] | Should -BeLike 'solution import *Agent.zip*'
-            $calls[1] | Should -Not -BeLike '*--stage-and-upgrade*'
-            $calls[2..3] | Should -Be (@('copilot publish --environment https://test.crm4.dynamics.com --bot con_helpdesk') * 2)
+            $calls[0] | Should -BeLike 'solution import --environment https://test.crm4.dynamics.com --path *HelpdeskAgent.zip *--settings-file *HelpdeskAgent.test.json'
+            $calls[0] | Should -Not -BeLike '*--stage-and-upgrade*'
+            $calls[2] | Should -BeLike 'solution import *--stage-and-upgrade*'
+            $calls[1], $calls[3] | Should -Be (@('copilot publish --environment https://test.crm4.dynamics.com --bot con_helpdesk') * 2)
         }
 
-        It 'deploys only the solutions that have this stage' {
-            $null = Invoke-DeployStep $package prod
-            $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -BeLike '*https://prod.crm4.dynamics.com*HelpdeskAgent.zip*'
+        It 'changes nothing when the environment does not have a solution that it needs' {
+            $versionInTenant.Remove('Shared')
+            { Invoke-DeployStep $package test } | Should -Throw 'HelpdeskAgent needs Shared, and test does not have that yet. Deploy Shared there first.*'
+            $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -BeNullOrEmpty
+        }
+
+        It 'waits for the import of another solution, and not after another error' {
+            $importResult.Enqueue('Error: Cannot start the requested operation [Import] because there is another [Import] running at this moment.')
+            $null = Invoke-DeployStep $package test
+            $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -HaveCount 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 60 }
+            $importResult.Enqueue('Error: a component is missing.')
+            { Invoke-DeployStep $package test } | Should -Throw 'HelpdeskAgent is not imported in test*'
+            $pacCalls | Where-Object { $_ -like 'solution import*' } | Should -HaveCount 3
         }
 
         It 'imports the file with the shared test sets only in the stage that has one' {
@@ -589,8 +688,7 @@ Describe 'Solutions' {
             try { foreach ($stage in 'test', 'prod') { $null = Invoke-DeployStep $package $stage } } finally { Remove-Item "$package/HelpdeskAgent.test.zip" }
             $imports = $pacCalls | Where-Object { $_ -like 'solution import*' }
             $imports[0] | Should -BeLike '*https://test.crm4.dynamics.com --path */HelpdeskAgent.test.zip *'
-            $imports[1] | Should -BeLike '*https://test.crm4.dynamics.com --path */Agent.zip *'
-            $imports[2] | Should -BeLike '*https://prod.crm4.dynamics.com --path */HelpdeskAgent.zip *'
+            $imports[1] | Should -BeLike '*https://prod.crm4.dynamics.com --path */HelpdeskAgent.zip *'
         }
 
         It 'only publishes again when the version is already there' {
@@ -599,11 +697,11 @@ Describe 'Solutions' {
             $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -Be 'copilot publish --environment https://prod.crm4.dynamics.com --bot con_helpdesk'
         }
 
-        It 'changes nothing when one solution is <Name>' -ForEach @(
-            @{ Name = 'newer'; Version = @{ version = '1.2.0.78'; ismanaged = $true }; Expected = '*1.2.0.78, which is newer than 1.2.0.77*' }
-            @{ Name = 'unmanaged'; Version = @{ version = '1.0.0.0'; ismanaged = $false }; Expected = '*unmanaged version of Agent*' }
+        It 'changes nothing when the environment has <Name>' -ForEach @(
+            @{ Name = 'a newer version'; Version = @{ version = '1.2.0.78'; ismanaged = $true }; Expected = '*1.2.0.78, which is newer than 1.2.0.77*' }
+            @{ Name = 'an unmanaged version'; Version = @{ version = '1.0.0.0'; ismanaged = $false }; Expected = '*unmanaged version of HelpdeskAgent*' }
         ) {
-            $versionInTenant.Agent = $Version
+            $versionInTenant.HelpdeskAgent = $Version
             { Invoke-DeployStep $package test } | Should -Throw $Expected
             $pacCalls | Where-Object { $_ -notlike 'auth create*' } | Should -BeNullOrEmpty
         }

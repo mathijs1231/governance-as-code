@@ -15,8 +15,8 @@ YAML files kept their folders and most of their fields.
 | `Invoke-DriftDetection` and its work item | Daily run of `platform-provision`, which asks for approval |
 | `Test-Configuration` and the compliance rules | [`Test-Configuration.ps1`](../scripts/validation/Test-Configuration.ps1) and [Compliance rules](compliance-rules.md) |
 | Evidence as JSON | The plan and the log of each run |
-| `solution-build` (export) | `export-solutions` |
-| `solution-build` (build) and `solution-release` | `deploy-solutions` |
+| `solution-build` (export) | The export pipeline of a solution |
+| `solution-build` (build) and `solution-release` | The deploy pipeline of a solution |
 
 ## What works differently
 

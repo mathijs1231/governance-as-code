@@ -418,7 +418,7 @@ foreach ($name in $solutions.Keys) { $evaluated[$name] = $solutions[$name].envir
 foreach ($name in $solutions.Keys) {
     $file = "solutions/$name/solution.yaml"
     $manifest = Join-Path $repository "solutions/$name/src/Other/Solution.xml"
-    if (-not (Test-Path $manifest)) { $problems.Add("${file}: there is no solution in src/. Run the export-solutions pipeline.") }
+    if (-not (Test-Path $manifest)) { $warnings.Add("${file}: there is no solution in src/ yet. Run its export pipeline.") }
     else {
         $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
         if ($uniqueName -cne $name) { $problems.Add("${file}: the folder must have the unique name of the solution, '$uniqueName'.") }
@@ -457,7 +457,7 @@ foreach ($name in $solutions.Keys) {
         if ($stage -eq 'eval' -and $target -eq $solutions[$name].environments.test) { $problems.Add("${file}: '$target' is also the test environment. Use a separate one for eval, or leave eval out.") }
         if ($stage -eq 'dev') { continue }
         $settingsFile = "solutions/$name/settings/$target.json"
-        if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export-solutions pipeline to add it."); continue }
+        if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export pipeline of the solution to add it."); continue }
         $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json' $repository)[$target]
         foreach ($variable in $settings.EnvironmentVariables | Where-Object { $_ -and -not $_.Value -and -not $_.DefaultValue }) {
             $warnings.Add("${settingsFile}: environment variable $($variable.SchemaName) has no value.")

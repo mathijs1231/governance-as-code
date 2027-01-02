@@ -34,7 +34,7 @@ simulated providers or without a sign-in:
 - **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
   agent, a flow and settings. The sign-in, the export, the solution checker and the import worked in a trial. An agent
   could not be published right after its first import there, and could after the second one. The pipeline now tries again, but
-  that has not run yet. Neither has opening a pull request with an export.
+  that has not run yet. Neither has opening a pull request with an export, or adding the next export to it.
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
   Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`, also in an [environment of its
@@ -54,7 +54,7 @@ simulated providers or without a sign-in:
   file. Only let people create branches in a client's repository if you would trust them with the tenant.
 - **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies or deploys
   straight away. Solutions always go to TEST without an approval.
-- **`export-solutions` publishes the work of everyone** in the DEV environment, also changes that a maker had not published yet.
+- **An export publishes the work of everyone** in the DEV environment, also changes that a maker had not published yet.
 - **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
   lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not
   have this problem.
@@ -80,8 +80,6 @@ simulated providers or without a sign-in:
   it from each environment in the admin center.
 - **Solutions with canvas apps** have not been tried. Microsoft recommends a newer source format for them, which these
   pipelines do not use yet.
-- **Several commits in one merge.** `deploy-solutions` looks at the last commit on `main`. After a rebase merge of more
-  commits, start it by hand with the names of the solutions. The other merge types are fine.
 - **Roles have to exist.** Copilot Studio adds roles such as Bot Author when it is first used in an environment. Assigning
   one before that fails.
 - **Copilot Studio features that only a data policy covers,** such as event triggers and Application Insights. The blueprint of the

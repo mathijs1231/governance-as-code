@@ -1,8 +1,7 @@
-# Gets solutions from a DEV environment and opens a pull request in the client's repository.
+# Gets one solution from its DEV environment and opens a pull request in the client's repository, or adds a commit to the one that
+# is still open. Runs of the same pipeline wait for each other.
 parameters:
-  - name: solutions
-    type: string
-  - name: environment
+  - name: solution
     type: string
   - name: azureServiceConnection
     type: string
@@ -10,9 +9,10 @@ parameters:
 stages:
   - stage: Export
     displayName: 📤 Export
+    lockBehavior: sequential
     jobs:
       - job: Export
-        displayName: 📤 Export the solutions
+        displayName: 📤 Export the solution
         timeoutInMinutes: 0 # as long as Azure DevOps allows
         pool:
           vmImage: ubuntu-24.04
@@ -20,6 +20,7 @@ stages:
           - checkout: self
             displayName: 📥 Get the settings of this repository
             path: s/client
+            fetchDepth: 0 # to add main to the branch of an open pull request
             persistCredentials: true
           - checkout: product
             displayName: 📥 Get the shared code
@@ -27,20 +28,27 @@ stages:
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
             displayName: 📦 Install powershell-yaml
           - template: ../steps/power-platform-cli.yml
-          - pwsh: |
-              $request = @{
-                  ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
-                  WorkDirectory     = '$(Agent.TempDirectory)/export'
-                  Solution          = $env:REQUEST_SOLUTIONS -split '[,\s]+' | Where-Object { $_ }
-              }
-              if ($env:REQUEST_ENVIRONMENT -ne 'from solution.yaml') { $request.Environment = $env:REQUEST_ENVIRONMENT.Trim() }
-              & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1' -Action Check @request
-            displayName: 🔎 Check what is filled in
-            # What people type goes through variables, never into the script itself. Without the dollar
-            # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
+          - task: PowerShell@2
+            displayName: 🔀 Go on with the open pull request
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Resume-PullRequest.ps1
+              arguments: >-
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -Branch export-solutions/${{ parameters.solution }}
+                -ReplacedFolder solutions/${{ parameters.solution }}/src
             env:
-              REQUEST_SOLUTIONS: ${{ replace(parameters.solutions, '$', '') }}
-              REQUEST_ENVIRONMENT: ${{ replace(parameters.environment, '$', '') }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          - task: PowerShell@2
+            displayName: 🔎 Check the solution and its environment
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
+              arguments: >-
+                -Action Check
+                -Solution ${{ parameters.solution }}
+                -ConfigurationRoot $(Pipeline.Workspace)/s/client
+                -WorkDirectory $(Agent.TempDirectory)/export
           - task: AzureCLI@2
             displayName: 📢 Publish the changes in DEV
             inputs:
@@ -51,13 +59,14 @@ stages:
               scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
               arguments: >-
                 -Action Publish
+                -Solution ${{ parameters.solution }}
                 -ConfigurationRoot $(Pipeline.Workspace)/s/client
                 -WorkDirectory $(Agent.TempDirectory)/export
             env:
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)
               SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
           - task: AzureCLI@2
-            displayName: 📤 Export the solutions
+            displayName: 📤 Export the solution
             inputs:
               azureSubscription: ${{ parameters.azureServiceConnection }}
               addSpnToEnvironment: true
@@ -66,6 +75,7 @@ stages:
               scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
               arguments: >-
                 -Action Export
+                -Solution ${{ parameters.solution }}
                 -ConfigurationRoot $(Pipeline.Workspace)/s/client
                 -WorkDirectory $(Agent.TempDirectory)/export
             env:
@@ -78,6 +88,7 @@ stages:
               filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Export-Solution.ps1
               arguments: >-
                 -Action Write
+                -Solution ${{ parameters.solution }}
                 -ConfigurationRoot $(Pipeline.Workspace)/s/client
                 -WorkDirectory $(Agent.TempDirectory)/export
                 -PullRequestFile $(Agent.TempDirectory)/pull-request.json

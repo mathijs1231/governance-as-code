@@ -4,14 +4,14 @@
     Packs solutions from the client's repository as managed solutions, ready for every stage.
 .DESCRIPTION
     Has no access to the tenant. templates/steps/build-solutions.yml has a step for each action:
-      Choose     finds the solutions and the order to import them
+      Choose     finds the solutions
       Pack       makes the packages
       Settings   makes the settings for each stage, and decides which stages can be deployed
     They write to OutputDirectory:
       <name>.zip            the managed solution, with the number of the run as the last part of its version
       <name>.<stage>.zip    the same with the shared test sets, for the stage that tests the agents: EVAL, or TEST without EVAL
       <name>.<stage>.json   deployment settings for that stage, without the entries that have no value
-      solutions.json        the solutions in the order to import them, with their environments and what to check after the import.
+      solutions.json        the solutions, with their environments and what to check after the import.
                             Every action adds its part.
     A stage can only be deployed when every environment variable has a value or a default value. The run stops before the
     first stage where one is missing, with a warning for each. Settings sets the output variables eval, test, acc and prod to
@@ -19,8 +19,8 @@
 .PARAMETER ConfigurationRoot
     Checkout of the client's repository. For 'changed' it needs the last two commits.
 .PARAMETER Solution
-    Only for Choose. Unique names, or 'changed' for the solutions that the last commit on main changed. In a pull request, that
-    commit is the merge that Azure DevOps prepares.
+    Only for Choose. A unique name, or in a pull request 'changed' for the solutions in it: the last commit is then the merge that
+    Azure DevOps prepares. Leaves out a new solution that is not exported yet.
 .PARAMETER LastStage
     Only for Settings. Stages after this one are left out.
 .PARAMETER CheckOnly
@@ -31,7 +31,7 @@ param(
     [Parameter(Mandatory)] [ValidateSet('Choose', 'Pack', 'Settings')] [string] $Action,
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
     [Parameter(Mandatory)] [string] $OutputDirectory,
-    [string[]] $Solution,
+    [string] $Solution,
     [ValidateSet('eval', 'test', 'acc', 'prod')] [string] $LastStage = 'prod',
     [switch] $CheckOnly
 )
@@ -52,7 +52,7 @@ function Write-PipelineWarning {
     Write-Host "##vso[task.logissue type=warning]$Message"
 }
 
-# --- Which solutions, and in which order -----------------------------------------------------------------------------
+# --- Which solutions -------------------------------------------------------------------------------------------------
 function Read-Definition {
     param([string[]] $Name)
 
@@ -62,24 +62,17 @@ function Read-Definition {
 }
 
 if ($Action -eq 'Choose') {
-    if (-not $Solution) { throw "Choose needs the names of the solutions, or 'changed'." }
-    if ("$Solution" -eq 'changed') {
-        $Solution = git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
-            Select-Object -Unique | Where-Object { Test-Path "$root/solutions/$_/solution.yaml" }
+    if (-not $Solution) { throw "Choose needs the name of a solution, or 'changed'." }
+    if ($Solution -eq 'changed') {
+        $names = @(git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
+            Select-Object -Unique | Where-Object { (Test-Path "$root/solutions/$_/solution.yaml") -and (Test-Path "$root/solutions/$_/src") })
+    } else {
+        $names = @($Solution)
+        if ($Solution -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path "$root/solutions/$Solution/solution.yaml")) { throw "There is no solution '$Solution' in solutions/." }
+        if (-not (Test-Path "$root/solutions/$Solution/src")) { throw "$Solution is not exported yet. Run its export pipeline first." }
     }
-    foreach ($name in $Solution) {
-        if ($name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path "$root/solutions/$name/solution.yaml")) { throw "There is no solution '$name' in solutions/." }
-    }
-    $definitions = Read-Definition $Solution
-    $remaining = [System.Collections.Generic.List[string]]@($definitions.Keys | Sort-Object)
-    $ordered = @(while ($remaining.Count) {
-            $next = $remaining | Where-Object { -not ($definitions[$_].dependsOn | Where-Object { $_ -in $remaining }) } | Select-Object -First 1
-            if (-not $next) { throw "These solutions depend on each other in a circle: $($remaining -join ', '). Correct dependsOn." }
-            $null = $remaining.Remove($next)
-            $next
-        })
-    ConvertTo-Json @($ordered | ForEach-Object { [ordered]@{ name = $_ } }) | Set-Content "$output/solutions.json"
-    Write-Host ($ordered ? "Solutions in the order to import them: $($ordered -join ', ')." : 'There is no solution to build.')
+    ConvertTo-Json @($names | Sort-Object | ForEach-Object { [ordered]@{ name = $_ } }) | Set-Content "$output/solutions.json"
+    Write-Host ($names ? "Solutions to build: $($names -join ', ')." : 'There is no solution to build.')
     return
 }
 
@@ -134,6 +127,7 @@ if ($Action -eq 'Pack') {
         $item.flows = @($flows)
         $item.agentTests = $tests
         $item.testStage = $testStage
+        $item.dependsOn = @($definitions[$name].dependsOn | Where-Object { $_ })
         Write-Host "Packed $name $($item.version)."
     }
     ConvertTo-Json $built -Depth 5 | Set-Content "$output/solutions.json"
@@ -189,7 +183,7 @@ if ($ready.Count -lt $used.Count) {
     Write-PipelineWarning "The run stops after $($ready[-1].ToUpperInvariant()), because later stages miss a value."
     Write-Host '##vso[task.complete result=SucceededWithIssues]'
 } elseif (-not $used) {
-    Write-PipelineWarning 'There is nothing to deploy. Start the pipeline with the name of a solution, and check environments in its solution.yaml.'
+    Write-PipelineWarning 'There is nothing to deploy. Check environments in solution.yaml.'
     Write-Host '##vso[task.complete result=SucceededWithIssues]'
 }
 foreach ($stage in $allStages) { Write-Host "##vso[task.setvariable variable=$stage;isOutput=true]$("$($stage -in $ready)".ToLowerInvariant())" }

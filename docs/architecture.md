@@ -5,9 +5,9 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, nine short pipelines, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, eight short pipelines and two for each solution, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
-| Version | A Git tag, such as `v0.1.0` | Pins one product tag in `pipelines/*.yml` |
+| Version | A Git tag, such as `v0.1.0` | Pins one product tag in the files in `pipelines/` |
 
 A client moves to a new product version by changing the tag in a pull request. The plan in that pull request shows what
 the new version would do to the tenant.
@@ -88,14 +88,16 @@ a list.
 
 ## From DEV to production
 
-Solutions do not go through Terraform. The provider can import one, but it cannot export a solution or publish an agent.
+Solutions do not go through Terraform. The provider can import one, but it cannot export a solution or publish an agent. Each solution
+has an export and a deploy pipeline in `pipelines/solutions/<name>/`, so that each team has its own runs, rights and approvals.
 
 | Step | Where | Access to the tenant |
 |---|---|---|
-| Publish the changes in DEV and export | `Export-Solution.ps1` in `export-solutions` | Publishes customizations and reads, in DEV |
-| Unpack, check all settings and open a pull request | `Export-Solution.ps1`, `Test-Configuration.ps1` and `New-PullRequest.ps1` in `export-solutions` | None |
+| Write the environments and the two pipelines of a new solution | `Invoke-SolutionRequest.ps1` in `new-solution` | None |
+| Publish the changes in DEV and export | `Export-Solution.ps1` in the export pipeline | Publishes customizations and reads, in DEV |
+| Unpack, check all settings, and open a pull request or go on with the open one | `Export-Solution.ps1`, `Test-Configuration.ps1`, `Resume-PullRequest.ps1` and `New-PullRequest.ps1` in the export pipeline | None |
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |
-| Choose the solutions, add the test sets for every agent, pack as managed, stamp the version, and make the settings for each stage | `Build-Solution.ps1` in the Build stage | None |
+| Add the test sets for every agent, pack as managed, stamp the version, and make the settings for each stage | `Build-Solution.ps1` in the Build stage | None |
 | Approve ACC and PROD | Check on the Azure DevOps environment of the stage | None |
 | Check what is there, import, publish the agents and check the flows, each in its own step | `Deploy-Solution.ps1` in the Eval, Test, Acc and Prod stages | Writes |
 | Find the test sets, run them and judge the answers, if the solution asks for it | `Test-Agent.ps1` in the Eval stage, or in the Test stage without EVAL | Starts tests in Copilot Studio as the test account |

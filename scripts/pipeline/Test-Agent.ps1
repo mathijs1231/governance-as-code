@@ -10,7 +10,7 @@
               variable agentTestResults to the file for the Tests tab of the run.
       Judge   fails when too few answers were good
     Find works in two ways:
-      deploy-solutions   after Deploy-Solution.ps1, for the solutions with agentTests in their solution.yaml: in EVAL, or in TEST
+      deploy pipeline    after Deploy-Solution.ps1, for the solutions with agentTests in their solution.yaml: in EVAL, or in TEST
                          for a solution without EVAL. Tests the draft, which is what was just imported.
       test-agent         by hand, for one agent in any environment except production. Without the name of a test set it only
                          lists the test sets, which is free and shows whether the test account has access.

@@ -11,7 +11,7 @@
       "additionalProperties": false,
       "required": ["dev"],
       "properties": {
-        "dev": { "description": "Where export-solutions gets the solution from.", "$ref": "#/$defs/environment" },
+        "dev": { "description": "Where the export pipeline gets the solution from.", "$ref": "#/$defs/environment" },
         "eval": {
           "description": "A separate environment to test the agents in, before the solution goes to TEST. Its file has stage: test. Without it, the tests run in TEST.",
           "$ref": "#/$defs/environment"
@@ -22,13 +22,13 @@
       }
     },
     "dependsOn": {
-      "description": "Solutions in solutions/ that have to be imported before this one.",
+      "description": "Solutions in solutions/ that an environment must have before this one is imported.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
     },
     "agentTests": {
-      "description": "Test sets of Copilot Studio that deploy-solutions runs in EVAL, or in TEST without EVAL. The next stage only follows when they pass. Each run costs Copilot Credits.",
+      "description": "Test sets of Copilot Studio that the deploy pipeline runs in EVAL, or in TEST without EVAL. The next stage only follows when they pass. Each run costs Copilot Credits.",
       "type": "array",
       "items": {
         "type": "object",
@@ -47,7 +47,7 @@
       }
     },
     "sharedTests": {
-      "description": "Test sets of an agent in this solution that deploy-solutions adds to every agent in every solution, and runs in EVAL, or in TEST without EVAL. A test set with the same name that an agent already has is replaced.",
+      "description": "Test sets of an agent in this solution that the deploy pipelines add to every agent in every solution, and run in EVAL, or in TEST without EVAL. A test set with the same name that an agent already has is replaced.",
       "type": "array",
       "items": {
         "type": "object",

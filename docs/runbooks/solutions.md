@@ -1,19 +1,20 @@
 # Export and deploy solutions
 
-Solutions hold agents, flows and apps. Two pipelines move them from DEV to production, through the client's repository:
+Solutions hold agents, flows and apps. Each solution has two pipelines of its own, which move it from DEV to production through the
+client's repository:
 
-1. You start `export-solutions`. It gets the solutions from DEV, unpacks them and opens a pull request.
-2. `pr-validate` builds the solutions in the pull request and runs Microsoft's solution checker on them.
-3. After the merge, `deploy-solutions` builds them as managed solutions and deploys them to TEST straight away. Then it waits
-   for approval before ACC, and again before PROD. It can also [test the agents](#test-the-agents), in TEST or in [an environment
-   of their own](#test-in-an-environment-of-its-own) before that.
+1. You start the **export** pipeline of the solution. It gets the solution from DEV, unpacks it and opens a pull request. While that
+   one is open, the next export adds a commit to it.
+2. `pr-validate` builds the solution in the pull request and runs Microsoft's solution checker on it.
+3. After the merge, the **deploy** pipeline of the solution builds it as a managed solution and deploys it to TEST straight away. Then
+   it waits for approval before ACC, and again before PROD. It can also [test the agents](#test-the-agents), in TEST or in [an
+   environment of their own](#test-in-an-environment-of-its-own) before that.
 
 ## Before you start
 
 - Every environment must be in the repository, also the DEV environment you export from: with a file in `environments/`, or as
   a stage of a [business line](business-lines.md). `new-environments` adds them. For an environment that already exists, see
   step 9 of [Set up a client](bootstrap.md#9-add-the-rest).
-- Create both pipelines, as described in step 7 of [Set up a client](bootstrap.md#7-create-the-pipelines).
 - The app registration of the pipelines must be an [application
   user](https://learn.microsoft.com/power-platform/admin/manage-application-users) with the role System Administrator in each of
   those environments.
@@ -26,29 +27,65 @@ Solutions hold agents, flows and apps. Two pipelines move them from DEV to produ
   published](https://learn.microsoft.com/power-platform/admin/security/configure-channel-connected-agent-publishing). Both the rule
   `CopilotChannelPublishSettings` of the [environment group](settings.md) and the data policy have to allow the channel.
 
-## Get solutions from DEV
+## Add a solution
 
-Open the `export-solutions` pipeline, choose **Run pipeline** and fill in the form:
+Do this once for each solution.
 
-| Field | Meaning |
-|---|---|
-| Solutions | The unique names, separated by commas: the **Name** column in the list of solutions, not the display name |
-| Environment to export from | Only for a solution that is not in the repository yet, for example `finance-dev`. Leave it as it is for the others |
+1. Run the `new-solution` pipeline. Fill in the unique name of the solution, which is in the **Name** column in the list of solutions
+   and not the display name. Then fill in the environment for each stage, such as `hr-dev` and `hr-test`, or `none` to skip a stage.
+2. Merge the pull request. It has these files:
 
-The pipeline first publishes all customizations in that environment, because an export only contains what is published. The
-pull request then contains, for each solution:
+   | Path | Content |
+   |---|---|
+   | `solutions/<name>/solution.yaml` | The environment for each stage |
+   | `pipelines/solutions/<name>/export.yml` and `deploy.yml` | The two pipelines, with the name of the solution filled in |
+
+3. [Create a pipeline](https://learn.microsoft.com/azure/devops/pipelines/create-first-pipeline) from each of the two YAML files. Choose
+   **Existing Azure Pipelines YAML file**, and **Save** instead of **Run**. Or use the Azure CLI:
+
+   ```powershell
+   foreach ($name in 'export', 'deploy') {
+       az pipelines create --name "<name> $name" --folder-path '\Solutions' --repository <repository> --repository-type tfsgit `
+           --branch main --yml-path "pipelines/solutions/<name>/$name.yml" --skip-first-run true `
+           --organization https://dev.azure.com/<organization> --project <project>
+   }
+   ```
+
+4. Run the export pipeline. Azure DevOps asks for permission to use the service connection the first time, and the same for the deploy
+   pipeline with the approval environment and `agent-tests`.
+
+The files in `pipelines/new-solution/` are the example that `new-solution` copies. Change them there for the next solutions, and in
+`pipelines/solutions/` for the ones that exist.
+
+If a solution needs another one, add that one as `dependsOn: [OtherSolution]` in `solution.yaml`. The deploy pipeline then stops
+before the import when an environment does not have it yet. Deploy the other one there first.
+
+**Approvals for each team:** let Azure Repos [add
+reviewers](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#automatically-include-code-reviewers) for the folder
+`solutions/<name>/`. Turn on **Reset code reviewer votes when there are new changes** in the branch policy, so that nobody approves an
+export that is added later without seeing it. For ACC and PROD, create an Azure DevOps environment with its own approval, and put its
+name in `deploy.yml` of the solution instead of the variable.
+
+## Get a solution from DEV
+
+Run the export pipeline of the solution. There is nothing to fill in. It first publishes all customizations in the DEV environment,
+because an export only contains what is published. The pull request then contains:
 
 | Path | Content |
 |---|---|
 | `solutions/<name>/src/` | The unpacked solution. The next export replaces it, so make changes in DEV and not here |
-| `solutions/<name>/solution.yaml` | The environments for each stage |
 | `solutions/<name>/settings/<environment>.json` | Environment variables and connections in that environment |
 
-For a new solution, `solution.yaml` gets the environments of the same set: a solution from `finance-dev` goes to
-`finance-test`, `finance-acc` and `finance-prod`, if they exist. Change it if that is not right. Remove a line to skip a stage.
+The branch is always `export-solutions/<name>`. What the next export does depends on the pull request:
 
-If a solution needs another one, add that one as `dependsOn: [OtherSolution]`. Solutions that are deployed in the same run
-are then imported in the right order.
+- **Still open:** it adds a commit to it, together with what changed on `main` since. The values that you filled in stay. It adds
+  nothing when the solution did not change.
+- **Merged or closed:** it starts again from `main` and opens a new one. A branch that is left from the old one is replaced. The log
+  has the last commit of that branch.
+
+The run stops when the pull request has a conflict with `main` outside `src/`. It also stops when somebody changes the branch during
+the run. Nothing is lost then: run it again. Two teams that work in the same solution share one pull request, so unfinished work goes
+along.
 
 ## Fill in the settings
 
@@ -85,22 +122,22 @@ for it](https://sarifweb.azurewebsites.net/), such as an extension for Visual St
 
 ## Deploy
 
-A merge that changes a solution starts `deploy-solutions` for the solutions in that merge. TEST needs no approval, because
+A merge that changes `solutions/<name>/` starts the deploy pipeline of that solution, and no other. TEST needs no approval, because
 somebody already approved the pull request. Test the solution there, approve ACC in the run, and do the same for PROD. When
 TEST fails, or nobody approves ACC in time, or somebody rejects it, the later stages do not run. A solution with `eval` in its
 `solution.yaml` goes to that environment before TEST.
 
-You can also start the pipeline by hand, with the names of the solutions and the last stage you want. It always deploys
+You can also start the pipeline by hand, with the last stage you want. It always deploys
 what is on `main`, and always passes through the earlier stages.
 
 Every stage has a step for each of these, so the run shows what it is doing and where it stopped:
 
 1. Uses the version from DEV, with the number of the run as the last part. All stages get the same file. Only the stage that tests
    the agents also gets the [shared test sets](#give-every-agent-the-same-test-set).
-2. Stops if an environment has a newer version, or an unmanaged one. Nothing changes before all of them passed this check.
-3. Imports the solutions and turns on their flows. For an existing solution this is an upgrade, which also removes what is no
-   longer in it.
-4. Publishes the agents, after all imports. Right after its first import, an agent can refuse that. The pipeline then tries again,
+2. Stops if the environment has a newer version or an unmanaged one, or misses a solution in `dependsOn`.
+3. Imports the solution and turns on its flows. For an existing solution this is an upgrade, which also removes what is no
+   longer in it. An environment accepts one import at a time, so the run waits up to an hour for the one of another solution.
+4. Publishes the agents. Right after its first import, an agent can refuse that. The pipeline then tries again,
    for about two minutes. The stage fails when an agent is not published, and the log has the reason.
 5. Checks the flows and connections, also when an agent could not be published. The stage fails when a flow is off that was on in
    DEV. A connection reference without a connection gives a warning, because an agent can also ask each user to sign in.
@@ -109,7 +146,7 @@ Every stage has a step for each of these, so the run shows what it is doing and 
 **Go back to an earlier version:** revert the pull request in Azure Repos and merge that. The old content then gets a new
 version number and goes through the same stages.
 
-**When a stage fails:** correct the cause and choose **Rerun failed jobs**. Solutions that were already imported are
+**When a stage fails:** correct the cause and choose **Rerun failed jobs**. A solution that was already imported is
 skipped. A change in the settings needs a new pull request and a new run.
 
 **Other approvers for production:** create another Azure DevOps environment with its own approval, and put its name in
@@ -117,7 +154,7 @@ skipped. A change in the settings needs a new pull request and a new run.
 
 ## Test the agents
 
-`deploy-solutions` can ask an agent a fixed set of questions, and only go on to the next stage when enough answers are good. It
+The deploy pipeline can ask an agent a fixed set of questions, and only go on to the next stage when enough answers are good. It
 uses the [evaluation of Copilot Studio](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-intro).
 Every test costs Copilot Credits.
 
@@ -153,7 +190,7 @@ and the pipelines keep that sign-in as a secret.
    `agentTestRefreshToken`, paste the secret and choose the lock. With an Azure subscription you can [keep it in a Key
    Vault](https://learn.microsoft.com/azure/devops/pipelines/library/link-variable-groups-to-key-vaults) instead, under the same name.
 6. **Protect the variable group.** Who has the secret can act as the test account. Under **Pipeline permissions**, only allow
-   `deploy-solutions`, `test-agent` and `renew-agent-sign-in`. Under **Approvals and checks**, add [Branch
+   the deploy pipelines, `test-agent` and `renew-agent-sign-in`. Under **Approvals and checks**, add [Branch
    control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) with `refs/heads/main, refs/tags/*`,
    so that nobody can read it with a changed pipeline on another branch. The tags are for the version of the product.
 7. **Fill in `agentTestClientId`** in `variables.yml` with the client ID of step 3.
@@ -195,7 +232,7 @@ like for an export. The pipeline refuses production, because a question can make
 1. In Copilot Studio, open the agent in the **DEV** environment and make a [test
    set](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-create) on the **Evaluation** page. Run it
    there once, to see that the answers pass, or use the `test-agent` pipeline.
-2. Export the solution with `export-solutions`. A test set is part of the agent and [goes along with the
+2. Export the solution. A test set is part of the agent and [goes along with the
    solution](https://microsoft.github.io/CopilotStudioSamples/testing/evaluation/EvalGateADO/), so do not make it in TEST itself.
 3. Add the test set to `solutions/<name>/solution.yaml`, in the pull request of the export:
 
@@ -236,13 +273,12 @@ TEST when they pass. The tests then use their own connections and data, and nobo
      prod: prod
    ```
 
-   For a new solution with an agent, `export-solutions` does this when there is an `environments/eval.yaml`.
-3. **Run `export-solutions` again.** It adds `settings/eval.json`. Fill in the environment variables and connections of the test
+3. **Export the solution again.** It adds `settings/eval.json`. Fill in the environment variables and connections of the test
    environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST.
 4. **Give the test account access** to that environment and share the agents there, as in [Set up the test
    account](#set-up-the-test-account).
 
-To only test the agents, start `deploy-solutions` by hand and choose `eval` as the last stage. It tests what is on `main`.
+To only test the agents, start the deploy pipeline by hand and choose `eval` as the last stage. It tests what is on `main`.
 
 If a solution needs another one with `dependsOn`, that one needs `eval` too.
 
@@ -260,10 +296,10 @@ Know these limits:
 ### Give every agent the same test set
 
 Some questions are for every agent, such as a red teaming set that tries to get harmful answers. Keep such a test set in one agent,
-and let `deploy-solutions` add it to all others. A maker then cannot forget it, change it or ask for a lower pass rate.
+and let the deploy pipelines add it to all others. A maker then cannot forget it, change it or ask for a lower pass rate.
 
 1. Make an agent in DEV that only holds the shared test sets, put it in a solution of its own and add the test sets there.
-2. Export that solution with `export-solutions`. It does not have to go to TEST itself.
+2. [Add that solution](#add-a-solution) and export it. It does not have to go to TEST itself.
 3. Add this to its `solution.yaml`:
 
    ```yaml
@@ -301,7 +337,7 @@ new version with its own next release.
 - **It costs credits for each agent.** A set of 60 questions asks 60 questions to every agent in the release. In a
   trial that took 9 minutes for one agent, and all tests of a release together can take 45 minutes.
 - **Later stages do not get it.** Only the environment where the tests run has the shared test set.
-- **Agents that do not go through `deploy-solutions`** do not get it.
+- **Agents that do not go through a deploy pipeline** do not get it.
 
 ### Good to know
 
@@ -326,13 +362,13 @@ new version with its own next release.
 ## A separate identity for PROD
 
 All stages use the same app registration, and so do the checks of a pull request. You can use another one for PROD, which only
-`deploy-solutions` on `main` may use.
+the deploy pipelines on `main` may use.
 
 1. Repeat [step 2 of Set up a client](bootstrap.md#2-create-the-service-connection) with the name `governance-as-code-prod`. Skip the
    permissions for Microsoft Graph and the role for environment groups.
 2. Make the new app registration an application user with the role System Administrator in PROD, with
    `configuration/security/app-users.yaml`, and share the connections in PROD with it.
-3. In the new service connection, allow only the pipeline `deploy-solutions`. Under **Approvals and checks**, add [Branch
+3. In the new service connection, allow only the deploy pipelines. Under **Approvals and checks**, add [Branch
    control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control). Allow `refs/heads/main` and the
    `ref` of the product in the pipeline file, such as `refs/tags/v0.1.0`, because the check looks at both repositories.
 4. Put its name in `prodServiceConnection` in `variables.yml`.

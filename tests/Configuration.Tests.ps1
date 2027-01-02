@@ -264,10 +264,6 @@ Describe 'Test-Configuration.ps1' {
             Change = { Rename-Item solutions/HelpdeskAgent Helpdesk }
         }
         @{
-            Name = 'a solution without source'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: there is no solution in src/*'
-            Change = { Remove-Item solutions/HelpdeskAgent/src -Recurse }
-        }
-        @{
             Name = 'a solution that goes to an unknown environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: environment 'other' is not in environments/ or business-lines/*"
             Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'acc: acc' 'acc: other' }
         }

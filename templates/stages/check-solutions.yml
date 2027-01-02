@@ -17,7 +17,7 @@ stages:
         steps:
           - template: ../steps/build-solutions.yml
             parameters:
-              solutions: changed
+              solution: changed
               checkOnly: true
           - task: AzureCLI@2
             displayName: 🔎 Run the solution checker

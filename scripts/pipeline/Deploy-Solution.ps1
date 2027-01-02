@@ -40,6 +40,11 @@ if ($Action -in 'Check', 'Import') {
         $url = $urls[$target.domain]
         $query = "solutions?`$select=version,ismanaged&`$filter=uniquename eq '$($solution.name)'"
         $current = Read-ApiList "$url/api/data/v9.2/$query" $url | Select-Object -First 1
+        foreach ($needed in $solution.dependsOn) {
+            if (-not (Read-ApiList "$url/api/data/v9.2/solutions?`$select=version&`$filter=uniquename eq '$needed'" $url)) {
+                throw "$($solution.name) needs $needed, and $($target.name) does not have that yet. Deploy $needed there first."
+            }
+        }
         if (-not $current) {
             Write-Host "$($target.name) does not have $($solution.name) yet. This run has $($solution.version)."
             continue
@@ -73,7 +78,17 @@ if ($Action -eq 'Import') {
         $file = "$package/$($solution.name).$Stage.json"
         $settings = Get-Content $file -Raw | ConvertFrom-Json
         if ($settings.EnvironmentVariables.Count + $settings.ConnectionReferences.Count) { $import += '--settings-file', $file }
-        pac solution import @import | Write-Host
+        # Dataverse refuses an import during another one, such as from the pipeline of another solution.
+        for ($attempt = 1; ; $attempt++) {
+            $result = @(& {
+                    $PSNativeCommandUseErrorActionPreference = $false # An exit code would stop the script.
+                    pac solution import @import 2>&1 | ForEach-Object { Write-Host $_; "$_" }
+                })
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 60 -or -not ($result -match 'Cannot start .*\[.*running at this moment')) { throw "$($solution.name) is not imported in $($target.name). The reason is above." }
+            Write-Host "$($target.name) is busy with another solution. The next attempt is in a minute."
+            Start-Sleep -Seconds 60
+        }
         Write-Host "Imported $($solution.name) $($solution.version) in $($target.name)."
     }
     Write-Host '##vso[task.setvariable variable=solutionsImported]true'
