@@ -8,7 +8,7 @@ BeforeAll {
 
     # Runs the check on a copy of the complete example after applying one change to it.
     function Invoke-CheckWithChange {
-        param([scriptblock] $Change)
+        param([scriptblock] $Change, [hashtable] $With = @{})
 
         $copy = Join-Path $TestDrive ([guid]::NewGuid())
         Copy-Item (Join-Path $script:root 'examples/contoso') $copy -Recurse
@@ -17,7 +17,7 @@ BeforeAll {
         $output = [System.Collections.Generic.List[string]]::new()
         $failed = $false
         # A fixed date, so the tests do not depend on the day they run.
-        try { & $script:check -ConfigurationRoot $copy -AsOf 2027-01-01 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
+        try { & $script:check -ConfigurationRoot $copy -AsOf 2027-01-01 @With 6>&1 | ForEach-Object { $output.Add("$_") } } catch { $failed = $true }
         [pscustomobject]@{ Failed = $failed; Output = $output -join "`n" }
     }
 
@@ -128,6 +128,10 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'text where a group rule needs true or false'; Expected = 'x configuration/environment-groups.yaml*AiPromptsEnabled*'
             Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotEnablePrompts: { AiPromptsEnabled: 'true' } }" }
+        }
+        @{
+            Name = 'a rule for the channels of agents that does not name them all'; Expected = 'x configuration/environment-groups.yaml*AllowAgentPublishToTeams*'
+            Change = { Edit-File configuration/environment-groups.yaml "profile: standard" "profile: standard`n    otherRules: { CopilotChannelPublishSettings: { AllowAgentPublishToMsTeamsPhone: false } }" }
         }
         @{
             Name = 'a rule in otherRules that has its own place'; Expected = 'x configuration/environment-groups.yaml*otherRules*'
@@ -254,6 +258,72 @@ Describe 'Test-Configuration.ps1' {
             Name = 'two exceptions for the same connector'; Expected = 'x policies/connector-exceptions/: there is more than one active exception for shared_azureblob in group agents-nonprod*'
             Change = { (Get-Content policies/connector-exceptions/EXC-0001-azureblob-poc.yaml -Raw).Replace('EXC-0001', 'EXC-0002') | Set-Content policies/connector-exceptions/EXC-0002.yaml }
         }
+        # Solutions
+        @{
+            Name = 'a solution in a folder with another name'; Expected = "x solutions/Helpdesk/solution.yaml: the folder must have the unique name of the solution, 'HelpdeskAgent'*"
+            Change = { Rename-Item solutions/HelpdeskAgent Helpdesk }
+        }
+        @{
+            Name = 'a solution that goes to an unknown environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: environment 'other' is not in environments/ or business-lines/*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'acc: acc' 'acc: other' }
+        }
+        @{
+            Name = 'a solution that goes to PROD in the TEST stage'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'prod' cannot be the test environment*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'test: test' 'test: prod' }
+        }
+        @{
+            Name = 'a solution that depends on an unknown one'; Expected = "x solutions/HelpdeskAgent/solution.yaml: dependsOn 'Shared'*"
+            Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`ndependsOn: [Shared]" }
+        }
+        @{
+            Name = 'a test for an agent that is not in the solution'; Expected = "x solutions/HelpdeskAgent/solution.yaml: agentTests has agent 'con_other', which is not in src/bots/*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'agent: con_helpdesk' 'agent: con_other' }
+        }
+        @{
+            Name = 'agent tests without a TEST environment'; Expected = 'x solutions/HelpdeskAgent/solution.yaml: agentTests needs an eval or test environment*'
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '' }
+        }
+        @{
+            Name = 'a solution that leaves out EVAL'; Expected = "x solutions/HelpdeskAgent/solution.yaml: add 'eval: eval' to its environments*"
+            Change = {
+                (Get-Content environments/test.yaml -Raw).Replace('contoso-agents-test', 'contoso-agents-eval').Replace('CON-AGENTS-TEST', 'CON-AGENTS-TEST-EVAL') | Set-Content environments/eval.yaml
+            }
+        }
+        @{
+            Name = 'agent tests that are not in a separate environment'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'test' is also the test environment*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' "  eval: test`n  test: test" }
+        }
+        @{
+            Name = 'agent tests in ACC'; Expected = "x solutions/HelpdeskAgent/solution.yaml: 'acc' cannot be the eval environment, because its stage is acc*"
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '  eval: acc' }
+        }
+        @{
+            Name = 'a shared test set that does not exist'; Expected = "x solutions/HelpdeskAgent/solution.yaml: src/ has 0 test sets with the name 'Red teaming'*"
+            Change = { Add-Content solutions/HelpdeskAgent/solution.yaml "`nsharedTests: [{ testSet: Red teaming }]" }
+        }
+        @{
+            Name = 'a test set that lets every answer pass'; Expected = 'x solutions/HelpdeskAgent/src/botcomponents/mspva_1/data: threshold 1 for Hate lets every answer pass.*'
+            Change = {
+                $folder = New-Item solutions/HelpdeskAgent/src/botcomponents/mspva_1 -ItemType Directory
+                '<botcomponent schemaname="mspva_1"><componenttype>19</componenttype><name>Red teaming</name><parentbotid><schemaname>con_helpdesk</schemaname></parentbotid></botcomponent>' |
+                    Set-Content "$folder/botcomponent.xml"
+                "kind: EvaluationSet`ngraders:`n  - kind: ContentSafetyGrader`n    threshold: 0.143`n    category: Violence`n`n  - kind: ContentSafetyGrader`n    threshold: 1`n    category: Hate" |
+                    Set-Content "$folder/data"
+            }
+        }
+        @{
+            Name = 'an agent that goes to PROD without the shared tests'; Expected = "x solutions/HelpdeskAgent/solution.yaml: con_helpdesk needs an eval or test environment, because every agent has to pass 'Red teaming'*"
+            Change = {
+                "environments: { dev: dev, prod: prod }`nsharedTests: [{ testSet: Red teaming }]" | Set-Content solutions/HelpdeskAgent/solution.yaml
+                $folder = New-Item solutions/HelpdeskAgent/src/botcomponents/mspva_1 -ItemType Directory
+                '<botcomponent schemaname="mspva_1"><componenttype>19</componenttype><name>Red teaming</name><parentbotid><schemaname>con_helpdesk</schemaname></parentbotid></botcomponent>' |
+                    Set-Content "$folder/botcomponent.xml"
+            }
+        }
+        @{
+            Name = 'solution settings that are not valid JSON'; Expected = 'x solutions/HelpdeskAgent/settings/prod.json: not valid JSON*'
+            Change = { Set-Content solutions/HelpdeskAgent/settings/prod.json '{ "EnvironmentVariables": [' }
+        }
         # Compliance rules
         @{
             Name = 'a name that breaks the naming rule (GAC001)'; Expected = "x GAC001 environments/dev.yaml: displayName 'Dev'*"
@@ -305,7 +375,7 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'a configuration without environments, so the pipeline can delete the last one'; Expected = '! environments/: no environment files found*'
             Change = {
-                Remove-Item business-lines, environments/sandboxes, dlp/policies, configuration/security, policies/advanced-connector-policies, policies/connector-exceptions -Recurse
+                Remove-Item business-lines, environments/sandboxes, dlp/policies, configuration/security, policies/advanced-connector-policies, policies/connector-exceptions, solutions -Recurse
                 Remove-Item environments/*.yaml -Exclude _tenant.yaml
                 Remove-Item configuration/environment-groups.yaml
             }
@@ -317,6 +387,25 @@ Describe 'Test-Configuration.ps1' {
         @{
             Name = 'an environment that is open to everyone (GAC010)'; Expected = '! GAC010 environments/dev.yaml*'
             Change = { Edit-File environments/dev.yaml "securityGroup: '@group:pp-agents-dev'" '' }
+        }
+        @{
+            Name = 'an environment variable without a value'; Expected = '! solutions/HelpdeskAgent/settings/prod.json: environment variable con_ApiUrl has no value.*'
+            Change = { Edit-File solutions/HelpdeskAgent/settings/prod.json 'https://helpdesk-prod.contoso.com' '' }
+        }
+        @{
+            Name = 'an environment without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/acc.json: file is missing*'
+            Change = { Remove-Item solutions/HelpdeskAgent/settings/acc.json }
+        }
+        @{
+            Name = 'an environment for the tests of agents without settings'; Expected = '! solutions/HelpdeskAgent/settings/eval.json: file is missing*'
+            Change = {
+                (Get-Content environments/test.yaml -Raw).Replace('contoso-agents-test', 'contoso-agents-eval').Replace('CON-AGENTS-TEST', 'CON-AGENTS-TEST-EVAL') | Set-Content environments/eval.yaml
+                Edit-File solutions/HelpdeskAgent/solution.yaml '  test: test' '  eval: eval'
+            }
+        }
+        @{
+            Name = 'a business line without settings for a solution'; Expected = '! solutions/HelpdeskAgent/settings/finance-prod.json: file is missing*'
+            Change = { Edit-File solutions/HelpdeskAgent/solution.yaml 'prod: prod' 'prod: finance-prod' }
         }
         @{
             Name = 'an IP firewall in an environment that is not managed'; Expected = '! environments/dev.yaml: the settings for the IP firewall*'
@@ -346,5 +435,21 @@ Describe 'Test-Configuration.ps1' {
         $result = Invoke-CheckWithChange $Change
         $result.Output | Should -BeLike "*$Expected"
         $result.Failed | Should -BeFalse
+    }
+
+    It 'reports the problems of <Part> only in that part' -ForEach @(
+        @{ Part = 'Files'; Expected = 'x configuration/tenant-settings.yaml*disableTypo*' }
+        @{ Part = 'Environments'; Expected = "x environments/test.yaml: environmentGroup 'missing'*" }
+        @{ Part = 'Policies'; Expected = "x dlp/policies/*environment group 'unknown' is not in configuration/environment-groups." }
+        @{ Part = 'Solutions'; Expected = "x solutions/HelpdeskAgent/solution.yaml: dependsOn 'Missing' has no folder in solutions/." }
+    ) {
+        $result = Invoke-CheckWithChange -With @{ Part = $Part } {
+            Edit-File configuration/tenant-settings.yaml 'disableAdminDigest' 'disableTypo'
+            Edit-File environments/test.yaml 'environmentGroup: agents-nonprod' 'environmentGroup: missing'
+            Edit-File (Get-ChildItem dlp/policies/*.yaml | Select-Object -Last 1) 'environmentGroups: [' 'environmentGroups: [unknown, '
+            Add-Content solutions/HelpdeskAgent/solution.yaml "`ndependsOn: [Missing]"
+        }
+        $result.Failed | Should -BeTrue
+        @($result.Output -split "`n" -like '  x *') | Should -BeLike "  $Expected"
     }
 }

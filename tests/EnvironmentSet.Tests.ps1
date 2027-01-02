@@ -135,7 +135,16 @@ Describe 'New-EnvironmentSet.ps1' {
 
 Describe 'Invoke-EnvironmentRequest.ps1' {
     BeforeAll {
-        $script:request = Join-Path $root 'scripts/pipeline/Invoke-EnvironmentRequest.ps1'
+        # Runs the same steps as templates/stages/new-environments.yml, each of them as a separate call.
+        function Invoke-Request {
+            param([string[]] $Stage, [string] $SharedGroup = 'new')
+
+            $file = Join-Path $TestDrive 'pull-request.json'
+            & (Join-Path $root 'scripts/pipeline/Invoke-EnvironmentRequest.ps1') @set -Stage $Stage -SharedGroup $SharedGroup -PullRequestFile $file 6>$null
+            & $check -ConfigurationRoot $client 6>$null
+            & (Join-Path $root 'scripts/pipeline/New-PullRequest.ps1') -ConfigurationRoot $client -PullRequestFile $file 6>$null 2>$null
+        }
+
         $script:variables = @{
             SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'; SYSTEM_TEAMPROJECTID = 'project'
             BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '7'; BUILD_REQUESTEDFOR = 'Jane Doe'; BUILD_DEFINITIONNAME = 'new-environments'
@@ -166,14 +175,14 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
 
     It 'opens a pull request with a business line and leaves main alone' {
         $main = git -C $remote rev-parse main
-        & $request @set -Stage dev, prod 6>$null 2>$null
+        Invoke-Request dev, prod
         git -C $remote rev-parse main | Should -Be $main
         git -C $remote diff --name-only main new-environments/hr-7 | Should -Be 'business-lines/hr.yaml'
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
             $sent = $Body | ConvertFrom-Json
             $Uri -eq 'https://dev.azure.com/contoso/project/_apis/git/repositories/repository/pullrequests?api-version=7.1' -and
             $sent.sourceRefName -eq 'refs/heads/new-environments/hr-7' -and $sent.targetRefName -eq 'refs/heads/main' -and
-            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe with the new-environments pipeline*'
+            $sent.title -eq 'Add DEV, PROD for hr' -and $sent.description -like 'HR apps*Jane Doe with the new-environments pipeline*service connections sc-hr and sc-hr-prod*variable group otap-hr*'
         }
     }
 
@@ -186,7 +195,7 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
         git -C $client add --all
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'Finance'
         git -C $client push --quiet origin main 2>$null
-        & $request @set -Stage $Stage -SharedGroup $SharedGroup 6>$null 2>$null
+        Invoke-Request $Stage $SharedGroup
         $changed = git -C $remote diff --name-only main new-environments/hr-7
         $changed | Should -Contain $Expected
         $changed -like 'business-lines/*' | Should -BeNullOrEmpty
@@ -201,7 +210,7 @@ Describe 'Invoke-EnvironmentRequest.ps1' {
     ) {
         Push-Location $client
         try { & $Change } finally { Pop-Location }
-        { & $request @set -Stage $Stage 6>$null } | Should -Throw $Expected
+        { Invoke-Request $Stage } | Should -Throw $Expected
         git -C $remote branch --list 'new-environments/*' | Should -BeNullOrEmpty
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
     }

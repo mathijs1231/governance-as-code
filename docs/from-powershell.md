@@ -15,6 +15,8 @@ YAML files kept their folders and most of their fields.
 | `Invoke-DriftDetection` and its work item | Daily run of `platform-provision`, which asks for approval |
 | `Test-Configuration` and the compliance rules | [`Test-Configuration.ps1`](../scripts/validation/Test-Configuration.ps1) and [Compliance rules](compliance-rules.md) |
 | Evidence as JSON | The plan and the log of each run |
+| `solution-build` (export) | The export pipeline of a solution |
+| `solution-build` (build) and `solution-release` | The deploy pipeline of a solution |
 
 ## What works differently
 
@@ -32,15 +34,19 @@ YAML files kept their folders and most of their fields.
   added by hand. The `prune` setting did.
 - **Names refer to files.** The file name replaces `key` and `name`, and an exception for a connector names the environment
   group.
+- **Solutions use the Power Platform CLI**, with the service connection that Terraform uses. The Build Tools extension and
+  its service connections are not needed any more.
+- **Settings of a solution are plain values.** Tokens and Key Vault references in the deployment settings are gone. A
+  secret belongs in an environment variable of the type Secret.
+- **No backup and no separate solution check before an import.** Power Platform makes backups by itself, and the solution
+  checker of a Managed Environment runs during the import.
 - **Git keeps the history.** `version` and `changeReason` are gone. The pull request holds the reason for a change.
 
 ## Not carried over yet
 
-These parts have no Terraform resource or belong to releases of agents, so they stay in PowerShell and Power Platform Build
-Tools:
+These parts have no Terraform resource or belong to releases of agents:
 
-- Solution build and release from DEV to PROD, deployment settings and connection references
-- Agent manifests, publishing and conversation tests
+- Agent manifests. Conversation tests are now test sets in Copilot Studio, see [Test the agents](runbooks/solutions.md#test-the-agents)
 - Custom connectors
 - The form that requests a personal sandbox with an end date. `new-developer-environment` creates a developer
   environment for one person, but does not ask for a date

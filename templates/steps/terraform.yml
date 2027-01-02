@@ -1,7 +1,8 @@
-# Checks out both repositories, installs Terraform and runs scripts/pipeline/Invoke-Terraform.ps1. The settings come from the
-# folder settings: Expand-BusinessLine.ps1 makes it for the plan, and the apply downloads the same folder. After Terraform,
-# Invoke-GroupRule.ps1 does the same for the group rules that Microsoft's Terraform provider does not support, and
-# Invoke-EnvironmentSetting.ps1 for the settings of environments that Terraform has to leave out.
+# Checks out both repositories, installs Terraform and makes or applies the plan, with a step for each thing that can go wrong.
+# The settings come from the folder settings: Expand-BusinessLine.ps1 makes it for the plan, and the apply downloads the same
+# folder. After Terraform, Invoke-GroupRule.ps1 does the same for the group rules that Microsoft's Terraform provider does not
+# support, and Invoke-EnvironmentSetting.ps1 for the settings of environments that Terraform has to leave out.
+# With stateStore Repository, separate steps get and save the state. With AzureStorage, Terraform does that itself.
 # The calling pipeline must declare this repository as the resource "product".
 parameters:
   - name: command # Plan or Apply
@@ -25,28 +26,70 @@ parameters:
 
 steps:
   - checkout: self
+    displayName: 📥 Get the settings of this repository
     path: s/client
     persistCredentials: true # for the state on the branch terraform-state
   - checkout: product
+    displayName: 📥 Get the shared code
     path: s/product
   - task: PowerShell@2
-    displayName: Install Terraform
+    displayName: 📦 Install Terraform
     inputs:
       pwsh: true
       filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Install-Terraform.ps1
       arguments: -Version 1.17.3 -Destination $(Agent.TempDirectory)/terraform
   - ${{ if eq(parameters.command, 'Plan') }}:
       - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-        displayName: Install powershell-yaml
+        displayName: 📦 Install powershell-yaml
       - task: PowerShell@2
-        displayName: Combine the standard with the business lines
+        displayName: 🧩 Combine the standard with the business lines
         inputs:
           pwsh: true
           filePath: $(Pipeline.Workspace)/s/product/scripts/configuration/Expand-BusinessLine.ps1
           arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Destination $(Pipeline.Workspace)/settings
   - task: AzureCLI@2
+    displayName: 🔌 Prepare Terraform
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-Terraform.ps1
+      arguments: >-
+        -Command Init
+        -StateStore ${{ parameters.stateStore }}
+        -StateStorageAccount ${{ parameters.stateStorageAccount }}
+        -StateContainer ${{ parameters.stateContainer }}
+        -StateKey ${{ parameters.stateKey }}
+    env:
+      ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - ${{ if and(eq(parameters.stateStore, 'Repository'), eq(parameters.command, 'Plan')) }}:
+      - task: PowerShell@2
+        displayName: 📥 Get the Terraform state
+        inputs:
+          pwsh: true
+          filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Sync-TerraformState.ps1
+          arguments: >-
+            -Action Get
+            -RepositoryRoot $(Pipeline.Workspace)/s/client
+            -StatePath $(Pipeline.Workspace)/s/product/terraform/terraform.tfstate
+  - ${{ if and(eq(parameters.stateStore, 'Repository'), eq(parameters.command, 'Apply')) }}:
+      - task: PowerShell@2
+        displayName: 🔒 Get and lock the Terraform state
+        inputs:
+          pwsh: true
+          filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Sync-TerraformState.ps1
+          arguments: >-
+            -Action Lock
+            -RepositoryRoot $(Pipeline.Workspace)/s/client
+            -StatePath $(Pipeline.Workspace)/s/product/terraform/terraform.tfstate
+  - task: AzureCLI@2
     name: terraform
-    displayName: Terraform ${{ lower(parameters.command) }}
+    ${{ if eq(parameters.command, 'Plan') }}:
+      displayName: 📝 Make the Terraform plan
+    ${{ else }}:
+      displayName: 🚀 Apply the Terraform plan
     inputs:
       azureSubscription: ${{ parameters.azureServiceConnection }}
       addSpnToEnvironment: true
@@ -56,19 +99,34 @@ steps:
       arguments: >-
         -Command ${{ parameters.command }}
         -ConfigurationRoot $(Pipeline.Workspace)/settings
-        -RepositoryRoot $(Pipeline.Workspace)/s/client
         -PlanDirectory ${{ parameters.planDirectory }}
-        -StateStore ${{ parameters.stateStore }}
-        -StateStorageAccount ${{ parameters.stateStorageAccount }}
-        -StateContainer ${{ parameters.stateContainer }}
-        -StateKey ${{ parameters.stateKey }}
-        -AllowDelete:$${{ parameters.allowDelete }}
+        -PlanJsonPath $(Agent.TempDirectory)/plan.json
     env:
       ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)
       SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - ${{ if eq(parameters.command, 'Plan') }}:
+      - task: PowerShell@2
+        displayName: 🛑 Stop at deletions that are not allowed
+        inputs:
+          pwsh: true
+          filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-TerraformPlan.ps1
+          arguments: -PlanJsonPath $(Agent.TempDirectory)/plan.json -AllowDelete:$${{ parameters.allowDelete }}
+  - ${{ if and(eq(parameters.stateStore, 'Repository'), eq(parameters.command, 'Apply')) }}:
+      # Also after an error, because Terraform may have created part of the plan. Not without the lock.
+      - task: PowerShell@2
+        displayName: 💾 Save and unlock the Terraform state
+        condition: and(succeededOrFailed(), eq(variables.stateIsLocked, 'true'))
+        inputs:
+          pwsh: true
+          filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Sync-TerraformState.ps1
+          arguments: >-
+            -Action Save
+            -RepositoryRoot $(Pipeline.Workspace)/s/client
+            -StatePath $(Pipeline.Workspace)/s/product/terraform/terraform.tfstate
+            -EvidenceDirectory ${{ parameters.planDirectory }}/evidence
   - task: AzureCLI@2
     name: groupRules
-    displayName: Other group rules ${{ lower(parameters.command) }}
+    displayName: 📋 ${{ parameters.command }} the other group rules
     inputs:
       azureSubscription: ${{ parameters.azureServiceConnection }}
       scriptType: pscore
@@ -80,7 +138,7 @@ steps:
         -PlanDirectory ${{ parameters.planDirectory }}
   - task: AzureCLI@2
     name: environmentSettings
-    displayName: Other environment settings ${{ lower(parameters.command) }}
+    displayName: 🔧 ${{ parameters.command }} the other environment settings
     inputs:
       azureSubscription: ${{ parameters.azureServiceConnection }}
       scriptType: pscore

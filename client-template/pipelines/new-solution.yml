@@ -1,0 +1,25 @@
+# Started by hand, once for each new solution, after new-environments made its OTAP line. Opens a pull request with the environments
+# of the solution and its own export and deploy pipelines, copied from new-solution/. Create those two in Azure DevOps after the merge.
+trigger: none
+
+parameters:
+  - name: solution
+    displayName: Solution (its unique name, from the Name column in the list of solutions)
+    type: string
+  - name: businessLine
+    displayName: OTAP line (the short name that new-environments used, for example hr)
+    type: string
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+stages:
+  - template: templates/stages/new-solution.yml@product
+    parameters:
+      solution: ${{ parameters.solution }}
+      businessLine: ${{ parameters.businessLine }}

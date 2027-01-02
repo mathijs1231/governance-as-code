@@ -102,11 +102,14 @@ Apply stage would then run straight away.
 
 ## 7. Create the pipelines
 
-1. Create `pr-validate`, `platform-provision`, `new-environments`, `new-developer-environment` and `export-settings` from the
-   files in `pipelines/`. Allow each of them to use the service connections and the environment when Azure DevOps asks.
+1. Create `pr-validate`, `platform-provision`, `new-environments`, `new-developer-environment`, `export-settings`,
+   `new-solution` and `test-agent` from the files in `pipelines/`. Allow each of them to use the service connections and the
+   environment when Azure DevOps asks. You can leave the last two out until you have a solution to move. Each solution then gets
+   [two pipelines of its own](solutions.md#add-a-solution), and `create-solution-pipelines` [can create
+   those](solutions.md#let-a-pipeline-create-them). `renew-agent-sign-in` comes later, when you [test agents](solutions.md#keep-the-test-account-signed-in).
 2. Give *&lt;project&gt; Build Service* these permissions on the client's repository: **Contribute**, **Create branch** and
-   **Contribute to pull requests**. `platform-provision` needs them to save the state, and the last two to open a pull
-   request. Microsoft explains
+   **Contribute to pull requests**. `platform-provision` needs them to save the state, and the pipelines
+   that start with `new-` or `export-` to open a pull request. Microsoft explains
    [where to set them](https://learn.microsoft.com/en-us/azure/devops/pipelines/scripts/git-commands#grant-permissions-to-the-build-service).
    Do not give it permission to bypass policies.
 3. In the branch policies of `main`, require a pull request with a reviewer and add `pr-validate` as
@@ -143,7 +146,8 @@ request, in this order, and repeat step 8.4 after each part:
    already exists still needs its datacenter region, such as `region: europe`. Add that region to `allowedRegions` too.
 4. **Access:** `role-assignments.yaml` and `app-users.yaml` in `configuration/security/`.
 5. **Data policies:** `dlp/`.
-6. **The whole tenant:** `configuration/tenant-settings.yaml`. These settings also affect environments that are not in the
+6. **Solutions:** see [Export and deploy solutions](solutions.md).
+7. **The whole tenant:** `configuration/tenant-settings.yaml`. These settings also affect environments that are not in the
    repository. Start with who can create environments. Everybody with the right licence can, [unless you limit
    it](https://learn.microsoft.com/power-platform/admin/control-environment-creation), and such an environment has no group, rules
    or policies:

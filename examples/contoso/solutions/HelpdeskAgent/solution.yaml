@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/solution.schema.json
+# Where the solution comes from (dev) and where it goes. The names are the ones in environments/ and business-lines/.
+environments:
+  dev: dev
+  test: test
+  acc: acc
+  prod: prod
+# Test sets that the agent has to pass in TEST before the solution goes on to ACC.
+# Needs a test account, see "Test the agents" in docs/runbooks/solutions.md.
+agentTests:
+  - agent: con_helpdesk
+    testSet: Release check
+    passRate: 90

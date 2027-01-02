@@ -151,11 +151,33 @@
           "minProperties": 1,
           "properties": { "IsCustomControlsInCanvasAppsEnabled": { "type": "boolean" } }
         },
+        "CopilotChannelPublishSettings": {
+          "description": "Channels where agents can be published. An agent cannot be published without a channel that is allowed. Microsoft does not say what a channel that is missing here means, so name them all.",
+          "type": "object",
+          "required": [
+            "AllowAgentPublishToTeams",
+            "AllowAgentPublishToSharePoint",
+            "AllowAgentPublishToDirectLines",
+            "AllowAgentPublishToOmniChannel",
+            "AllowAgentPublishToFacebook",
+            "AllowAgentPublishToWhatsApp",
+            "AllowAgentPublishToMsTeamsPhone"
+          ],
+          "properties": {
+            "AllowAgentPublishToTeams": { "description": "Microsoft Teams and Microsoft 365 Copilot.", "type": "boolean" },
+            "AllowAgentPublishToSharePoint": { "type": "boolean" },
+            "AllowAgentPublishToDirectLines": { "description": "Websites and apps.", "type": "boolean" },
+            "AllowAgentPublishToOmniChannel": { "description": "Dynamics 365.", "type": "boolean" },
+            "AllowAgentPublishToFacebook": { "type": "boolean" },
+            "AllowAgentPublishToWhatsApp": { "type": "boolean" },
+            "AllowAgentPublishToMsTeamsPhone": { "type": "boolean" }
+          }
+        },
         "BlockUnmanagedCustomization": {
           "description": "Unmanaged customizations.",
           "type": "object",
           "minProperties": 1,
-          "properties": { "IsLockdownOfUnmanagedCustomizationEnabled": { "description": "true: nobody can change something outside a managed solution.", "type": "boolean" } }
+          "properties": { "IsLockdownOfUnmanagedCustomizationEnabled": { "description": "true: nobody can change something outside a managed solution. Publishing an agent does not work then either.", "type": "boolean" } }
         }
       }
     },

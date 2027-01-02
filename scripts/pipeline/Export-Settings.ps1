@@ -2,30 +2,40 @@
 #Requires -Modules powershell-yaml
 <#
 .SYNOPSIS
-    Reads the settings of all environments and environment groups in the tenant, and opens a pull request with them.
+    Reads the settings of all environments and environment groups in the tenant, and writes them in the client's repository.
 .DESCRIPTION
-    Runs inside an AzureCLI@2 task, which supplies the identity of the service connection. Only reads from the tenant.
+    Only reads from the tenant. templates/stages/export-settings.yml has a step for each action:
+      Groups         reads the environment groups
+      Environments   reads the environments
+      Write          writes and stages the files, after everything was read. After this,
+                     templates/steps/open-pull-request.yml opens the pull request.
+    Groups and Environments run inside an AzureCLI@2 task, which supplies the identity of the service connection.
 
-    Writes in the checkout of the client's repository:
+    Write makes in the checkout of the client's repository:
       inventory/environments/<name>.yaml        one environment. The part above otherSettings has the format of a file in
                                                 environments/. Terraform cannot manage what is below it.
       inventory/environment-groups/<name>.yaml  one environment group, with its rules
     These files are an overview. Nothing reads them, so a change in them does not reach the tenant.
 
-    When nothing changed since the previous export, there is no pull request.
-
     The overview also has the environments and groups of the business lines. Nothing is added to business-lines/, because
     those files only say what is different from the standard.
 .PARAMETER ConfigurationRoot
-    Checkout of the client's repository, with persistCredentials.
+    Checkout of the client's repository.
+.PARAMETER WorkDirectory
+    Folder that the actions share.
+.PARAMETER PullRequestFile
+    Only for Write. Gets the branch, title and description for New-PullRequest.ps1.
 .PARAMETER AddToFiles
-    Also adds the settings to the files of the environments and environment groups, so that platform-provision manages them
-    from then on. A setting that is already in a file keeps the value of the file. The advanced connector policy of a group
-    gets a file of its own when it has none yet.
+    Only for Write. Also adds the settings to the files of the environments and environment groups, so that platform-provision
+    manages them from then on. A setting that is already in a file keeps the value of the file. The advanced connector policy of
+    a group gets a file of its own when it has none yet. Sets the variable settingsAdded when a file changed.
 #>
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)] [ValidateSet('Groups', 'Environments', 'Write')] [string] $Action,
     [Parameter(Mandatory)] [string] $ConfigurationRoot,
+    [Parameter(Mandatory)] [string] $WorkDirectory,
+    [string] $PullRequestFile,
     [switch] $AddToFiles
 )
 
@@ -296,176 +306,218 @@ try {
     Remove-Item $combined -Recurse -Force -ErrorAction Ignore
 }
 
-# --- Read the tenant -------------------------------------------------------------------------------------------------
-$groups = @(Get-EnvironmentGroup)
-$environments = @(Get-Environment)
-Write-Host "Found $($environments.Count) environment(s) and $($groups.Count) environment group(s)."
+# --- What the actions share ------------------------------------------------------------------------------------------
+# Everything is read before the first file changes, so what Groups and Environments found waits here for Write.
+$stateFile = Join-Path $WorkDirectory 'settings.xml'
+$state = $Action -eq 'Groups' ? $null : (Import-Clixml $stateFile)
 
 # The sign-in of the task is only good for new tokens during the first minutes, so all of them come first.
-foreach ($resource in @($powerPlatform) + @($environments.properties.linkedEnvironmentMetadata.instanceUrl)) {
-    if (-not $resource) { continue }
-    try { $null = Get-Header $resource.TrimEnd('/') } catch { Write-Host "  ! No token for ${resource}: $($_.Exception.Message)" }
+function Get-AllHeader {
+    param([string[]] $Resource)
+
+    foreach ($name in $Resource | Where-Object { $_ }) {
+        try { $null = Get-Header $name.TrimEnd('/') } catch { Write-Host "  ! No token for ${name}: $($_.Exception.Message)" }
+    }
 }
 
-# Everything is read before the first file changes. The overview is new every time, so what is gone also disappears there.
-$notReadAnywhere = [System.Collections.Generic.List[string]]::new()
-$overviews = [ordered]@{}
-$groupsToAdd = [ordered]@{}
-$connectorPoliciesToAdd = [ordered]@{}
-$notAdded = [System.Collections.Generic.List[string]]::new()
-# The settings that each group decides for its environments, so they cannot be in the file of one environment.
-$lockedByGroup = @{}
-$taken = @($groupFiles.Values.Key)
-foreach ($group in $groups) {
-    Write-Host "Environment group $($group.displayName)"
-    $notRead = [System.Collections.Generic.List[string]]::new()
-    $ruleSet = Read-Part 'rules' $notRead { Get-GroupRuleSet $group.id }
-    $policy = Read-Part 'rule-based policies' $notRead { Get-GroupPolicy $group.id }
-    $rules = Get-RuleValue $ruleSet $policy
-    $lockedByGroup[$group.id] = @(
-        foreach ($values in $rules.Values) { $values.Keys }
-        if ($notRead.Count -or $rules.Contains('GenerativeAISettings')) { 'moveDataAcrossRegions', 'bingSearch' }
-    )
+# --- Read the environment groups -------------------------------------------------------------------------------------
+if ($Action -eq 'Groups') {
+    $groups = @(Get-EnvironmentGroup)
+    $environments = @(Get-Environment)
+    Write-Host "Found $($environments.Count) environment(s) and $($groups.Count) environment group(s)."
 
-    $file = $groupFiles[$group.displayName]
-    $key = $file.Key
-    $name = $key ?? (ConvertTo-FileName $group.displayName $group.id $taken)
-    $taken += $name
-    $managed = [ordered]@{}
-    $other = [ordered]@{}
-    foreach ($rule in $rules.Keys | Sort-Object) { ($rule -in $managedRules ? $managed : $other)[$rule] = $rules[$rule] }
-    $overviews["inventory/environment-groups/$name.yaml"] = [ordered]@{
-        displayName        = $group.displayName
-        description        = $group.description
-        key                = $key
-        environmentGroupId = $group.id
-        environments       = @($environments | Where-Object { $_.properties.parentEnvironmentGroup.id -eq $group.id } | ForEach-Object { $_.properties.displayName })
-        rules              = $managed
-        otherRules         = $other
-        notRead            = $notRead
+    Get-AllHeader $powerPlatform
+
+    $notReadAnywhere = [System.Collections.Generic.List[string]]::new()
+    $overviews = [ordered]@{}
+    $groupsToAdd = [ordered]@{}
+    $connectorPoliciesToAdd = [ordered]@{}
+    $notAdded = [System.Collections.Generic.List[string]]::new()
+    # The settings that each group decides for its environments, so they cannot be in the file of one environment.
+    $lockedByGroup = @{}
+    $taken = @($groupFiles.Values.Key)
+    foreach ($group in $groups) {
+        Write-Host "Environment group $($group.displayName)"
+        $notRead = [System.Collections.Generic.List[string]]::new()
+        $ruleSet = Read-Part 'rules' $notRead { Get-GroupRuleSet $group.id }
+        $policy = Read-Part 'rule-based policies' $notRead { Get-GroupPolicy $group.id }
+        $rules = Get-RuleValue $ruleSet $policy
+        $lockedByGroup[$group.id] = @(
+            foreach ($values in $rules.Values) { $values.Keys }
+            if ($notRead.Count -or $rules.Contains('GenerativeAISettings')) { 'moveDataAcrossRegions', 'bingSearch' }
+        )
+
+        $file = $groupFiles[$group.displayName]
+        $key = $file.Key
+        $name = $key ?? (ConvertTo-FileName $group.displayName $group.id $taken)
+        $taken += $name
+        $managed = [ordered]@{}
+        $other = [ordered]@{}
+        foreach ($rule in $rules.Keys | Sort-Object) { ($rule -in $managedRules ? $managed : $other)[$rule] = $rules[$rule] }
+        $overviews["inventory/environment-groups/$name.yaml"] = [ordered]@{
+            displayName        = $group.displayName
+            description        = $group.description
+            key                = $key
+            environmentGroupId = $group.id
+            environments       = @($environments | Where-Object { $_.properties.parentEnvironmentGroup.id -eq $group.id } | ForEach-Object { $_.properties.displayName })
+            rules              = $managed
+            otherRules         = $other
+            notRead            = $notRead
+        }
+        $notRead | ForEach-Object { $notReadAnywhere.Add("$($group.displayName): $_") }
+
+        if ($file -and -not $file.BusinessLine) {
+            $settings = [ordered]@{}
+            if ($rules['Lifecycle'].RetentionPeriod -match '^(7|14|21|28)\.') { $settings.backupRetentionDays = [int]$Matches[1] }
+            if ($rules['Copilot (App)'].Count) { $settings.aiGeneratedDescriptions = $rules['Copilot (App)'].DisableAiGeneratedDescriptions -ne 'true' }
+            if ($rules['GenerativeAISettings'].Count -eq 2) {
+                $settings.generativeAi = [ordered]@{
+                    bingSearch            = $rules['GenerativeAISettings'].bingChatEnabled -eq 'true'
+                    moveDataAcrossRegions = $rules['GenerativeAISettings'].crossGeoCopilotDataMovementEnabled -eq 'true'
+                }
+            }
+            $settings.otherRules = [ordered]@{}
+            foreach ($rule in $other.Keys) {
+                $values = [ordered]@{}
+                foreach ($setting in $other[$rule].Keys | Where-Object { $null -ne $other[$rule][$_] }) { $values[$setting] = $other[$rule][$setting] }
+                if (-not $values.Count) { continue }
+                if (Test-Json -Json (ConvertTo-Json @{ $rule = $values } -Depth 20) -Schema $otherRulesSchema -ErrorAction Ignore) { $settings.otherRules[$rule] = $values }
+                else { $notAdded.Add("$($group.displayName): the rule $rule. Its values have a form that the files do not accept.") }
+            }
+            if ($rules.Contains('PowerAppsContentSecurityPolicy')) {
+                $securityPolicy = ConvertTo-ContentSecurityPolicy $rules['PowerAppsContentSecurityPolicy']
+                if (Test-Json -Json (ConvertTo-Json $securityPolicy -Depth 20) -Schema $securityPolicySchema -ErrorAction Ignore) { $settings.contentSecurityPolicy = $securityPolicy }
+                elseif (-not $file.Data.Contains('contentSecurityPolicy')) {
+                    $notAdded.Add("$($group.displayName): the content security policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
+                }
+            }
+            $groupsToAdd[$group.displayName] = $settings
+            $connectorPolicy = ConvertTo-ConnectorPolicy $key $rules
+            if ($key -notin $groupsWithConnectorPolicy -and ($rules.Contains('ConnectorManagement') -or $connectorPolicy.enforceAdvancedConnectorPoliciesOnly)) {
+                if (Test-Json -Json (ConvertTo-Json $connectorPolicy -Depth 20) -Schema $connectorPolicySchema -ErrorAction Ignore) {
+                    $connectorPoliciesToAdd["$connectorPolicyFolder/$key.yaml"] = $connectorPolicy
+                } else {
+                    $notAdded.Add("$($group.displayName): the advanced connector policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
+                }
+            }
+        }
     }
-    $notRead | ForEach-Object { $notReadAnywhere.Add("$($group.displayName): $_") }
 
-    if ($file -and -not $file.BusinessLine) {
+    $null = New-Item $WorkDirectory -ItemType Directory -Force
+    @{
+        Groups = @($groups | Select-Object id, displayName); LockedByGroup = $lockedByGroup; Overviews = $overviews; GroupsToAdd = $groupsToAdd
+        ConnectorPoliciesToAdd = $connectorPoliciesToAdd; NotAdded = $notAdded; NotReadAnywhere = $notReadAnywhere
+    } | Export-Clixml $stateFile -Depth 30
+    return
+}
+
+# --- Read the environments -------------------------------------------------------------------------------------------
+if ($Action -eq 'Environments') {
+    $groups = $state.Groups
+    $lockedByGroup = $state.LockedByGroup
+    $overviews = $state.Overviews
+    $notReadAnywhere = [System.Collections.Generic.List[string]]@($state.NotReadAnywhere)
+    $toAdd = [ordered]@{}
+    $environments = @(Get-Environment)
+    Get-AllHeader (@($powerPlatform) + @($environments.properties.linkedEnvironmentMetadata.instanceUrl))
+    $taken = @($environmentFiles.Name)
+    foreach ($listed in $environments) {
+        Write-Host "Environment $($listed.properties.displayName)"
+        $notRead = [System.Collections.Generic.List[string]]::new()
+        # The list leaves out some settings.
+        $details = Read-Part 'details' $notRead {
+            Invoke-Api "$environmentsUri/$($listed.name)?`$expand=properties/billingPolicy,properties/copilotPolicies&api-version=2023-06-01" $powerApps
+        }
+        $environment = $details ?? $listed
+        $properties = $environment.properties
+        $dataverse = $properties.linkedEnvironmentMetadata
+        $group = $groups | Where-Object id -EQ $properties.parentEnvironmentGroup.id
+        $isManaged = $group -or $properties.governanceConfiguration.protectionLevel -eq 'Standard'
+
+        # The settings that a file in environments/ can contain, with the same names.
         $settings = [ordered]@{}
-        if ($rules['Lifecycle'].RetentionPeriod -match '^(7|14|21|28)\.') { $settings.backupRetentionDays = [int]$Matches[1] }
-        if ($rules['Copilot (App)'].Count) { $settings.aiGeneratedDescriptions = $rules['Copilot (App)'].DisableAiGeneratedDescriptions -ne 'true' }
-        if ($rules['GenerativeAISettings'].Count -eq 2) {
-            $settings.generativeAi = [ordered]@{
-                bingSearch            = $rules['GenerativeAISettings'].bingChatEnabled -eq 'true'
-                moveDataAcrossRegions = $rules['GenerativeAISettings'].crossGeoCopilotDataMovementEnabled -eq 'true'
+        if ($properties.updateCadence.id) { $settings.updateCadence = $properties.updateCadence.id }
+        if ($dataverse.instanceUrl) {
+            $settings.administrationMode = $properties.states.runtime.id -eq 'AdminMode'
+            $settings.backgroundOperations = $dataverse.backgroundOperationsState -ne 'Disabled'
+        }
+        $generativeAi = [ordered]@{
+            moveDataAcrossRegions = $properties.copilotPolicies.crossGeoCopilotDataMovementEnabled
+            bingSearch            = $properties.bingChatEnabled
+            microsoft365Services  = $properties.m365Enabled
+            flexRouting           = $properties.copilotPolicies.crossBoundaryCopilotDataMovementEnabled
+        }
+        foreach ($name in @($generativeAi.Keys)) { if ($null -eq $generativeAi[$name]) { $generativeAi.Remove($name) } }
+        if ($generativeAi.Count) { $settings.generativeAi = $generativeAi }
+
+        $other = [ordered]@{ managedEnvironment = Select-Setting $properties.governanceConfiguration.settings.extendedSettings }
+        Read-Part 'settings in the Power Platform API' $notRead {
+            $response = Invoke-Api "$powerPlatform/environmentmanagement/environments/$($environment.name)/settings?api-version=2024-10-01" $powerPlatform
+            $other.powerPlatform = Select-Setting ($response.objectResult | Select-Object -First 1) -Except 'id', 'tenantId'
+        }
+        if ($dataverse.instanceUrl) {
+            Read-Part 'settings in Dataverse' $notRead {
+                $current = Get-DataverseSetting $dataverse.instanceUrl.TrimEnd('/')
+                $supported = Select-OrganizationSetting $current.Organization $current.SettingList $isManaged
+                if ($supported.Count) { $settings.organizationSettings = $supported }
+                $other.dataverse = Select-Setting $current.Organization -Except @($supported.Keys)
+                $other.dataverseSettingList = Select-Setting ([pscustomobject]$current.SettingList) -Except @($supported.Keys)
             }
         }
-        $settings.otherRules = [ordered]@{}
-        foreach ($rule in $other.Keys) {
-            $values = [ordered]@{}
-            foreach ($setting in $other[$rule].Keys | Where-Object { $null -ne $other[$rule][$_] }) { $values[$setting] = $other[$rule][$setting] }
-            if (-not $values.Count) { continue }
-            if (Test-Json -Json (ConvertTo-Json @{ $rule = $values } -Depth 20) -Schema $otherRulesSchema -ErrorAction Ignore) { $settings.otherRules[$rule] = $values }
-            else { $notAdded.Add("$($group.displayName): the rule $rule. Its values have a form that the files do not accept.") }
+
+        $file = $environmentFiles | Where-Object { $_.EnvironmentId -eq $environment.name -or $dataverse.domainName -and $_.Domain -eq $dataverse.domainName } |
+            Select-Object -First 1
+        $name = $file.Name ?? (ConvertTo-FileName $properties.displayName $environment.name $taken)
+        $taken += $name
+        $overview = [ordered]@{
+            displayName      = $properties.displayName
+            description      = $properties.description
+            file             = $file.BusinessLine ?? $file.Relative
+            environmentId    = $environment.name
+            type             = $properties.environmentSku
+            region           = $environment.location
+            domain           = $dataverse.domainName
+            language         = $dataverse.baseLanguage
+            securityGroup    = $dataverse.securityGroupId
+            environmentGroup = $group ? ($groupFiles[$group.displayName].Key ?? $group.displayName) : $null
         }
-        if ($rules.Contains('PowerAppsContentSecurityPolicy')) {
-            $securityPolicy = ConvertTo-ContentSecurityPolicy $rules['PowerAppsContentSecurityPolicy']
-            if (Test-Json -Json (ConvertTo-Json $securityPolicy -Depth 20) -Schema $securityPolicySchema -ErrorAction Ignore) { $settings.contentSecurityPolicy = $securityPolicy }
-            elseif (-not $file.Data.Contains('contentSecurityPolicy')) {
-                $notAdded.Add("$($group.displayName): the content security policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
+        foreach ($setting in $settings.Keys) { $overview[$setting] = $settings[$setting] }
+        foreach ($part in @($other.Keys)) { if (-not $other[$part].Count) { $other.Remove($part) } }
+        $overview.otherSettings = $other
+        $overview.notRead = $notRead
+        $overviews["inventory/environments/$name.yaml"] = $overview
+        $notRead | ForEach-Object { $notReadAnywhere.Add("$($properties.displayName): $_") }
+
+        if ($file -and -not $file.BusinessLine) {
+            # What the file of the group sets for all its environments also stays out of the file of one environment.
+            $fromGroup = $group ? $groupFiles[$group.displayName].Data.environmentSettings : $null
+            foreach ($name in 'updateCadence', 'administrationMode', 'backgroundOperations' | Where-Object { $_ -in $fromGroup.Keys }) { $settings.Remove($name) }
+            foreach ($part in 'generativeAi', 'organizationSettings' | Where-Object { $group -and $settings[$_] }) {
+                $free = [ordered]@{}
+                foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] -and $_ -notin $fromGroup.$part.Keys }) { $free[$name] = $settings[$part][$name] }
+                $settings[$part] = $free
             }
-        }
-        $groupsToAdd[$group.displayName] = $settings
-        $connectorPolicy = ConvertTo-ConnectorPolicy $key $rules
-        if ($key -notin $groupsWithConnectorPolicy -and ($rules.Contains('ConnectorManagement') -or $connectorPolicy.enforceAdvancedConnectorPoliciesOnly)) {
-            if (Test-Json -Json (ConvertTo-Json $connectorPolicy -Depth 20) -Schema $connectorPolicySchema -ErrorAction Ignore) {
-                $connectorPoliciesToAdd["$connectorPolicyFolder/$key.yaml"] = $connectorPolicy
-            } else {
-                $notAdded.Add("$($group.displayName): the advanced connector policy. It has a form that the files do not accept. The values are in ``inventory/environment-groups/$name.yaml``.")
-            }
+            $toAdd[$file.Path] = $settings
         }
     }
+
+    $state.EnvironmentCount = $environments.Count
+    $state.NotReadAnywhere = $notReadAnywhere
+    $state.ToAdd = $toAdd
+    $state | Export-Clixml $stateFile -Depth 30
+    return
 }
 
-$toAdd = [ordered]@{}
-$taken = @($environmentFiles.Name)
-foreach ($listed in $environments) {
-    Write-Host "Environment $($listed.properties.displayName)"
-    $notRead = [System.Collections.Generic.List[string]]::new()
-    # The list leaves out some settings.
-    $details = Read-Part 'details' $notRead {
-        Invoke-Api "$environmentsUri/$($listed.name)?`$expand=properties/billingPolicy,properties/copilotPolicies&api-version=2023-06-01" $powerApps
-    }
-    $environment = $details ?? $listed
-    $properties = $environment.properties
-    $dataverse = $properties.linkedEnvironmentMetadata
-    $group = $groups | Where-Object id -EQ $properties.parentEnvironmentGroup.id
-    $isManaged = $group -or $properties.governanceConfiguration.protectionLevel -eq 'Standard'
+# --- Write the files -------------------------------------------------------------------------------------------------
+if (-not $PullRequestFile) { throw 'Write needs a PullRequestFile.' }
+$overviews = $state.Overviews
+$toAdd = $state.ToAdd
+$groupsToAdd = $state.GroupsToAdd
+$connectorPoliciesToAdd = $state.ConnectorPoliciesToAdd
+$notAdded = @($state.NotAdded)
+$notReadAnywhere = @($state.NotReadAnywhere)
 
-    # The settings that a file in environments/ can contain, with the same names.
-    $settings = [ordered]@{}
-    if ($properties.updateCadence.id) { $settings.updateCadence = $properties.updateCadence.id }
-    if ($dataverse.instanceUrl) {
-        $settings.administrationMode = $properties.states.runtime.id -eq 'AdminMode'
-        $settings.backgroundOperations = $dataverse.backgroundOperationsState -ne 'Disabled'
-    }
-    $generativeAi = [ordered]@{
-        moveDataAcrossRegions = $properties.copilotPolicies.crossGeoCopilotDataMovementEnabled
-        bingSearch            = $properties.bingChatEnabled
-        microsoft365Services  = $properties.m365Enabled
-        flexRouting           = $properties.copilotPolicies.crossBoundaryCopilotDataMovementEnabled
-    }
-    foreach ($name in @($generativeAi.Keys)) { if ($null -eq $generativeAi[$name]) { $generativeAi.Remove($name) } }
-    if ($generativeAi.Count) { $settings.generativeAi = $generativeAi }
-
-    $other = [ordered]@{ managedEnvironment = Select-Setting $properties.governanceConfiguration.settings.extendedSettings }
-    Read-Part 'settings in the Power Platform API' $notRead {
-        $response = Invoke-Api "$powerPlatform/environmentmanagement/environments/$($environment.name)/settings?api-version=2024-10-01" $powerPlatform
-        $other.powerPlatform = Select-Setting ($response.objectResult | Select-Object -First 1) -Except 'id', 'tenantId'
-    }
-    if ($dataverse.instanceUrl) {
-        Read-Part 'settings in Dataverse' $notRead {
-            $current = Get-DataverseSetting $dataverse.instanceUrl.TrimEnd('/')
-            $supported = Select-OrganizationSetting $current.Organization $current.SettingList $isManaged
-            if ($supported.Count) { $settings.organizationSettings = $supported }
-            $other.dataverse = Select-Setting $current.Organization -Except @($supported.Keys)
-            $other.dataverseSettingList = Select-Setting ([pscustomobject]$current.SettingList) -Except @($supported.Keys)
-        }
-    }
-
-    $file = $environmentFiles | Where-Object { $_.EnvironmentId -eq $environment.name -or $dataverse.domainName -and $_.Domain -eq $dataverse.domainName } |
-        Select-Object -First 1
-    $name = $file.Name ?? (ConvertTo-FileName $properties.displayName $environment.name $taken)
-    $taken += $name
-    $overview = [ordered]@{
-        displayName      = $properties.displayName
-        description      = $properties.description
-        file             = $file.BusinessLine ?? $file.Relative
-        environmentId    = $environment.name
-        type             = $properties.environmentSku
-        region           = $environment.location
-        domain           = $dataverse.domainName
-        language         = $dataverse.baseLanguage
-        securityGroup    = $dataverse.securityGroupId
-        environmentGroup = $group ? ($groupFiles[$group.displayName].Key ?? $group.displayName) : $null
-    }
-    foreach ($setting in $settings.Keys) { $overview[$setting] = $settings[$setting] }
-    foreach ($part in @($other.Keys)) { if (-not $other[$part].Count) { $other.Remove($part) } }
-    $overview.otherSettings = $other
-    $overview.notRead = $notRead
-    $overviews["inventory/environments/$name.yaml"] = $overview
-    $notRead | ForEach-Object { $notReadAnywhere.Add("$($properties.displayName): $_") }
-
-    if ($file -and -not $file.BusinessLine) {
-        # What the file of the group sets for all its environments also stays out of the file of one environment.
-        $fromGroup = $group ? $groupFiles[$group.displayName].Data.environmentSettings : $null
-        foreach ($name in 'updateCadence', 'administrationMode', 'backgroundOperations' | Where-Object { $_ -in $fromGroup.Keys }) { $settings.Remove($name) }
-        foreach ($part in 'generativeAi', 'organizationSettings' | Where-Object { $group -and $settings[$_] }) {
-            $free = [ordered]@{}
-            foreach ($name in $settings[$part].Keys | Where-Object { $_ -notin $lockedByGroup[$group.id] -and $_ -notin $fromGroup.$part.Keys }) { $free[$name] = $settings[$part][$name] }
-            $settings[$part] = $free
-        }
-        $toAdd[$file.Path] = $settings
-    }
-}
-
-# --- Write the files and open the pull request -----------------------------------------------------------------------
+# The overview is new every time, so what is gone from the tenant also disappears here.
 $inventory = Join-Path $root 'inventory'
 if (Test-Path $inventory) { Remove-Item $inventory -Recurse }
 foreach ($path in $overviews.Keys) { Write-Overview $path $overviews[$path] }
@@ -487,17 +539,14 @@ if ($AddToFiles) {
         (ConvertTo-Yaml $connectorPoliciesToAdd[$path] -Options WithIndentedSequences).TrimEnd() | Set-Content (Join-Path $root $path)
         $added[$path] = @($connectorPoliciesToAdd[$path].Keys)
     }
-    if ($added.Count) { & (Join-Path $PSScriptRoot '../validation/Test-Configuration.ps1') -ConfigurationRoot $root }
+    if ($added.Count) { Write-Host '##vso[task.setvariable variable=settingsAdded]true' }
 }
 
 git -C $root add --all
-if (-not (git -C $root status --porcelain)) {
-    Write-Host 'The settings are the same as in the repository, so there is no pull request.'
-    return
-}
+Write-Host "Wrote $($overviews.Count) file(s) in inventory/, and added settings to $($added.Count) other file(s)."
 
 $description = @(
-    "The settings of $($environments.Count) environment(s) and $($groups.Count) environment group(s), as they are in the tenant now."
+    "The settings of $($state.EnvironmentCount) environment(s) and $(@($state.Groups).Count) environment group(s), as they are in the tenant now."
     ''
     '`inventory/` is an overview. A change there does not reach the tenant.'
     if ($added.Count) {
@@ -527,10 +576,8 @@ $description = @(
     ''
     "Requested by $env:BUILD_REQUESTEDFOR with the export-settings pipeline."
 ) -join "`n"
-$pullRequest = @{
-    ConfigurationRoot = $root
-    Branch            = "export-settings/$env:BUILD_BUILDID"
-    Title             = 'Save the current settings of the tenant'
-    Description       = $description
-}
-& (Join-Path $PSScriptRoot 'New-PullRequest.ps1') @pullRequest
+[ordered]@{
+    Branch      = "export-settings/$env:BUILD_BUILDID"
+    Title       = 'Save the current settings of the tenant'
+    Description = $description
+} | ConvertTo-Json | Set-Content $PullRequestFile

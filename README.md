@@ -19,6 +19,7 @@ settings, its own Terraform state and a pinned product version.
 - Data policies for what those do not cover: HTTP, custom connectors, and rules for actions and endpoints
 - Exceptions for a connector, with an end date
 - Entra security groups, Dataverse security roles and application users
+- Solutions with agents, flows and apps, from DEV to production
 
 ## One standard, one small file for each business line
 
@@ -39,6 +40,14 @@ put in the file.
 The `new-environments` pipeline has a form that writes this file for you, with DEV, TEST, ACC and PROD (DTAP, in Dutch OTAP)
 or only some of them. `new-developer-environment` has a shorter form, for a developer environment for one person.
 [Create and change environments](docs/runbooks/environments.md) explains both forms.
+
+## Move solutions from DEV to production
+
+The `new-solution` pipeline gives each solution an export and a deploy pipeline of its own. The export gets the solution from DEV,
+unpacks it and opens a pull request, where `pr-validate` builds it and runs the solution checker. After the merge, the deploy pipeline
+brings it to TEST, and then to ACC and PROD with an approval before each. It checks that flows are on and agents are published, and can test
+the agents first, in an environment of their own.
+[Export and deploy solutions](docs/runbooks/solutions.md) explains the steps.
 
 ## See and change all settings
 
@@ -68,7 +77,7 @@ production environments in all cases.
 | [`examples/contoso/`](examples/contoso) | Complete example of a client's settings, to copy parts from |
 | [`configuration/schemas/`](configuration/schemas) | JSON schemas for the YAML files |
 | [`terraform/`](terraform) | Turns the YAML files into Power Platform and Entra resources, with offline tests |
-| [`scripts/`](scripts) | Configuration check, business lines, new environments, settings export, plan check and the script that runs Terraform |
+| [`scripts/`](scripts) | Configuration check, business lines, new environments, settings export, plan check and the scripts that run Terraform and move solutions |
 | [`templates/`](templates) | Azure Pipelines stages that the client's pipelines call |
 | [`tests/`](tests) | Pester tests for the scripts, pipelines and links |
 | [`docs/`](docs) | Architecture, limitations, decisions and setup |
@@ -106,5 +115,5 @@ To check a client's files, add `-ConfigurationRoot <path to the client's reposit
 * [What changed from the PowerShell version](docs/from-powershell.md)
 * Decision: [Terraform provider instead of a custom module](docs/adr/0001-terraform-provider.md)
 * Runbooks: [Set up a client](docs/runbooks/bootstrap.md) · [Business lines](docs/runbooks/business-lines.md) ·
-  [Create and change environments](docs/runbooks/environments.md) ·
+  [Create and change environments](docs/runbooks/environments.md) · [Export and deploy solutions](docs/runbooks/solutions.md) ·
   [Read and change settings](docs/runbooks/settings.md) · [Where Terraform keeps its state](docs/runbooks/state.md)

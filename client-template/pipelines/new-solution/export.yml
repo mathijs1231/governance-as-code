@@ -1,0 +1,21 @@
+# Started by hand. Gets SolutionName from the DEV environment in solutions/SolutionName/solution.yaml and opens a pull request with
+# it. While that one is open, the next export adds a commit to it.
+trigger: none
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - group: OtapVariableGroup # with serviceConnection
+
+stages:
+  - template: templates/stages/export-solutions.yml@product
+    parameters:
+      solution: SolutionName
+      # Not ${{ }}, because that is filled in before Azure DevOps reads the variable group.
+      azureServiceConnection: $(serviceConnection)

@@ -205,7 +205,7 @@ through Microsoft's API, in a step of its own after Terraform:
       CopilotTranscripts:
         BlockTranscriptRecordingForCopilotStudio: true
       BlockUnmanagedCustomization:
-        IsLockdownOfUnmanagedCustomizationEnabled: true
+        IsLockdownOfUnmanagedCustomizationEnabled: false # true also stops the deploy pipelines from publishing agents
       Sharing (AuthoringBot):
         CanShareWithSecurityGroups: excludeSharingToSecurityGroups
 ```
@@ -220,6 +220,7 @@ The names are the ones that the API uses. Microsoft has no complete list of them
 | Preview and experimental AI models | `AIBuilder` | `PaiPreviewScenarioEnabled` |
 | Power Apps component framework | `CanvasAppsCodeComponents` | `IsCustomControlsInCanvasAppsEnabled` |
 | Unmanaged customizations | `BlockUnmanagedCustomization` | `IsLockdownOfUnmanagedCustomizationEnabled` |
+| Agent access channels | `CopilotChannelPublishSettings` | `AllowAgentPublishToTeams` and one for each other channel. Name them all |
 | Sharing agents, Editor permissions | `Sharing (AuthoringBot)` | `CanShareWithSecurityGroups` |
 | Sharing agents, Viewer permissions | `Sharing (UsersBot)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |
 | Sharing cloud flows | `Sharing (Flow)` | `CanShareWithSecurityGroups`, `MaximumShareLimit` |

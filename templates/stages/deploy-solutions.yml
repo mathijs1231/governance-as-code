@@ -1,0 +1,148 @@
+# Deploys the solutions of the Build stage to EVAL, TEST, ACC and PROD, one after the other. EVAL is only for the tests of the
+# agents. EVAL and TEST run straight away, because the pull request was already approved. For ACC and PROD the approval is a
+# check on the Azure DevOps environment of the stage. Without that check they run straight away too.
+#
+# A stage only runs when the stages before it succeeded, or have no solution to deploy. The conditions check that by
+# name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
+# TEST, ACC and PROD use the service connections in the variable group of the solution. All solutions share EVAL, so that one
+# uses the service connection of the other pipelines. docs/runbooks/solutions.md explains both.
+# Runs wait for each other, because an environment accepts one import at a time.
+parameters:
+  - name: evalServiceConnection
+    type: string
+  - name: serviceConnection # for TEST and ACC
+    type: string
+  - name: prodServiceConnection
+    type: string
+  - name: accApprovalEnvironment
+    type: string
+  - name: prodApprovalEnvironment
+    type: string
+  - name: agentTestClientId
+    type: string
+    default: ''
+
+stages:
+  - stage: Eval
+    displayName: 🧪 EVAL
+    dependsOn: Build
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.eval'], 'true')
+      )
+    lockBehavior: sequential
+    jobs:
+      - job: Eval
+        displayName: 🧪 Deploy to EVAL and test the agents
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        ${{ if ne(parameters.agentTestClientId, '') }}:
+          variables:
+            - group: agent-tests # with the secret agentTestRefreshToken, which only this stage and the next one get
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - template: ../steps/deploy-solutions.yml
+            parameters:
+              stage: eval
+              azureServiceConnection: ${{ parameters.evalServiceConnection }}
+              agentTestClientId: ${{ parameters.agentTestClientId }}
+
+  - stage: Test
+    displayName: 🧪 TEST
+    dependsOn: [Build, Eval]
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.test'], 'true'),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.eval'], 'true'),
+          in(dependencies.Eval.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    lockBehavior: sequential
+    jobs:
+      - job: Test
+        displayName: 🧪 Deploy to TEST and test the agents
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        ${{ if ne(parameters.agentTestClientId, '') }}:
+          variables:
+            - group: agent-tests
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - template: ../steps/deploy-solutions.yml
+            parameters:
+              stage: test
+              azureServiceConnection: ${{ parameters.serviceConnection }}
+              agentTestClientId: ${{ parameters.agentTestClientId }}
+
+  - stage: Acc
+    displayName: 🚀 ACC
+    dependsOn: [Build, Eval, Test]
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.acc'], 'true'),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.eval'], 'true'),
+          in(dependencies.Eval.result, 'Succeeded', 'SucceededWithIssues')
+        ),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.test'], 'true'),
+          in(dependencies.Test.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    lockBehavior: sequential
+    jobs:
+      - deployment: Acc
+        displayName: 🚀 Deploy to ACC
+        environment: ${{ parameters.accApprovalEnvironment }}
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: ../steps/deploy-solutions.yml
+                  parameters:
+                    stage: acc
+                    azureServiceConnection: ${{ parameters.serviceConnection }}
+
+  - stage: Prod
+    displayName: 🚀 PROD
+    dependsOn: [Build, Eval, Test, Acc]
+    condition: >-
+      and(
+        in(dependencies.Build.result, 'Succeeded', 'SucceededWithIssues'),
+        eq(dependencies.Build.outputs['Build.solutions.prod'], 'true'),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.eval'], 'true'),
+          in(dependencies.Eval.result, 'Succeeded', 'SucceededWithIssues')
+        ),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.test'], 'true'),
+          in(dependencies.Test.result, 'Succeeded', 'SucceededWithIssues')
+        ),
+        or(
+          ne(dependencies.Build.outputs['Build.solutions.acc'], 'true'),
+          in(dependencies.Acc.result, 'Succeeded', 'SucceededWithIssues')
+        )
+      )
+    lockBehavior: sequential
+    jobs:
+      - deployment: Prod
+        displayName: 🚀 Deploy to PROD
+        environment: ${{ parameters.prodApprovalEnvironment }}
+        timeoutInMinutes: 0 # as long as Azure DevOps allows
+        pool:
+          vmImage: ubuntu-24.04
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: ../steps/deploy-solutions.yml
+                  parameters:
+                    stage: prod
+                    azureServiceConnection: ${{ parameters.prodServiceConnection }}

@@ -25,6 +25,6 @@ groups:
     # Rules that Terraform does not support, with the names that Microsoft's API uses. See docs/runbooks/settings.md.
     otherRules:
       BlockUnmanagedCustomization:
-        IsLockdownOfUnmanagedCustomizationEnabled: true
+        IsLockdownOfUnmanagedCustomizationEnabled: false # true also stops the deploy pipelines from publishing agents
       Sharing (AuthoringBot):
         CanShareWithSecurityGroups: excludeSharingToSecurityGroups

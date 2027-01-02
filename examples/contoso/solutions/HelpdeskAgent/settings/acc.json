@@ -1,0 +1,20 @@
+{
+  "EnvironmentVariables": [
+    {
+      "SchemaName": "con_ApiUrl",
+      "Value": "https://helpdesk-acc.contoso.com"
+    },
+    {
+      "SchemaName": "con_Mode",
+      "Value": "",
+      "DefaultValue": "test"
+    }
+  ],
+  "ConnectionReferences": [
+    {
+      "LogicalName": "con_sharepoint_1",
+      "ConnectionId": "1a1b2c3d4e5f60718293a4b5c6d7e8f1",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline"
+    }
+  ]
+}

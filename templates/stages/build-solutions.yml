@@ -1,0 +1,24 @@
+# Packs a solution from the client's repository as a managed solution. Has no access to the tenant.
+parameters:
+  - name: solution # unique name
+    type: string
+  - name: lastStage
+    type: string
+    values: [eval, test, acc, prod]
+
+stages:
+  - stage: Build
+    displayName: 🔨 Build
+    jobs:
+      - job: Build
+        displayName: 🔨 Pack the solution
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - template: ../steps/build-solutions.yml
+            parameters:
+              solution: ${{ parameters.solution }}
+              lastStage: ${{ parameters.lastStage }}
+          - publish: $(Agent.TempDirectory)/solutions
+            artifact: solutions
+            displayName: 📤 Publish the packages

@@ -1,0 +1,5 @@
+<environmentvariabledefinition schemaname="con_Mode">
+<defaultvalue>test</defaultvalue>
+  <displayname default="con_Mode"><label description="con_Mode" languagecode="1033" /></displayname>
+  <introducedversion>1.0.0.0</introducedversion><iscustomizable>1</iscustomizable><isrequired>0</isrequired><secretstore>0</secretstore><type>100000000</type>
+</environmentvariabledefinition>

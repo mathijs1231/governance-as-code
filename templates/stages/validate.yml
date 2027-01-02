@@ -1,20 +1,56 @@
-# Checks the client's configuration files. Has no access to the tenant.
+# Checks the client's configuration files, with a step for each kind of file. Has no access to the tenant.
 stages:
   - stage: Validate
+    displayName: 🔎 Validate
     jobs:
       - job: Validate
+        displayName: 🔎 Check the settings
         pool:
           vmImage: ubuntu-24.04
         steps:
           - checkout: self
+            displayName: 📥 Get the settings of this repository
             path: s/client
+            fetchDepth: 2 # to see what a pull request changes
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
+            displayName: 📦 Install powershell-yaml
           - task: PowerShell@2
-            displayName: Check configuration
+            displayName: 🔎 Check the format of all files
             inputs:
               pwsh: true
               filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
-              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Part Files
+          # These also run after a problem in an earlier step, so that one run shows all problems. They need the files that the
+          # business lines stand for. The first check sets this variable when it could make them.
+          - task: PowerShell@2
+            displayName: 🔎 Check the environments, groups and access
+            condition: and(succeededOrFailed(), eq(variables.settingsAreCombined, 'true'))
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Part Environments
+          - task: PowerShell@2
+            displayName: 🔎 Check the connector and data policies
+            condition: and(succeededOrFailed(), eq(variables.settingsAreCombined, 'true'))
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Part Policies
+          - task: PowerShell@2
+            displayName: 🔎 Check the solutions
+            condition: and(succeededOrFailed(), eq(variables.settingsAreCombined, 'true'))
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/validation/Test-Configuration.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Part Solutions
+          # Lets the stage in check-solutions.yml be skipped when there is nothing to build.
+          - pwsh: |
+              $changed = git diff --name-only 'HEAD^1' HEAD -- solutions
+              Write-Host "##vso[task.setvariable variable=changed;isOutput=true]$("$([bool]$changed)".ToLowerInvariant())"
+            name: solutions
+            displayName: 🔎 Look for changed solutions
+            condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+            workingDirectory: $(Pipeline.Workspace)/s/client

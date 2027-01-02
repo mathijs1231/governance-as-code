@@ -1,0 +1,68 @@
+# Runs one test set of an agent with the evaluation of Copilot Studio, or lists its test sets. Changes nothing in the agent.
+parameters:
+  - name: environment
+    type: string
+  - name: agent
+    type: string
+  - name: testSet
+    type: string
+  - name: published
+    type: boolean
+  - name: connectionId
+    type: string
+  - name: azureServiceConnection
+    type: string
+  - name: agentTestClientId
+    type: string
+
+stages:
+  - stage: TestAgent
+    displayName: 🧪 Test the agent
+    jobs:
+      - job: TestAgent
+        displayName: 🧪 Run the test set
+        ${{ if ne(parameters.agentTestClientId, '') }}:
+          variables:
+            - group: agent-tests # with the secret agentTestRefreshToken
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            displayName: 📥 Get the settings of this repository
+            path: s/client
+          - checkout: product
+            displayName: 📥 Get the shared code
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: 📦 Install powershell-yaml
+          - task: AzureCLI@2
+            displayName: 🔎 Find the agent and its test sets
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: |
+                $request = @{
+                    Action            = 'Find'
+                    ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                    EnvironmentName   = $env:REQUEST_ENVIRONMENT.Trim()
+                    AgentName         = $env:REQUEST_AGENT.Trim()
+                    Published         = $env:REQUEST_PUBLISHED -eq 'true'
+                }
+                if ($env:REQUEST_TESTSET -ne 'only list them') { $request.TestSetName = $env:REQUEST_TESTSET.Trim() }
+                if ($env:REQUEST_CONNECTION -ne 'nobody') { $request.ConnectionId = $env:REQUEST_CONNECTION.Trim() }
+                & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1' @request
+            # What people type goes through variables, never into the script itself. Without the dollar
+            # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
+            env:
+              REQUEST_ENVIRONMENT: ${{ replace(parameters.environment, '$', '') }}
+              REQUEST_AGENT: ${{ replace(parameters.agent, '$', '') }}
+              REQUEST_TESTSET: ${{ replace(parameters.testSet, '$', '') }}
+              REQUEST_PUBLISHED: ${{ parameters.published }}
+              REQUEST_CONNECTION: ${{ replace(parameters.connectionId, '$', '') }}
+              AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
+              AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)
+          - template: ../steps/run-agent-tests.yml
+            parameters:
+              azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              agentTestClientId: ${{ parameters.agentTestClientId }}

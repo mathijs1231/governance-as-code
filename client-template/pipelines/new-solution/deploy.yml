@@ -1,0 +1,45 @@
+# Runs after a merge to main that changes SolutionName: check, build, EVAL, TEST, and then ACC and PROD with an approval for each.
+# The environments are in solutions/SolutionName/solution.yaml. Can also be started by hand. With eval as the last stage it only
+# tests the agents.
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - solutions/SolutionName/*
+
+parameters:
+  - name: lastStage
+    displayName: Deploy up to and including
+    type: string
+    values: [eval, test, acc, prod]
+    default: prod
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: /variables.yml
+  - group: OtapVariableGroup # with serviceConnection and prodServiceConnection
+
+stages:
+  - template: templates/stages/validate.yml@product
+  - template: templates/stages/build-solutions.yml@product
+    parameters:
+      solution: SolutionName
+      lastStage: ${{ parameters.lastStage }}
+  - template: templates/stages/deploy-solutions.yml@product
+    parameters:
+      evalServiceConnection: ${{ variables.azureServiceConnection }}
+      # Not ${{ }}, because that is filled in before Azure DevOps reads the variable group.
+      serviceConnection: $(serviceConnection)
+      prodServiceConnection: $(prodServiceConnection)
+      accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
+      prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}
+      agentTestClientId: ${{ variables.agentTestClientId }}

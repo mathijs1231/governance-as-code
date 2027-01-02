@@ -1,41 +1,44 @@
 #Requires -Version 7.6
 <#
 .SYNOPSIS
-    Plans or applies a client's configuration from Azure Pipelines.
+    Prepares Terraform, or plans or applies a client's configuration, from Azure Pipelines.
 .DESCRIPTION
     Runs inside an AzureCLI@2 task with addSpnToEnvironment, which supplies the identity of the service
     connection. That identity signs in to Power Platform and Microsoft Entra without a stored secret.
+    templates/steps/terraform.yml has a step for each command, and gets and saves the state in between.
 
-    Plan writes these files to PlanDirectory:
+    Init downloads the providers and connects Terraform to the place where the state is kept.
+    Plan writes these files to PlanDirectory, and sets the output variable hasChanges:
       tfplan    the saved plan, which is exactly what Apply carries out
       plan.md   the same plan as readable text, for the approver and as evidence
     Apply adds a folder evidence with:
       apply.log the output of Terraform
-.PARAMETER StateStore
-    Repository    keeps the state on the branch terraform-state of the client's repository, through Sync-TerraformState.ps1.
-    AzureStorage  keeps it in the storage account of the three parameters that start with State.
 .PARAMETER ConfigurationRoot
-    Folder that Expand-BusinessLine.ps1 made, with environments/, configuration/, policies/ and dlp/. Apply needs it in the
-    same place as Plan, because a saved plan refers to the files.
-.PARAMETER RepositoryRoot
-    Checkout of the client's repository, for the state. Not needed with AzureStorage.
+    Only for Plan. Folder that Expand-BusinessLine.ps1 made, with environments/, configuration/, policies/ and dlp/. Apply needs
+    it in the same place as Plan, because a saved plan refers to the files.
+.PARAMETER PlanDirectory
+    For Plan and Apply.
+.PARAMETER PlanJsonPath
+    Only for Plan. Gets the plan as JSON, for Test-TerraformPlan.ps1. Keep it out of PlanDirectory, because the JSON form can
+    show values that Terraform hides, and that folder is published.
+.PARAMETER StateStore
+    Only for Init.
+    Repository    keeps the state next to the code. Sync-TerraformState.ps1 moves it to and from the client's repository.
+    AzureStorage  keeps it in the storage account of the three parameters that start with State.
 .PARAMETER LockTimeoutSeconds
-    How long to wait while another run uses the state.
-.PARAMETER AllowDelete
-    Lets a plan through that deletes resources. Terraform still refuses to delete production environments.
+    How long to wait while another run uses the state in Azure Storage.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('Plan', 'Apply')] [string] $Command,
-    [Parameter(Mandatory)] [string] $ConfigurationRoot,
-    [string] $RepositoryRoot,
-    [Parameter(Mandatory)] [string] $PlanDirectory,
-    [Parameter(Mandatory)] [ValidateSet('Repository', 'AzureStorage')] [string] $StateStore,
+    [Parameter(Mandatory)] [ValidateSet('Init', 'Plan', 'Apply')] [string] $Command,
+    [string] $ConfigurationRoot,
+    [string] $PlanDirectory,
+    [string] $PlanJsonPath,
+    [ValidateSet('Repository', 'AzureStorage')] [string] $StateStore,
     [string] $StateStorageAccount,
     [string] $StateContainer,
     [string] $StateKey,
-    [int] $LockTimeoutSeconds = 300,
-    [switch] $AllowDelete
+    [int] $LockTimeoutSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +49,9 @@ foreach ($name in 'servicePrincipalId', 'tenantId', 'AZURESUBSCRIPTION_SERVICE_C
         throw "Environment variable $name is missing. Run this script from templates/steps/terraform.yml."
     }
 }
+$needed = switch ($Command) { 'Init' { 'StateStore' } 'Plan' { 'ConfigurationRoot', 'PlanDirectory', 'PlanJsonPath' } 'Apply' { 'PlanDirectory' } }
+foreach ($name in $needed) { if (-not $PSBoundParameters[$name]) { throw "$Command needs the parameter $name." } }
+
 # Power Platform provider
 $env:POWER_PLATFORM_USE_OIDC = 'true'
 $env:POWER_PLATFORM_CLIENT_ID = $env:servicePrincipalId
@@ -62,62 +68,39 @@ $env:TF_IN_AUTOMATION = 'true'
 $env:TF_INPUT = 'false'
 $env:TF_CLI_ARGS = '-no-color'
 
-$null = New-Item $PlanDirectory -ItemType Directory -Force
-$planFile = Join-Path (Resolve-Path $PlanDirectory) 'tfplan'
 $terraformRoot = Resolve-Path (Join-Path $PSScriptRoot '../../terraform')
 $terraform = "-chdir=$terraformRoot"
 $lockTimeout = "-lock-timeout=${LockTimeoutSeconds}s"
 
-if ($StateStore -eq 'AzureStorage') {
-    terraform $terraform init `
-        "-backend-config=storage_account_name=$StateStorageAccount" `
-        "-backend-config=container_name=$StateContainer" `
-        "-backend-config=key=$StateKey"
-} else {
-    # Terraform lets a file with this name replace the backend of versions.tf. The local backend reads and writes
-    # terraform.tfstate next to the code, and Sync-TerraformState.ps1 moves that file to and from the branch.
-    'terraform {', '  backend "local" {}', '}' | Set-Content (Join-Path $terraformRoot 'backend_override.tf')
-    terraform $terraform init
-    $sync = Join-Path $PSScriptRoot 'Sync-TerraformState.ps1'
-    $state = @{
-        RepositoryRoot = $RepositoryRoot
-        StatePath      = Join-Path $terraformRoot 'terraform.tfstate'
-        TimeoutSeconds = $LockTimeoutSeconds
-    }
-    & $sync -Action ($Command -eq 'Apply' ? 'Lock' : 'Get') @state
-}
-
-if ($Command -eq 'Apply') {
-    $evidence = New-Item (Join-Path $PlanDirectory 'evidence') -ItemType Directory -Force
-    try {
-        terraform $terraform apply $lockTimeout $planFile 2>&1 | Tee-Object (Join-Path $evidence 'apply.log')
-    } finally {
-        # Also after an error, because Terraform may have created part of the plan.
-        if ($StateStore -eq 'Repository') {
-            try {
-                & $sync -Action Save @state
-            } catch {
-                Copy-Item $state.StatePath $evidence -ErrorAction SilentlyContinue
-                throw "$_ It is in the artifact evidence instead. See `"Repair the state`" in docs/runbooks/state.md before you run this again."
-            }
-        }
+if ($Command -eq 'Init') {
+    if ($StateStore -eq 'AzureStorage') {
+        terraform $terraform init `
+            "-backend-config=storage_account_name=$StateStorageAccount" `
+            "-backend-config=container_name=$StateContainer" `
+            "-backend-config=key=$StateKey"
+    } else {
+        # Terraform lets a file with this name replace the backend of versions.tf. The local backend reads and writes
+        # terraform.tfstate next to the code, and Sync-TerraformState.ps1 moves that file to and from the branch.
+        'terraform {', '  backend "local" {}', '}' | Set-Content (Join-Path $terraformRoot 'backend_override.tf')
+        terraform $terraform init
     }
     return
 }
 
-terraform $terraform plan $lockTimeout "-out=$planFile" "-var=configuration_root=$(Resolve-Path $ConfigurationRoot)"
+$null = New-Item $PlanDirectory -ItemType Directory -Force
+$planFile = Join-Path (Resolve-Path $PlanDirectory) 'tfplan'
 
-# The JSON form can show values that Terraform hides, so it stays out of the published folder.
-$json = New-TemporaryFile
-try {
-    terraform $terraform show -json $planFile | Set-Content $json
-    $hasChanges = (Get-Content $json -Raw | ConvertFrom-Json -Depth 100).applyable
-    $text = terraform $terraform show $planFile
-    $summary = Join-Path $PlanDirectory 'plan.md'
-    @('```text') + $text + @('```') | Set-Content $summary
-    Write-Host "##vso[task.uploadsummary]$(Resolve-Path $summary)"
-    & (Join-Path $PSScriptRoot 'Test-TerraformPlan.ps1') -PlanJsonPath $json -AllowDelete:$AllowDelete
-} finally {
-    Remove-Item $json
+if ($Command -eq 'Apply') {
+    $evidence = New-Item (Join-Path $PlanDirectory 'evidence') -ItemType Directory -Force
+    terraform $terraform apply $lockTimeout $planFile 2>&1 | Tee-Object (Join-Path $evidence 'apply.log')
+    return
 }
+
+terraform $terraform plan $lockTimeout "-out=$planFile" "-var=configuration_root=$(Resolve-Path $ConfigurationRoot)"
+terraform $terraform show -json $planFile | Set-Content $PlanJsonPath
+$hasChanges = (Get-Content $PlanJsonPath -Raw | ConvertFrom-Json -Depth 100).applyable
+$text = terraform $terraform show $planFile
+$summary = Join-Path $PlanDirectory 'plan.md'
+@('```text') + $text + @('```') | Set-Content $summary
+Write-Host "##vso[task.uploadsummary]$(Resolve-Path $summary)"
 Write-Host "##vso[task.setvariable variable=hasChanges;isOutput=true]$("$hasChanges".ToLowerInvariant())"

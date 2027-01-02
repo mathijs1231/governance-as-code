@@ -21,7 +21,8 @@ people can read the repository who should not see that.
 ## The branch
 
 `platform-provision` creates the branch the first time it applies something. It holds `terraform.tfstate`, and
-`locked-by.txt` while a run changes the tenant. Other runs wait up to five minutes for the lock and then stop.
+`locked-by.txt` while a run changes the tenant. Other runs wait up to five minutes for the lock and then stop. The run saves the
+state and removes the lock in a step of its own, also when applying the plan failed halfway.
 
 - Never merge the branch, and never delete it.
 - Keep the repository private, and do not copy this branch to another repository.

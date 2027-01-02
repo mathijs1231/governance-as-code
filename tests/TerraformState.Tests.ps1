@@ -42,6 +42,7 @@ resource "terraform_data" "bad" {
         $job.FullName
     }
 
+    # Runs the same steps as templates/steps/terraform.yml, each of them as a separate call.
     function Invoke-Job {
         param([string] $Command, [string] $PlanDirectory = (Join-Path $TestDrive "$([guid]::NewGuid())"), [string] $Names)
 
@@ -51,8 +52,23 @@ resource "terraform_data" "bad" {
         Remove-Item $configuration -Recurse -Force
         Move-Item (Join-Path $job 'client') $configuration
         if ($Names) { Set-Content (Join-Path $configuration 'names.txt') $Names }
-        $arguments = @{ Command = $Command; ConfigurationRoot = $configuration; RepositoryRoot = $configuration; PlanDirectory = $PlanDirectory; StateStore = 'Repository'; LockTimeoutSeconds = 0 }
-        $output = & (Join-Path $job 'product/scripts/pipeline/Invoke-Terraform.ps1') @arguments *>&1 | Out-String
+        $plan = Join-Path $job 'plan.json'
+        $state = @{ RepositoryRoot = $configuration; StatePath = Join-Path $job 'product/terraform/terraform.tfstate'; TimeoutSeconds = 0 }
+        $steps = @(
+            @{ Script = 'Invoke-Terraform'; With = @{ Command = 'Init'; StateStore = 'Repository' } }
+            @{ Script = 'Sync-TerraformState'; With = @{ Action = $Command -eq 'Apply' ? 'Lock' : 'Get' } + $state }
+            @{ Script = 'Invoke-Terraform'; With = @{ Command = $Command; ConfigurationRoot = $configuration; PlanDirectory = $PlanDirectory; PlanJsonPath = $plan; LockTimeoutSeconds = 0 } }
+            if ($Command -eq 'Plan') { @{ Script = 'Test-TerraformPlan'; With = @{ PlanJsonPath = $plan } } }
+            else { @{ Script = 'Sync-TerraformState'; With = @{ Action = 'Save'; EvidenceDirectory = Join-Path $PlanDirectory 'evidence' } + $state; AfterError = $true } }
+        )
+        $output = ''
+        $problem = $null
+        $problems = foreach ($step in $steps) {
+            if ($problem -and -not ($step.AfterError -and $output -match 'variable=stateIsLocked\]true')) { continue }
+            $with = $step.With
+            try { $output += & (Join-Path $job "product/scripts/pipeline/$($step.Script).ps1") @with *>&1 | Out-String } catch { ($problem = "$_") }
+        }
+        if ($problems) { throw ($problems -join "`n") }
         [pscustomobject]@{ PlanDirectory = $PlanDirectory; Output = $output }
     }
 

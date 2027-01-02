@@ -2,7 +2,6 @@
 BeforeAll {
     Import-Module powershell-yaml
     $script:root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $script:export = Join-Path $root 'scripts/pipeline/Export-Settings.ps1'
     $script:variables = @{
         SYSTEM_ACCESSTOKEN = 'token'; SYSTEM_COLLECTIONURI = 'https://dev.azure.com/contoso/'; SYSTEM_TEAMPROJECTID = 'project'
         BUILD_REPOSITORY_ID = 'repository'; BUILD_SOURCEBRANCH = 'refs/heads/main'; BUILD_BUILDID = '7'; BUILD_REQUESTEDFOR = 'Jane Doe'
@@ -26,6 +25,21 @@ BeforeAll {
         if (-not $tenant.Contains($path)) { throw "Unexpected request: $Uri" }
         # The same conversion as for a real response.
         ConvertTo-Json $tenant[$path] -Depth 20 | ConvertFrom-Json
+    }
+
+    # Runs the same steps as templates/stages/export-settings.yml, each of them as a separate call.
+    function Invoke-Export {
+        param([switch] $AddToFiles)
+
+        $export = Join-Path $root 'scripts/pipeline/Export-Settings.ps1'
+        $for = @{ ConfigurationRoot = $client; WorkDirectory = Join-Path $TestDrive "$([guid]::NewGuid())" }
+        $file = "$($for.WorkDirectory)/pull-request.json"
+        & $export -Action Groups @for 6>$null
+        & $export -Action Environments @for 6>$null
+        git -C $client status --porcelain | Should -BeNullOrEmpty -Because 'everything is read before the first file changes'
+        $log = & $export -Action Write @for -PullRequestFile $file -AddToFiles:$AddToFiles 6>&1
+        if ("$log" -match 'variable=settingsAdded\]true') { & (Join-Path $root 'scripts/validation/Test-Configuration.ps1') -ConfigurationRoot $client 6>$null }
+        & (Join-Path $root 'scripts/pipeline/New-PullRequest.ps1') -ConfigurationRoot $client -PullRequestFile $file 6>$null 2>$null
     }
 
     function Get-Exported {
@@ -160,7 +174,7 @@ Describe 'Export-Settings.ps1' {
 
     It 'opens a pull request with an overview and leaves main and the other files alone' {
         $main = git -C $remote rev-parse main
-        & $export -ConfigurationRoot $client 6>$null 2>$null
+        Invoke-Export
         git -C $remote rev-parse main | Should -Be $main
         git -C $remote diff --name-only main export-settings/7 | Should -Be @(
             'inventory/environment-groups/agents-prod.yaml', 'inventory/environment-groups/made-by-hand.yaml'
@@ -173,7 +187,7 @@ Describe 'Export-Settings.ps1' {
     }
 
     It 'separates what the files can contain from the rest' {
-        & $export -ConfigurationRoot $client 6>$null 2>$null
+        Invoke-Export
         $overview = Get-Exported 'inventory/environments/prod.yaml'
         $overview['file'] | Should -Be 'environments/prod.yaml'
         $overview['environmentGroup'] | Should -Be 'agents-prod'
@@ -199,7 +213,7 @@ Describe 'Export-Settings.ps1' {
         $file = Join-Path $client 'environments/dev.yaml'
         (Get-Content $file -Raw).Replace("  auditretentionperiodv2: 90`n", "  auditretentionperiodv2: 90 # required by audit`n`n# The rest`n") | Set-Content $file -NoNewline
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Comments'
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
 
         $text = Get-ExportedText 'environments/dev.yaml'
         $text | Should -Match "auditretentionperiodv2: 90 # required by audit\n  isreadauditenabled: true\n"
@@ -222,7 +236,7 @@ Describe 'Export-Settings.ps1' {
         $file = Join-Path $client 'configuration/environment-groups.yaml'
         (Get-Content $file -Raw).TrimEnd() + "`n      Sharing (UsersBot):`n        MaximumShareLimit: 5 # agreed with HR`n`n# The end`n" | Set-Content $file -NoNewline
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet --all -m 'Rules'
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
 
         $before = (Get-Content (Join-Path $root 'examples/contoso/configuration/environment-groups.yaml') -Raw).TrimEnd()
         $text = Get-ExportedText 'configuration/environment-groups.yaml'
@@ -234,7 +248,7 @@ Describe 'Export-Settings.ps1' {
         $groups[2]['generativeAi']['bingSearch'] | Should -BeTrue
         $groups[2]['backupRetentionDays'] | Should -Be 28
         $groups[2]['otherRules'].Keys | Sort-Object | Should -Be 'BlockUnmanagedCustomization', 'CopilotEnablePrompts', 'Knowledge', 'Sharing (AuthoringBot)', 'Sharing (UsersBot)'
-        $groups[2]['otherRules']['BlockUnmanagedCustomization']['IsLockdownOfUnmanagedCustomizationEnabled'] | Should -BeTrue
+        $groups[2]['otherRules']['BlockUnmanagedCustomization']['IsLockdownOfUnmanagedCustomizationEnabled'] | Should -BeFalse -Because 'the file wins from the tenant'
         $groups[2]['otherRules']['CopilotEnablePrompts']['AiPromptsEnabled'] | Should -BeOfType [bool]
         $groups[2]['otherRules']['Knowledge']['Sites'][0]['Access'] | Should -Be 'Allow'
         $groups[2]['otherRules']['Sharing (UsersBot)']['MaximumShareLimit'] | Should -Be 5 -Because 'the file wins from the tenant'
@@ -249,7 +263,7 @@ Describe 'Export-Settings.ps1' {
         $null = New-Item (Join-Path $client 'policies/compliance/rules.yaml') -Force -Value 'rules: [{ id: GAC011, severity: warning, reason: Used by the tests }]'
         git -C $client add --all
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'No connector policy'
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         $groups = (Get-Exported 'configuration/environment-groups.yaml')['groups']
         $groups.Count | Should -Be 3
         $groups[1]['otherRules'].Count | Should -Be 3
@@ -273,7 +287,7 @@ Describe 'Export-Settings.ps1' {
         )
         git -C $client rm --quiet policies/advanced-connector-policies/agents-prod.yaml
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -m 'No connector policy'
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
 
         $policy = Get-Exported 'policies/advanced-connector-policies/agents-prod.yaml'
         $policy['environmentGroup'] | Should -Be 'agents-prod'
@@ -297,7 +311,7 @@ Describe 'Export-Settings.ps1' {
     }
 
     It 'keeps the connector policy that is already in the files' {
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         git -C $remote diff --name-only main export-settings/7 | Should -Not -Contain 'policies/advanced-connector-policies/agents-prod.yaml'
     }
 
@@ -307,7 +321,7 @@ Describe 'Export-Settings.ps1' {
         Set-Content $file $text -NoNewline
         git -C $client -c user.name=test -c user.email=test@contoso.com commit --quiet -am 'Group'
         git -C $client push --quiet origin main 2>$null
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         $added = git -C $remote diff main export-settings/7 -- environments/prod.yaml | Where-Object { $_ -match '^\+[^+]' }
         $added | Should -Not -BeNullOrEmpty
         $added | Should -Not -Match 'updateCadence|maxuploadfilesize'
@@ -318,7 +332,7 @@ Describe 'Export-Settings.ps1' {
         $bap = 'https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform'
         $tenant["$bap/environmentGroups"].value[0].displayName = 'GaC FINANCE'
         $tenant["$bap/scopes/admin/environments"].value[1].properties.linkedEnvironmentMetadata.domainName = 'contoso-finance-prod'
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         (Get-Exported 'inventory/environments/finance-prod.yaml')['file'] | Should -Be 'business-lines/finance.yaml'
         (Get-Exported 'inventory/environments/finance-prod.yaml')['environmentGroup'] | Should -Be 'finance'
         (Get-Exported 'inventory/environment-groups/finance.yaml')['key'] | Should -Be 'finance'
@@ -327,14 +341,14 @@ Describe 'Export-Settings.ps1' {
     }
 
     It 'never writes keys, IDs of rows or dates' {
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         git -C $remote grep -E 'not for the files|modifiedon|versionnumber|organizationid|Bearer|token for' export-settings/7 -- inventory environments | Should -BeNullOrEmpty
     }
 
     It 'opens no second pull request when nothing changed' {
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         $env:BUILD_BUILDID = '8'
-        try { & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null } finally { $env:BUILD_BUILDID = '7' }
+        try { Invoke-Export -AddToFiles } finally { $env:BUILD_BUILDID = '7' }
         Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
         git -C $remote branch --list 'export-settings/8' | Should -BeNullOrEmpty
     }
@@ -344,7 +358,7 @@ Describe 'Export-Settings.ps1' {
             'https://contoso-agents-dev.crm4.dynamics.com/api/data/v9.2/organizations'
             'https://api.powerplatform.com/governance/environmentGroups/10000000-0000-0000-0000-000000000001/ruleSets'
         )
-        & $export -ConfigurationRoot $client -AddToFiles 6>$null 2>$null
+        Invoke-Export -AddToFiles
         (Get-Exported 'inventory/environments/dev.yaml')['notRead'] | Should -Be 'settings in Dataverse (HTTP 403)'
         (Get-Exported 'inventory/environments/prod.yaml')['notRead'] | Should -BeNullOrEmpty
         (Get-Exported 'environments/dev.yaml')['organizationSettings'].Count | Should -Be 3
@@ -357,7 +371,7 @@ Describe 'Export-Settings.ps1' {
 
     It 'changes nothing when the tenant cannot be read at all' {
         $script:refused = @('https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments')
-        { & $export -ConfigurationRoot $client -AddToFiles 6>$null } | Should -Throw 'Forbidden'
+        { Invoke-Export -AddToFiles } | Should -Throw 'Forbidden'
         git -C $client status --porcelain | Should -BeNullOrEmpty
     }
 }

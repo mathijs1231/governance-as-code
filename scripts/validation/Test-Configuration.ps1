@@ -11,6 +11,14 @@
     docs/compliance-rules.md describes the rules, such as GAC001. Nothing is sent to a tenant.
 .PARAMETER ConfigurationRoot
     Folder of the client's repository. Defaults to the client template.
+.PARAMETER Part
+    Only reports the problems and warnings of one part, so that each part can have its own step in a pipeline. Every part needs
+    the other files too, so the check itself stays the same. Without this parameter, the script reports everything.
+      Files         the business lines and the format of every file. Sets the variable settingsAreCombined when the other parts
+                    can run.
+      Environments  environments, environment groups, security groups and access
+      Policies      connector policies, exceptions and data policies
+      Solutions     solutions and their settings
 .PARAMETER AsOf
     Date used to decide whether something has expired. Defaults to today (UTC), like the Terraform code.
 .EXAMPLE
@@ -19,16 +27,27 @@
 [CmdletBinding()]
 param(
     [string] $ConfigurationRoot = (Join-Path $PSScriptRoot '../../client-template'),
+    [ValidateSet('Files', 'Environments', 'Policies', 'Solutions')] [string[]] $Part = @('Files', 'Environments', 'Policies', 'Solutions'),
     [datetime] $AsOf = [datetime]::UtcNow.Date
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../configuration/Connector.ps1')
 . (Join-Path $PSScriptRoot '../configuration/OtherSetting.ps1')
-$root = (Resolve-Path $ConfigurationRoot).Path
+. (Join-Path $PSScriptRoot '../configuration/TestSet.ps1')
+$repository = (Resolve-Path $ConfigurationRoot).Path
 $schemas = (Resolve-Path (Join-Path $PSScriptRoot '../../configuration/schemas')).Path
-$problems = [System.Collections.Generic.List[string]]::new()
-$warnings = [System.Collections.Generic.List[string]]::new()
+# Everything below adds to these two lists. Enter-Part replaces them, and remembers the lists of the parts to report.
+$problems = $warnings = $null
+$reported = [System.Collections.Generic.List[object]]::new()
+
+function Enter-Part {
+    param([string] $Name)
+
+    $script:problems = [System.Collections.Generic.List[string]]::new()
+    $script:warnings = [System.Collections.Generic.List[string]]::new()
+    if ($Name -in $Part) { $reported.Add(@{ Problems = $problems; Warnings = $warnings }) }
+}
 
 $makerRoles = 'Environment Maker', 'System Customizer', 'Bot Author'
 # https://learn.microsoft.com/power-platform/admin/managed-environment-overview
@@ -48,23 +67,25 @@ function Test-Schema {
     $valid
 }
 
-# Reads the YAML files that match a path and returns the valid ones by file name without .yaml.
+# Reads the YAML and JSON files that match a path and returns the valid ones by file name without extension, or by folder
+# name for solution.yaml.
 # Sets $script:unreadable when a file is left out, because later checks could then draw wrong conclusions.
 function Read-Configuration {
-    param([string] $Path, [string] $Schema)
+    param([string] $Path, [string] $Schema, [string] $Folder = $root)
 
     $result = [ordered]@{}
-    foreach ($file in Get-ChildItem (Join-Path $root $Path) -File -ErrorAction Ignore) {
+    foreach ($file in Get-ChildItem (Join-Path $Folder $Path) -File -ErrorAction Ignore) {
         if ($file.Name -eq '_tenant.yaml' -and $Schema -ne 'tenant.schema.json') { continue }
-        $name = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+        $name = [System.IO.Path]::GetRelativePath($Folder, $file.FullName).Replace('\', '/')
         try {
             $data = Get-Content $file -Raw | ConvertFrom-Yaml -Ordered
         } catch {
-            $problems.Add("${name}: not valid YAML. $($_.Exception.InnerException?.Message ?? $_.Exception.Message)")
+            $problems.Add("${name}: not valid $($file.Extension -eq '.json' ? 'JSON' : 'YAML'). $($_.Exception.InnerException?.Message ?? $_.Exception.Message)")
             $script:unreadable = $true
             continue
         }
-        if (Test-Schema $data $Schema $name) { $result[$file.BaseName] = $data } else { $script:unreadable = $true }
+        $key = $Schema -eq 'solution.schema.json' ? $file.Directory.Name : $file.BaseName
+        if (Test-Schema $data $Schema $name) { $result[$key] = $data } else { $script:unreadable = $true }
     }
     $result
 }
@@ -83,9 +104,10 @@ function Add-DuplicateProblem {
 }
 
 # --- Business lines --------------------------------------------------------------------------------------------------
+Enter-Part 'Files'
 $combined = Join-Path ([System.IO.Path]::GetTempPath()) "settings-$([guid]::NewGuid())"
 try {
-    $businessLines = & (Join-Path $PSScriptRoot '../configuration/Expand-BusinessLine.ps1') -ConfigurationRoot $root -Destination $combined -PassThru 6>$null
+    $businessLines = & (Join-Path $PSScriptRoot '../configuration/Expand-BusinessLine.ps1') -ConfigurationRoot $repository -Destination $combined -PassThru 6>$null
 } catch {
     Remove-Item $combined -Recurse -Force -ErrorAction Ignore
     # Without these files, the other checks would report problems that are not there.
@@ -94,6 +116,7 @@ try {
     throw "Configuration check failed with $($lineProblems.Count) problem(s) in the business lines or their standard. The other files are checked after that."
 }
 $root = (Resolve-Path $combined).Path
+if ($env:TF_BUILD) { Write-Host '##vso[task.setvariable variable=settingsAreCombined]true' }
 
 # --- Read everything -------------------------------------------------------------------------------------------------
 $unreadable = $false
@@ -118,6 +141,8 @@ try {
 } finally {
     Remove-Item $combined -Recurse -Force -ErrorAction Ignore
 }
+# Solutions are not in the combined settings, because Terraform does not use them.
+$solutions = Read-Configuration 'solutions/*/solution.yaml' 'solution.schema.json' $repository
 
 if (-not $hasTenant) { $problems.Add('environments/_tenant.yaml: file is missing.') }
 foreach ($name in $sandboxes.Keys) {
@@ -146,6 +171,7 @@ function Add-RuleFinding {
 }
 
 # --- Groups ----------------------------------------------------------------------------------------------------------
+Enter-Part 'Environments'
 Add-DuplicateProblem $environmentGroups.key "configuration/environment-groups: key '{0}' is used more than once."
 Add-DuplicateProblem $securityGroups.key "configuration/security/groups: key '{0}' is used more than once."
 $groupProfiles = @{}
@@ -298,6 +324,7 @@ Add-DuplicateProblem $applicationUsers.name "${file}: name '{0}' is used more th
 Add-DuplicateProblem $applicationUsers.applicationId "${file}: applicationId '{0}' is used more than once."
 
 # --- Connector policies ----------------------------------------------------------------------------------------------
+Enter-Part 'Policies'
 function Test-PolicyScope {
     param([System.Collections.IDictionary] $Policy, [string] $Environment)
 
@@ -383,6 +410,69 @@ if (-not $unreadable) {
     }
 }
 
+# --- Solutions -------------------------------------------------------------------------------------------------------
+Enter-Part 'Solutions'
+$stageOf = @{ dev = 'dev', 'sandbox'; eval = 'test' }
+$evalSolutions = @(Get-EvalSolution $repository)
+$evaluated = @{}
+foreach ($name in $solutions.Keys) { $evaluated[$name] = $solutions[$name].environments.eval ?? $solutions[$name].environments.test }
+foreach ($name in $solutions.Keys) {
+    $file = "solutions/$name/solution.yaml"
+    $manifest = Join-Path $repository "solutions/$name/src/Other/Solution.xml"
+    if (-not (Test-Path $manifest)) { $warnings.Add("${file}: there is no solution in src/ yet. Run its export pipeline.") }
+    else {
+        $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
+        if ($uniqueName -cne $name) { $problems.Add("${file}: the folder must have the unique name of the solution, '$uniqueName'.") }
+    }
+    $evaluate = $name -in $evalSolutions
+    if ($evaluate -and $environments.Contains('eval') -and -not $solutions[$name].environments.eval) {
+        $problems.Add("${file}: add 'eval: eval' to its environments. A solution with an agent goes through EVAL first, and so does a solution that it needs.")
+    }
+    foreach ($dependency in $solutions[$name].dependsOn | Where-Object { $_ -and $_ -cnotin $solutions.Keys }) {
+        $problems.Add("${file}: dependsOn '$dependency' has no folder in solutions/.")
+    }
+    foreach ($test in $solutions[$name].agentTests | Where-Object { $_ }) {
+        if (-not (Test-Path (Join-Path $repository "solutions/$name/src/bots/$($test.agent)"))) { $problems.Add("${file}: agentTests has agent '$($test.agent)', which is not in src/bots/.") }
+        if (-not $evaluated[$name]) { $problems.Add("${file}: agentTests needs an eval or test environment, because the tests run there.") }
+    }
+    # Copilot Studio shows the severity of content safety as 0 to 7, but saves it as a part of 1. From 1 on, every answer passes.
+    foreach ($set in Get-TestSet (Join-Path $repository "solutions/$name/src")) {
+        $data = "$($set.Components[0].Folder)/data"
+        if (-not (Test-Path $data)) { continue }
+        foreach ($grader in (Get-Content $data -Raw | ConvertFrom-Yaml).graders | Where-Object { $_.kind -eq 'ContentSafetyGrader' -and $_.threshold -ge 1 }) {
+            $problems.Add("solutions/$name/src/botcomponents/$($set.Components[0].Id)/data: threshold $($grader.threshold) for $($grader.category) lets every answer pass. Divide the severity by 7, such as 0.143 for 1.")
+        }
+    }
+    foreach ($test in $solutions[$name].sharedTests | Where-Object { $_ }) {
+        $count = @(Get-TestSet (Join-Path $repository "solutions/$name/src") | Where-Object Name -EQ $test.testSet).Count
+        if ($count -ne 1) { $problems.Add("${file}: src/ has $count test sets with the name '$($test.testSet)', instead of one.") }
+        # Without EVAL or TEST, an agent would go to production without the test.
+        foreach ($other in $solutions.Keys | Where-Object { -not $evaluated[$_] -and ($solutions[$_].environments.acc -or $solutions[$_].environments.prod) }) {
+            Get-ChildItem (Join-Path $repository "solutions/$other/src/bots") -Directory -ErrorAction Ignore | Where-Object Name -NotIn $test.exclude | ForEach-Object {
+                $problems.Add("solutions/$other/solution.yaml: $($_.Name) needs an eval or test environment, because every agent has to pass '$($test.testSet)'.")
+            }
+        }
+    }
+    foreach ($stage in $solutions[$name].environments.Keys) {
+        $target = $solutions[$name].environments[$stage]
+        if (-not $environments.Contains($target)) { $problems.Add("${file}: environment '$target' is not in environments/ or business-lines/."); continue }
+        if ($environments[$target].stage -notin ($stageOf[$stage] ?? $stage)) {
+            $problems.Add("${file}: '$target' cannot be the $stage environment, because its stage is $($environments[$target].stage).")
+        }
+        if ($stage -eq 'eval' -and $target -eq $solutions[$name].environments.test) { $problems.Add("${file}: '$target' is also the test environment. Use a separate one for eval, or leave eval out.") }
+        if ($stage -eq 'dev' -or ($stage -eq 'eval' -and -not $evaluate)) { continue }
+        $settingsFile = "solutions/$name/settings/$target.json"
+        if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export pipeline of the solution to add it."); continue }
+        $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json' $repository)[$target]
+        foreach ($variable in $settings.EnvironmentVariables | Where-Object { $_ -and -not $_.Value -and -not $_.DefaultValue }) {
+            $warnings.Add("${settingsFile}: environment variable $($variable.SchemaName) has no value.")
+        }
+        foreach ($reference in $settings.ConnectionReferences | Where-Object { $_ -and -not $_.ConnectionId }) {
+            $warnings.Add("${settingsFile}: connection reference $($reference.LogicalName) has no ConnectionId.")
+        }
+    }
+}
+
 # --- Result ----------------------------------------------------------------------------------------------------------
 # A file that a business line stands for is not in the repository, so say where to change it.
 function Add-Source {
@@ -397,13 +487,15 @@ function Add-Source {
     $Message
 }
 
-foreach ($setting in $tenantSettings.manualSettings) {
+foreach ($setting in $tenantSettings.manualSettings | Where-Object { 'Environments' -in $Part }) {
     Write-Host "  - Check by hand: $($setting.description) ($($setting.portal), $($setting.owner))"
 }
+$warnings = @($reported | ForEach-Object { $_.Warnings })
+$problems = @($reported | ForEach-Object { $_.Problems })
 $warnings | ForEach-Object { Write-Host "  ! $(Add-Source $_)" }
 $problems | ForEach-Object { Write-Host "  x $(Add-Source $_)" }
 if ($problems.Count) { throw "Configuration check failed with $($problems.Count) problem(s)." }
-$counted = "$($environments.Count) environment(s), $($policies.Count) data policy file(s), $($warnings.Count) warning(s)"
+$counted = "$($environments.Count) environment(s), $($policies.Count) data policy file(s), $($solutions.Count) solution(s), $($warnings.Count) warning(s)"
 $lineCount = @($businessLines.Files.Values | Select-Object -Unique).Count
 if ($lineCount) { $counted = "$lineCount business line(s), $counted" }
 Write-Host "Configuration check passed: $counted."

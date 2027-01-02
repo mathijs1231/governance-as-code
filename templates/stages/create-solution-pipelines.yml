@@ -1,0 +1,30 @@
+# Creates what the files in pipelines/solutions/ need in Azure DevOps and is not there yet. Has no access to the tenant.
+parameters:
+  - name: folder
+    type: string
+
+stages:
+  - stage: Create
+    displayName: 🧱 Create
+    jobs:
+      - job: Create
+        displayName: 🧱 Create what is missing for the solutions
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            displayName: 📥 Get the settings of this repository
+            path: s/client
+          - checkout: product
+            displayName: 📥 Get the shared code
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: 📦 Install powershell-yaml
+          - task: PowerShell@2
+            displayName: 🧱 Create the variable groups and pipelines
+            inputs:
+              pwsh: true
+              filePath: $(Pipeline.Workspace)/s/product/scripts/pipeline/New-SolutionPipeline.ps1
+              arguments: -ConfigurationRoot $(Pipeline.Workspace)/s/client -Folder '${{ parameters.folder }}'
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)

@@ -28,18 +28,22 @@ parameters:
 
 stages:
   - stage: Request
+    displayName: 📝 Request
     jobs:
       - job: Request
+        displayName: 📝 Write the settings of the environments
         pool:
           vmImage: ubuntu-24.04
         steps:
           - checkout: self
+            displayName: 📥 Get the settings of this repository
             path: s/client
             persistCredentials: true
           - checkout: product
+            displayName: 📥 Get the shared code
             path: s/product
           - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
-            displayName: Install powershell-yaml
+            displayName: 📦 Install powershell-yaml
           - pwsh: |
               $request = @{
                   ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
@@ -48,9 +52,10 @@ stages:
                   Owner             = $env:REQUEST_OWNER
                   Stage             = 'DEV', 'TEST', 'ACC', 'PROD', 'DEVELOPER' | Where-Object { (Get-Item "env:REQUEST_$_").Value -eq 'true' }
                   SharedGroup       = $env:REQUEST_SHAREDGROUP
+                  PullRequestFile   = '$(Agent.TempDirectory)/pull-request.json'
               }
               & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-EnvironmentRequest.ps1' @request
-            displayName: Open pull request
+            displayName: 📝 Write the settings
             # What people type goes through variables, never into the script itself. Without the dollar
             # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
             env:
@@ -63,4 +68,4 @@ stages:
               REQUEST_PROD: ${{ parameters.prod }}
               REQUEST_DEVELOPER: ${{ parameters.developer }}
               REQUEST_SHAREDGROUP: ${{ replace(parameters.sharedGroup, '$', '') }}
-              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          - template: ../steps/open-pull-request.yml

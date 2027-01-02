@@ -1,0 +1,86 @@
+# Runs scripts/pipeline/Deploy-Solution.ps1 for one stage, and in EVAL and TEST also the tests of the agents. Uses the files of
+# the Build stage, not the repository.
+parameters:
+  - name: stage
+    type: string
+    values: [eval, test, acc, prod]
+  - name: azureServiceConnection
+    type: string
+  - name: agentTestClientId
+    type: string
+    default: ''
+
+steps:
+  - download: current
+    artifact: solutions
+    displayName: 📥 Get the packages
+  - checkout: product
+    displayName: 📥 Get the shared code
+    path: s/product
+  - template: power-platform-cli.yml
+  - task: AzureCLI@2
+    displayName: 🔎 Check what ${{ upper(parameters.stage) }} has now
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
+      arguments: -Action Check -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - task: AzureCLI@2
+    displayName: 🚀 Import the solutions in ${{ upper(parameters.stage) }}
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
+      arguments: -Action Import -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - task: AzureCLI@2
+    displayName: 📢 Publish the agents
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
+      arguments: -Action Publish -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  # Also when an agent could not be published, so that one run shows everything that does not work.
+  - task: AzureCLI@2
+    displayName: ✅ Check the flows and connections
+    condition: and(succeededOrFailed(), eq(variables.solutionsImported, 'true'))
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      addSpnToEnvironment: true
+      scriptType: pscore
+      scriptLocation: scriptPath
+      scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Deploy-Solution.ps1
+      arguments: -Action Verify -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+  - ${{ if in(parameters.stage, 'eval', 'test') }}:
+      - task: AzureCLI@2
+        displayName: 🔎 Find the test sets of the agents
+        inputs:
+          azureSubscription: ${{ parameters.azureServiceConnection }}
+          scriptType: pscore
+          scriptLocation: scriptPath
+          scriptPath: $(Pipeline.Workspace)/s/product/scripts/pipeline/Test-Agent.ps1
+          arguments: -Action Find -PackageDirectory $(Pipeline.Workspace)/solutions -Stage ${{ parameters.stage }}
+        env:
+          AGENT_TEST_CLIENT_ID: ${{ parameters.agentTestClientId }}
+          AGENT_TEST_REFRESH_TOKEN: $(agentTestRefreshToken)
+      - template: run-agent-tests.yml
+        parameters:
+          azureServiceConnection: ${{ parameters.azureServiceConnection }}
+          agentTestClientId: ${{ parameters.agentTestClientId }}

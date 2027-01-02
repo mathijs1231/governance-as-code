@@ -12,7 +12,7 @@ function Get-Header {
 }
 
 function Invoke-Api {
-    param([string] $Uri, [string] $Resource, [string] $Method = 'Get', $Body)
+    param([string] $Uri, [string] $Resource, [string] $Method = 'Get', $Body, [int] $MaxAttempts = 4)
 
     $request = @{ Uri = $Uri; Method = $Method; Headers = Get-Header $Resource }
     if ($Body) {
@@ -23,7 +23,7 @@ function Invoke-Api {
         try { return Invoke-RestMethod @request } catch {
             # Trying again only helps when the service is busy or cannot be reached, not when it refuses.
             $status = [int]$_.Exception.Response.StatusCode
-            if ($attempt -eq 4 -or $status -in 400..428 -or $status -in 430..499) { throw }
+            if ($attempt -ge $MaxAttempts -or $status -in 400..428 -or $status -in 430..499) { throw }
             Start-Sleep -Seconds (5 * $attempt)
         }
     }

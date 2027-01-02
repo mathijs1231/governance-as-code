@@ -1,10 +1,18 @@
 # Names used by the pipelines. All values are examples. docs/runbooks/bootstrap.md in the product
 # repository explains how to create each of them.
 variables:
-  # Azure Resource Manager service connection that uses workload identity federation
+  # Azure Resource Manager service connection that uses workload identity federation. The export and deploy pipelines of the
+  # solutions use the ones in their variable group, except in EVAL.
   azureServiceConnection: governance-as-code
   # Azure DevOps environment with the approval check
   approvalEnvironment: governance-as-code
+  # The same for ACC and PROD in the deploy pipelines. TEST has no approval. Give a stage its own Azure DevOps environment
+  # when other people approve it. Create that environment, with its approval, before you put its name here.
+  accApprovalEnvironment: governance-as-code
+  prodApprovalEnvironment: governance-as-code
+  # Client ID of the app registration with which the test account signs in. Only needed to test agents, see "Test the agents" in
+  # docs/runbooks/solutions.md. When it is filled in, there must also be a variable group agent-tests.
+  agentTestClientId: ''
   # Where Terraform keeps its state. Repository: on the branch terraform-state of this repository.
   # AzureStorage: in the storage account below. docs/runbooks/state.md compares them.
   stateStore: Repository

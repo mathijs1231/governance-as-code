@@ -31,6 +31,21 @@ simulated providers or without a sign-in:
   different form than the files, which would show up as a change in every plan. Check this for each part when you add it.
 - **Teams for Entra groups.** The provider has no resource for them, so the code writes the Dataverse row that
   [Microsoft documents](https://learn.microsoft.com/power-apps/developer/data-platform/aad-group-team).
+- **Exporting and deploying solutions.** The Power Platform CLI has unpacked and packed a small made-up solution with an
+  agent, a flow and settings. The sign-in, the export, the solution checker and the import worked in a trial. An agent
+  could not be published right after its first import there, and could after the second one. The pipeline now tries again, but
+  that has not run yet. Neither has opening a pull request with an export, or adding the next export to it.
+  Start with a solution that you can miss, and compare the first pull request with what is in DEV.
+- **Names of service connections in a variable group.** Microsoft [does this
+  too](https://learn.microsoft.com/entra/identity-platform/deploy-web-app-authentication-pipeline#add-a-variable-group), but no
+  export or deployment has run with it yet. Creating that group and the pipelines of a solution has not run either.
+- **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
+  Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`, also in an [environment of its
+  own](runbooks/solutions.md#test-in-an-environment-of-its-own). After a deployment, the test there got only errors from the published
+  version of the agent. It now uses the draft, and that got real answers. Copying a [shared test
+  set](runbooks/solutions.md#give-every-agent-the-same-test-set) into another agent has not run yet: the Power Platform CLI packs it,
+  and Microsoft does not describe adding one this way. Microsoft does not describe either how a file holds the severity of content
+  safety. That comes from a trial, where 0 stayed 0, and both 1 and 2 became 7.
 
 ## Known risks
 
@@ -40,7 +55,9 @@ simulated providers or without a sign-in:
   [still in preview](https://learn.microsoft.com/en-us/power-platform/admin/programmability-tutorial-rbac-role-assignment).
 - **Pull requests use that identity too.** The plan runs with files from the pull request's branch, including the pipeline
   file. Only let people create branches in a client's repository if you would trust them with the tenant.
-- **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies straight away.
+- **Approval is a setting in Azure DevOps.** Without the approval check on the environment, a merge applies or deploys
+  straight away. Solutions always go to TEST without an approval.
+- **An export publishes the work of everyone** in the DEV environment, also changes that a maker had not published yet.
 - **A run that is cut off while it applies** can create something that the state on the branch `terraform-state` misses. The
   lock then stops later runs until somebody [repairs the state](runbooks/state.md#repair-the-state). Azure Storage does not
   have this problem.
@@ -64,6 +81,8 @@ simulated providers or without a sign-in:
   the admin center.
 - **Removing an advanced connector policy.** Microsoft keeps the last policy active on the environments of the group. Remove
   it from each environment in the admin center.
+- **Solutions with canvas apps** have not been tried. Microsoft recommends a newer source format for them, which these
+  pipelines do not use yet.
 - **Roles have to exist.** Copilot Studio adds roles such as Bot Author when it is first used in an environment. Assigning
   one before that fails.
 - **Copilot Studio features that only a data policy covers,** such as event triggers and Application Insights. The blueprint of the

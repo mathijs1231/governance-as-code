@@ -1,0 +1,28 @@
+# Runs every month. Renews the sign-in of the account that tests agents, because it stops working after 90 days. Tests nothing,
+# so it costs no Copilot Credits. You only need it when you test agents.
+trigger: none
+
+schedules:
+  - cron: "0 6 1 * *" # UTC
+    displayName: Monthly renewal
+    branches:
+      include:
+        - main
+    always: true
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+variables:
+  - template: ../variables.yml
+
+stages:
+  - template: templates/stages/renew-agent-sign-in.yml@product
+    parameters:
+      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      agentTestClientId: ${{ variables.agentTestClientId }}

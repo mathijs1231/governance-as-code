@@ -1,0 +1,40 @@
+# Writes the files for a new solution and opens a pull request in the client's repository. Has no access to the tenant.
+parameters:
+  - name: solution
+    type: string
+  - name: businessLine
+    type: string
+
+stages:
+  - stage: Request
+    displayName: 📝 Request
+    jobs:
+      - job: Request
+        displayName: 📝 Write the files for the solution
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            displayName: 📥 Get the settings of this repository
+            path: s/client
+            persistCredentials: true
+          - checkout: product
+            displayName: 📥 Get the shared code
+            path: s/product
+          - pwsh: Install-Module powershell-yaml -RequiredVersion 0.4.12 -Scope CurrentUser -Force
+            displayName: 📦 Install powershell-yaml
+          - pwsh: |
+              $request = @{
+                  ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
+                  Solution          = $env:REQUEST_SOLUTION.Trim()
+                  BusinessLine      = $env:REQUEST_BUSINESS_LINE.Trim()
+                  PullRequestFile   = '$(Agent.TempDirectory)/pull-request.json'
+              }
+              & '$(Pipeline.Workspace)/s/product/scripts/pipeline/Invoke-SolutionRequest.ps1' @request
+            displayName: 📝 Write the files
+            # What people type goes through variables, never into the script itself. Without the dollar
+            # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
+            env:
+              REQUEST_SOLUTION: ${{ replace(parameters.solution, '$', '') }}
+              REQUEST_BUSINESS_LINE: ${{ replace(parameters.businessLine, '$', '') }}
+          - template: ../steps/open-pull-request.yml
