@@ -413,6 +413,7 @@ if (-not $unreadable) {
 # --- Solutions -------------------------------------------------------------------------------------------------------
 Enter-Part 'Solutions'
 $stageOf = @{ dev = 'dev', 'sandbox'; eval = 'test' }
+$evalSolutions = @(Get-EvalSolution $repository)
 $evaluated = @{}
 foreach ($name in $solutions.Keys) { $evaluated[$name] = $solutions[$name].environments.eval ?? $solutions[$name].environments.test }
 foreach ($name in $solutions.Keys) {
@@ -423,7 +424,10 @@ foreach ($name in $solutions.Keys) {
         $uniqueName = ([xml](Get-Content $manifest -Raw)).ImportExportXml.SolutionManifest.UniqueName
         if ($uniqueName -cne $name) { $problems.Add("${file}: the folder must have the unique name of the solution, '$uniqueName'.") }
     }
-    if ($environments.Contains('eval') -and -not $solutions[$name].environments.eval) { $problems.Add("${file}: add 'eval: eval' to its environments. Every solution goes through EVAL first.") }
+    $evaluate = $name -in $evalSolutions
+    if ($evaluate -and $environments.Contains('eval') -and -not $solutions[$name].environments.eval) {
+        $problems.Add("${file}: add 'eval: eval' to its environments. A solution with an agent goes through EVAL first, and so does a solution that it needs.")
+    }
     foreach ($dependency in $solutions[$name].dependsOn | Where-Object { $_ -and $_ -cnotin $solutions.Keys }) {
         $problems.Add("${file}: dependsOn '$dependency' has no folder in solutions/.")
     }
@@ -456,7 +460,7 @@ foreach ($name in $solutions.Keys) {
             $problems.Add("${file}: '$target' cannot be the $stage environment, because its stage is $($environments[$target].stage).")
         }
         if ($stage -eq 'eval' -and $target -eq $solutions[$name].environments.test) { $problems.Add("${file}: '$target' is also the test environment. Use a separate one for eval, or leave eval out.") }
-        if ($stage -eq 'dev') { continue }
+        if ($stage -eq 'dev' -or ($stage -eq 'eval' -and -not $evaluate)) { continue }
         $settingsFile = "solutions/$name/settings/$target.json"
         if (-not (Test-Path (Join-Path $repository $settingsFile))) { $warnings.Add("${settingsFile}: file is missing. Run the export pipeline of the solution to add it."); continue }
         $settings = (Read-Configuration $settingsFile 'solution-settings.schema.json' $repository)[$target]

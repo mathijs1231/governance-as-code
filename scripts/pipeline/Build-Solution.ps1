@@ -57,7 +57,11 @@ function Read-Definition {
     param([string[]] $Name)
 
     $definitions = @{}
-    foreach ($item in $Name) { $definitions[$item] = Get-Content "$root/solutions/$item/solution.yaml" -Raw | ConvertFrom-Yaml }
+    $evaluated = @(Get-EvalSolution $root)
+    foreach ($item in $Name) {
+        $definitions[$item] = Get-Content "$root/solutions/$item/solution.yaml" -Raw | ConvertFrom-Yaml
+        if ($item -notin $evaluated) { $definitions[$item].environments.Remove('eval') }
+    }
     $definitions
 }
 
@@ -183,7 +187,7 @@ if ($ready.Count -lt $used.Count) {
     Write-PipelineWarning "The run stops after $($ready[-1].ToUpperInvariant()), because later stages miss a value."
     Write-Host '##vso[task.complete result=SucceededWithIssues]'
 } elseif (-not $used) {
-    Write-PipelineWarning 'There is nothing to deploy. Check environments in solution.yaml.'
+    Write-PipelineWarning 'There is nothing to deploy. Check environments in solution.yaml. Only a solution with an agent goes to EVAL.'
     Write-Host '##vso[task.complete result=SucceededWithIssues]'
 }
 foreach ($stage in $allStages) { Write-Host "##vso[task.setvariable variable=$stage;isOutput=true]$("$($stage -in $ready)".ToLowerInvariant())" }

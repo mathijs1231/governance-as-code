@@ -280,6 +280,7 @@ Describe 'Solutions' {
 
             Save-Client $client
             Invoke-ExportStep $client LedgerAgent
+            "$client/solutions/LedgerAgent/settings/eval.json" | Should -Exist
             $settings = Get-Content "$client/solutions/LedgerAgent/settings/finance-prod.json" -Raw | ConvertFrom-Json
             $settings.EnvironmentVariables.SchemaName | Should -Be 'con_ApiUrl', 'con_Mode'
             $settings.EnvironmentVariables.Value | Should -Be '', ''
@@ -296,7 +297,6 @@ Describe 'Solutions' {
         It 'writes nothing when <Name>' -ForEach @(
             @{ Name = 'the name is a display name'; Change = @{ Solution = 'Ledger Agent' }; Expected = '*not a unique name*' }
             @{ Name = 'the OTAP line does not exist'; Change = @{ BusinessLine = "hr`nprod: prod" }; Expected = '*no hr*-dev to export from*There is: finance.' }
-            @{ Name = 'there is no EVAL'; Change = @{}; Expected = 'Every solution goes through EVAL first*' }
             @{ Name = 'the solution is already there'; Change = @{ Solution = 'Existing' }; Expected = '*already in solutions/*' }
         ) {
             $null = New-Item "$client/solutions/Existing" -ItemType Directory
@@ -326,6 +326,20 @@ Describe 'Solutions' {
             $files = git -C "$client.git" ls-tree -r --name-only export-solutions/HelpdeskAgent solutions/HelpdeskAgent/src
             $files | Should -Contain 'solutions/HelpdeskAgent/src/WebResources/out/con_trace.log'
             $files | Should -Not -BeLike '*botcomponents*'
+        }
+
+        It 'adds no settings for EVAL when the solution has no agent' {
+            $client = New-ClientRepository
+            Add-EvalEnvironment $client
+            'environments: { dev: dev, eval: eval, test: test }' | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            $global:exportedSource = Join-Path $TestDrive ([guid]::NewGuid())
+            Copy-Item $example $exportedSource -Recurse
+            Remove-Item "$exportedSource/bots", "$exportedSource/botcomponents" -Recurse
+            Save-Client $client
+            Invoke-ExportStep $client HelpdeskAgent
+            "$client/solutions/HelpdeskAgent/settings/test.json" | Should -Exist
+            "$client/solutions/HelpdeskAgent/settings/eval.json" | Should -Not -Exist
+            { & "$root/scripts/validation/Test-Configuration.ps1" -ConfigurationRoot $client 6>$null } | Should -Not -Throw
         }
 
         It 'opens no pull request when nothing changed' {
@@ -549,6 +563,21 @@ Describe 'Solutions' {
             Get-ChildItem $package -Filter *.zip -Name | Sort-Object | Should -Be "HelpdeskAgent.$LastStage.zip", 'HelpdeskAgent.zip'
             Get-Content "$package/HelpdeskAgent.$LastStage.zip.txt" | Where-Object { $_ -like 'mspva_*' } | Should -HaveCount 2
             Get-Content "$package/HelpdeskAgent.zip.txt" | Where-Object { $_ -like 'mspva_*' } | Should -BeNullOrEmpty
+        }
+
+        It 'sends only a solution with an agent to EVAL, and the solution that it needs' {
+            Add-EvalEnvironment $client
+            $targets = 'environments: { dev: dev, eval: eval, test: test }'
+            Copy-Item "$client/solutions/HelpdeskAgent/settings/test.json" "$client/solutions/HelpdeskAgent/settings/eval.json"
+            foreach ($name in 'Shared', 'Ledger') {
+                Add-Solution $client $name $targets
+                Remove-Item "$client/solutions/$name/src/bots" -Recurse
+            }
+            Remove-Item "$client/solutions/Ledger/settings/eval.json"
+            "$targets`ndependsOn: [Shared]" | Set-Content "$client/solutions/HelpdeskAgent/solution.yaml"
+            foreach ($name in 'HelpdeskAgent', 'Shared', 'Ledger') {
+                Invoke-Build @{ Solution = $name; LastStage = 'test' } | Should -BeLike "*variable=eval;isOutput=true]$("$($name -ne 'Ledger')".ToLowerInvariant())*variable=test;isOutput=true]true*"
+            }
         }
 
         It 'lets the agent that has the shared test set keep it' {

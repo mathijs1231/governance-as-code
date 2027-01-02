@@ -12,7 +12,7 @@
     Unique name of the solution.
 .PARAMETER BusinessLine
     Short name of the OTAP line, such as hr. Its environments hr-dev, hr-test, hr-acc and hr-prod are used, as far as they exist,
-    and the variable group otap-hr. Every solution also goes through the environment eval.
+    and the variable group otap-hr. The environment eval is added for the agents that the solution has now or gets later.
 .PARAMETER PullRequestFile
     Gets the branch, title and description for New-PullRequest.ps1.
 #>
@@ -39,7 +39,6 @@ if ("$BusinessLine-dev" -cnotin $environments.Keys) {
     $known = $environments.Keys | Where-Object { $_ -clike '*-dev' } | ForEach-Object { $_ -replace '-dev$' } | Sort-Object
     throw "There is no $BusinessLine-dev to export from. Run new-environments first and merge its pull request. There is: $($known -join ', ')."
 }
-if ('eval' -cnotin $environments.Keys) { throw "Every solution goes through EVAL first. Add environments/eval.yaml, see 'Test in an environment of its own' in docs/runbooks/solutions.md." }
 $variableGroup = "otap-$BusinessLine"
 $lines = foreach ($stage in 'dev', 'eval', 'test', 'acc', 'prod') {
     $name = $stage -eq 'eval' ? 'eval' : "$BusinessLine-$stage"
@@ -50,6 +49,7 @@ $null = New-Item "$root/solutions/$Solution", "$root/pipelines/solutions/$Soluti
 @(
     '# yaml-language-server: $schema=https://raw.githubusercontent.com/mathijs1231/governance-as-code/main/configuration/schemas/solution.schema.json'
     '# Where the solution comes from (dev) and where it goes. The names are the ones in environments/ and business-lines/.'
+    '# The pipelines skip eval while the solution has no agent.'
     'environments:'
     $lines
 ) | Set-Content "$root/solutions/$Solution/solution.yaml"

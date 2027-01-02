@@ -33,6 +33,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . (Join-Path $PSScriptRoot '../configuration/Environment.ps1')
+. (Join-Path $PSScriptRoot '../configuration/TestSet.ps1')
 $root = (Resolve-Path $ConfigurationRoot).Path
 if ($Solution -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
     throw "'$Solution' is not a unique name. It is in the Name column of the solution list, not the Display name."
@@ -76,7 +77,8 @@ pac solution unpack --zipfile "$work/$Solution.zip" --folder "$folder/src" --pac
 
 pac solution create-settings --solution-folder "$folder/src" --settings-file "$work/$Solution.json" | Write-Host
 $required = Get-Content "$work/$Solution.json" -Raw | ConvertFrom-Json
-foreach ($target in $targets.Keys | Where-Object { $_ -ne 'dev' } | ForEach-Object { $targets[$_] }) {
+$skipped = $Solution -in (Get-EvalSolution $root) ? @('dev') : @('dev', 'eval')
+foreach ($target in $targets.Keys | Where-Object { $_ -notin $skipped } | ForEach-Object { $targets[$_] }) {
     $file = "$folder/settings/$target.json"
     $current = (Test-Path $file) ? (Get-Content $file -Raw | ConvertFrom-Json) : $null
     [ordered]@{

@@ -1,5 +1,22 @@
-# Reads and copies test sets of agents in the source of a solution. Dot-source this file.
+# Reads and copies test sets of agents in the source of a solution, and finds the solutions with agents. Dot-source this file.
 # Copilot Studio keeps a test set and each of its test cases as a component of type 19. A test case refers to its test set.
+
+# Returns the names of the solutions that go through EVAL: the ones with an agent, and the ones that those need to be imported.
+function Get-EvalSolution {
+    param([string] $Root)
+
+    $found = [System.Collections.Generic.List[string]]::new()
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    Get-ChildItem "$Root/solutions/*/src/bots/*" -Directory -ErrorAction Ignore | ForEach-Object { $queue.Enqueue($_.Parent.Parent.Parent.Name) }
+    while ($queue.Count) {
+        $name = $queue.Dequeue()
+        if ($name -in $found) { continue }
+        $found.Add($name)
+        $file = "$Root/solutions/$name/solution.yaml"
+        if (Test-Path $file) { (Get-Content $file -Raw | ConvertFrom-Yaml).dependsOn | Where-Object { $_ } | ForEach-Object { $queue.Enqueue($_) } }
+    }
+    $found
+}
 
 # Returns the test sets in the src folder of a solution, with the folders of all their components.
 function Get-TestSet {

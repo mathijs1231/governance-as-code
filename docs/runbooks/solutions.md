@@ -40,7 +40,8 @@ makes that, and it can hold more than one solution. Then make the solution in DE
    | OTAP line | The short name from `new-environments`, such as `hr` |
 
    The solution gets the environments `hr-dev`, `hr-test`, `hr-acc` and `hr-prod`, as far as they exist, and the [variable
-   group](#a-service-connection-for-each-otap-line) `otap-hr`. It always goes through [EVAL](#test-in-an-environment-of-its-own) too.
+   group](#a-service-connection-for-each-otap-line) `otap-hr`. With an agent, it goes through
+   [EVAL](#test-in-an-environment-of-its-own) first. The pipelines look for agents in the solution, so there is nothing to choose.
 2. Merge the pull request. It has these files:
 
    | Path | Content |
@@ -267,14 +268,17 @@ account and choose **Rerun failed jobs**.
 
 ### Test in an environment of its own
 
-With an environment called `eval` in the repository, every solution goes there first, and `pr-validate` refuses a `solution.yaml`
-without it. That also goes for a solution without an agent: EVAL then only shows whether it can be imported and its flows work. The
-agents are tested there, and only go on to TEST when they pass. The tests then use their own connections and data, and nobody in TEST
-sees an agent that did not pass.
+With an environment called `eval` in the repository, every solution with an agent goes there first, and `pr-validate` refuses a
+`solution.yaml` without it. The agents only go on to TEST when they pass. The tests then use their own connections and data, and
+nobody in TEST sees an agent that did not pass.
+
+A solution without an agent skips EVAL and needs no settings for it. The pipelines look in `src/bots/`, so this changes by itself when
+an agent is added or removed. The exception is a solution that one with an agent names in `dependsOn`, because the agent cannot be
+imported without it. Deploy that one again after you add the `dependsOn`.
 
 1. **Add the environment** as `environments/eval.yaml`. Copy `environments/test.yaml`, keep `stage: test`, and change the name, the
    domain and the description. All agents can share this environment.
-2. **Add it to the `solution.yaml` of every solution that exists.** `new-solution` does that for new ones:
+2. **Add it to the `solution.yaml` of every solution with an agent.** `new-solution` does that for new ones:
 
    ```yaml
    environments:
@@ -286,8 +290,7 @@ sees an agent that did not pass.
    ```
 
 3. **Export the solution again.** It adds `settings/eval.json`. Fill in the environment variables and connections of the test
-   environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST, also
-   when the solution has no agent.
+   environment, so that a tool of the agent cannot change real data. A flow without a connection stops the run, like in TEST.
 4. **Give the test account access** to that environment and share the agents there, as in [Set up the test
    account](#set-up-the-test-account).
 
