@@ -259,7 +259,7 @@ Describe 'Solutions' {
         BeforeEach {
             $script:client = New-ClientRepository -WithoutSolution
             Copy-Item "$root/client-template/pipelines" $client -Recurse
-            $script:request = @{ ConfigurationRoot = $client; Solution = 'LedgerAgent'; PullRequestFile = Join-Path $TestDrive 'pull-request.json' }
+            $script:request = @{ ConfigurationRoot = $client; Solution = 'LedgerAgent'; VariableGroup = 'otap-finance'; PullRequestFile = Join-Path $TestDrive 'pull-request.json' }
         }
 
         It 'writes the environments and the pipelines of a solution, and the export then adds the rest' {
@@ -272,6 +272,9 @@ Describe 'Solutions' {
             $files | Should -Be 'pipelines/solutions/LedgerAgent/deploy.yml', 'pipelines/solutions/LedgerAgent/export.yml', 'solutions/LedgerAgent/solution.yaml'
             $deploy = Get-Content "$client/pipelines/solutions/LedgerAgent/deploy.yml" -Raw
             $deploy | Should -Not -BeLike '*SolutionName*'
+            foreach ($text in $deploy, (Get-Content "$client/pipelines/solutions/LedgerAgent/export.yml" -Raw)) {
+                @(($text | ConvertFrom-Yaml).variables.group) | Should -Contain 'otap-finance'
+            }
             ($deploy | ConvertFrom-Yaml).trigger.paths.include | Should -Be 'solutions/LedgerAgent/*'
             { & "$root/scripts/validation/Test-Configuration.ps1" -ConfigurationRoot $client 6>$null } | Should -Not -Throw
 
@@ -292,6 +295,7 @@ Describe 'Solutions' {
 
         It 'writes nothing when <Name>' -ForEach @(
             @{ Name = 'the name is a display name'; Change = @{ Solution = 'Ledger Agent' }; Expected = '*not a unique name*' }
+            @{ Name = 'the variable group is not a name'; Change = @{ VariableGroup = 'otap: hr' }; Expected = '*not a name for a variable group*' }
             @{ Name = 'an environment is not a name'; Change = @{ Environment = @{ dev = "dev`nprod: prod" } }; Expected = '*not the name of an environment for dev*' }
             @{ Name = 'the solution is already there'; Change = @{ Solution = 'Existing' }; Expected = '*already in solutions/*' }
         ) {
@@ -1200,9 +1204,9 @@ Describe 'Solutions' {
             $jobs | Where-Object { $_.Contains('deployment') -or $_.Contains('environment') } | Should -BeNullOrEmpty
         }
 
-        It 'uses the service connection for production only in PROD' {
+        It 'uses the service connection for production only in PROD, and the shared one only in EVAL' {
             foreach ($stage in $stages) {
-                $connection = $stage['stage'] -eq 'Prod' ? 'prodServiceConnection' : 'azureServiceConnection'
+                $connection = @{ Eval = 'evalServiceConnection'; Prod = 'prodServiceConnection' }[$stage['stage']] ?? 'serviceConnection'
                 $steps = $stage['jobs'][0]['steps'] ?? $stage['jobs'][0]['strategy']['runOnce']['deploy']['steps']
                 $steps[0]['parameters']['azureServiceConnection'] | Should -Be "`${{ parameters.$connection }}"
             }

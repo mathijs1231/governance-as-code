@@ -123,7 +123,7 @@ checks that by name, because Azure DevOps skips a stage, and does not fail it, w
 
 The pipelines use one Azure service connection with workload identity federation, so there is no stored secret for them. The same
 identity signs in to Power Platform and Microsoft Entra, imports the solutions, and signs in to Azure Storage if the state
-is kept there. PROD can have [another service connection](runbooks/solutions.md#a-separate-identity-for-prod) for solutions.
+is kept there. Solutions have [service connections of their own](runbooks/solutions.md#a-service-connection-for-each-otap-line).
 
 Testing agents is the exception, because Copilot Studio only lets a signed-in user do that. A client who wants those tests keeps
 [the sign-in of a test account](runbooks/solutions.md#test-the-agents) as a secret in Azure DevOps. Only the Eval and Test

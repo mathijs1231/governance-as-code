@@ -6,6 +6,9 @@ parameters:
   - name: solution
     displayName: Solution (its unique name, from the Name column in the list of solutions)
     type: string
+  - name: variableGroup
+    displayName: Variable group in the Library with its service connections (for example otap-hr)
+    type: string
   - name: dev
     displayName: DEV environment to export from (for example hr-dev)
     type: string
@@ -38,6 +41,7 @@ stages:
   - template: templates/stages/new-solution.yml@product
     parameters:
       solution: ${{ parameters.solution }}
+      variableGroup: ${{ parameters.variableGroup }}
       dev: ${{ parameters.dev }}
       eval: ${{ parameters.eval }}
       test: ${{ parameters.test }}

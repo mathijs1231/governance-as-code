@@ -11,10 +11,11 @@ resources:
       ref: refs/tags/v0.1.0
 
 variables:
-  - template: /variables.yml
+  - group: OtapVariableGroup # with serviceConnection
 
 stages:
   - template: templates/stages/export-solutions.yml@product
     parameters:
       solution: SolutionName
-      azureServiceConnection: ${{ variables.azureServiceConnection }}
+      # Not ${{ }}, because that is filled in before Azure DevOps reads the variable group.
+      azureServiceConnection: $(serviceConnection)

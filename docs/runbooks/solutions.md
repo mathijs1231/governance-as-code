@@ -32,13 +32,14 @@ client's repository:
 Do this once for each solution.
 
 1. Run the `new-solution` pipeline. Fill in the unique name of the solution, which is in the **Name** column in the list of solutions
-   and not the display name. Then fill in the environment for each stage, such as `hr-dev` and `hr-test`, or `none` to skip a stage.
+   and not the display name. Then fill in its [variable group](#a-service-connection-for-each-otap-line), such as `otap-hr`, and the
+   environment for each stage, such as `hr-dev` and `hr-test`, or `none` to skip a stage.
 2. Merge the pull request. It has these files:
 
    | Path | Content |
    |---|---|
    | `solutions/<name>/solution.yaml` | The environment for each stage |
-   | `pipelines/solutions/<name>/export.yml` and `deploy.yml` | The two pipelines, with the name of the solution filled in |
+   | `pipelines/solutions/<name>/export.yml` and `deploy.yml` | The two pipelines, with the names of the solution and the variable group filled in |
 
 3. [Create a pipeline](https://learn.microsoft.com/azure/devops/pipelines/create-first-pipeline) from each of the two YAML files. Choose
    **Existing Azure Pipelines YAML file**, and **Save** instead of **Run**. Or use the Azure CLI:
@@ -51,8 +52,8 @@ Do this once for each solution.
    }
    ```
 
-4. Run the export pipeline. Azure DevOps asks for permission to use the service connection the first time, and the same for the deploy
-   pipeline with the approval environment and `agent-tests`.
+4. Run the export pipeline. Azure DevOps asks for permission to use the variable group and the service connection the first time, and
+   the same for the deploy pipeline with the approval environment and `agent-tests`.
 
 The files in `pipelines/new-solution/` are the example that `new-solution` copies. Change them there for the next solutions, and in
 `pipelines/solutions/` for the ones that exist.
@@ -102,7 +103,7 @@ The pull request lists every environment variable and connection reference, with
   ID](https://learn.microsoft.com/power-platform/alm/conn-ref-env-variables-build-tools#get-the-connection-reference-information).
   Then [share the
   connection](https://learn.microsoft.com/power-apps/maker/data-platform/create-connection-reference#share-connections-with-another-user-so-flows-can-be-enabled)
-  with the app registration of the pipelines. When `ConnectionId` is empty, flows that use the connection stay off, and the
+  with the app registration of the service connection for that stage. When `ConnectionId` is empty, flows that use the connection stay off, and the
   run stops after that stage. You can also choose the connection in the environment and then rerun the failed job.
 
 `pr-validate` lists what is still empty.
@@ -359,22 +360,38 @@ new version with its own next release.
   test](https://learn.microsoft.com/microsoft-copilot-studio/analytics-agent-evaluation-results#dive-into-test-results) can read
   them, so sign in there as the test account.
 
-## A separate identity for PROD
+## A service connection for each OTAP line
 
-All stages use the same app registration, and so do the checks of a pull request. You can use another one for PROD, which only
-the deploy pipelines on `main` may use.
+The DEV, TEST, ACC and PROD environments of a team form an OTAP line. Each line has its own service connection, so the pipelines of one
+team do not sign in as another. Its name is in a variable group, which you fill in yourself under **Pipelines > Library**:
 
-1. Repeat [step 2 of Set up a client](bootstrap.md#2-create-the-service-connection) with the name `governance-as-code-prod`. Skip the
-   permissions for Microsoft Graph and the role for environment groups.
-2. Make the new app registration an application user with the role System Administrator in PROD, with
-   `configuration/security/app-users.yaml`, and share the connections in PROD with it.
-3. In the new service connection, allow only the deploy pipelines. Under **Approvals and checks**, add [Branch
-   control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control). Allow `refs/heads/main` and the
-   `ref` of the product in the pipeline file, such as `refs/tags/v0.1.0`, because the check looks at both repositories.
-4. Put its name in `prodServiceConnection` in `variables.yml`.
+| Variable | Content |
+|---|---|
+| `serviceConnection` | Name of the service connection for the export from DEV, and for TEST and ACC |
+| `prodServiceConnection` | The same for PROD. It can be another one, for an app registration that only deploys there |
 
-This does not take rights away from the first app registration. It stays an administrator of the whole tenant, because Terraform
-manages the PROD environment too.
+Solutions in the same line share the group. Do not make these variables secret, and keep the names as they are. EVAL, the check of a
+pull request and `test-agent` keep using `azureServiceConnection` in `variables.yml`, because all lines share them.
+
+1. Repeat [step 2 of Set up a client](bootstrap.md#2-create-the-service-connection) for the line, with a name such as `sc-hr`. Skip
+   the permissions for Microsoft Graph and the role for environment groups.
+2. Make the new app registration an application user with the role System Administrator in the environments of the line, with
+   `configuration/security/app-users.yaml`, and share the connections there with it.
+3. Create the variable group, such as `otap-hr`, with the two variables. You may use the same service connection for both.
+4. Allow only the pipelines of the line to use the service connection and the variable group, under **Security** and **Pipeline
+   permissions**. For PROD, also add [Branch
+   control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) under **Approvals and checks** of the
+   service connection. Allow `refs/heads/main` and the `ref` of the product in the pipeline file, such as `refs/tags/v0.1.0`, because
+   the check looks at both repositories.
+
+A change in the group applies from the next run. Whoever can edit the group decides which identity deploys, so give only a few people
+that right.
+
+**This separates who may use which service connection, not what the app registration itself can do.** An app that is registered with
+Power Platform, as in step 2 of Set up a client, [has the rights of a Power Platform
+administrator](https://learn.microsoft.com/power-platform/admin/powerplatform-api-create-service-principal#limitations-of-service-principals)
+in the whole tenant. The scripts need that now, to look up the URL of an environment. An app that is only an application user in its own
+environments has not been tried.
 
 ## What you still do by hand
 

@@ -4,10 +4,13 @@
 #
 # A stage only runs when the stages before it succeeded, or have no solution to deploy. The conditions check that by
 # name, because Azure DevOps skips a stage, and does not fail it, when nobody approves in time.
-# PROD can have a service connection of its own. docs/runbooks/solutions.md explains how to make one.
+# TEST, ACC and PROD use the service connections in the variable group of the solution. All solutions share EVAL, so that one
+# uses the service connection of the other pipelines. docs/runbooks/solutions.md explains both.
 # Runs wait for each other, because an environment accepts one import at a time.
 parameters:
-  - name: azureServiceConnection
+  - name: evalServiceConnection
+    type: string
+  - name: serviceConnection # for TEST and ACC
     type: string
   - name: prodServiceConnection
     type: string
@@ -42,7 +45,7 @@ stages:
           - template: ../steps/deploy-solutions.yml
             parameters:
               stage: eval
-              azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              azureServiceConnection: ${{ parameters.evalServiceConnection }}
               agentTestClientId: ${{ parameters.agentTestClientId }}
 
   - stage: Test
@@ -71,7 +74,7 @@ stages:
           - template: ../steps/deploy-solutions.yml
             parameters:
               stage: test
-              azureServiceConnection: ${{ parameters.azureServiceConnection }}
+              azureServiceConnection: ${{ parameters.serviceConnection }}
               agentTestClientId: ${{ parameters.agentTestClientId }}
 
   - stage: Acc
@@ -105,7 +108,7 @@ stages:
                 - template: ../steps/deploy-solutions.yml
                   parameters:
                     stage: acc
-                    azureServiceConnection: ${{ parameters.azureServiceConnection }}
+                    azureServiceConnection: ${{ parameters.serviceConnection }}
 
   - stage: Prod
     displayName: 🚀 PROD

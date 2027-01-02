@@ -2,6 +2,8 @@
 parameters:
   - name: solution
     type: string
+  - name: variableGroup
+    type: string
   - name: dev
     type: string
   - name: eval
@@ -35,6 +37,7 @@ stages:
               $request = @{
                   ConfigurationRoot = '$(Pipeline.Workspace)/s/client'
                   Solution          = $env:REQUEST_SOLUTION.Trim()
+                  VariableGroup     = $env:REQUEST_VARIABLE_GROUP.Trim()
                   Environment       = @{
                       dev = $env:REQUEST_DEV; eval = $env:REQUEST_EVAL; test = $env:REQUEST_TEST; acc = $env:REQUEST_ACC; prod = $env:REQUEST_PROD
                   }
@@ -46,6 +49,7 @@ stages:
             # signs, Azure Pipelines cannot replace $(...) in it with the value of a variable or secret.
             env:
               REQUEST_SOLUTION: ${{ replace(parameters.solution, '$', '') }}
+              REQUEST_VARIABLE_GROUP: ${{ replace(parameters.variableGroup, '$', '') }}
               REQUEST_DEV: ${{ replace(parameters.dev, '$', '') }}
               REQUEST_EVAL: ${{ replace(parameters.eval, '$', '') }}
               REQUEST_TEST: ${{ replace(parameters.test, '$', '') }}

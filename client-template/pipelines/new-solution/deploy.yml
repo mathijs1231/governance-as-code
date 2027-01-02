@@ -26,6 +26,7 @@ resources:
 
 variables:
   - template: /variables.yml
+  - group: OtapVariableGroup # with serviceConnection and prodServiceConnection
 
 stages:
   - template: templates/stages/validate.yml@product
@@ -35,8 +36,10 @@ stages:
       lastStage: ${{ parameters.lastStage }}
   - template: templates/stages/deploy-solutions.yml@product
     parameters:
-      azureServiceConnection: ${{ variables.azureServiceConnection }}
-      prodServiceConnection: ${{ variables.prodServiceConnection }}
+      evalServiceConnection: ${{ variables.azureServiceConnection }}
+      # Not ${{ }}, because that is filled in before Azure DevOps reads the variable group.
+      serviceConnection: $(serviceConnection)
+      prodServiceConnection: $(prodServiceConnection)
       accApprovalEnvironment: ${{ variables.accApprovalEnvironment }}
       prodApprovalEnvironment: ${{ variables.prodApprovalEnvironment }}
       agentTestClientId: ${{ variables.agentTestClientId }}
