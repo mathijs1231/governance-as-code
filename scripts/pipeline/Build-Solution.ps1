@@ -65,7 +65,7 @@ if ($Action -eq 'Choose') {
     if (-not $Solution) { throw "Choose needs the name of a solution, or 'changed'." }
     if ($Solution -eq 'changed') {
         $names = @(git -C $root diff --name-only 'HEAD^1' HEAD -- solutions | ForEach-Object { ($_ -split '/')[1] } |
-            Select-Object -Unique | Where-Object { (Test-Path "$root/solutions/$_/solution.yaml") -and (Test-Path "$root/solutions/$_/src") })
+                Select-Object -Unique | Where-Object { (Test-Path "$root/solutions/$_/solution.yaml") -and (Test-Path "$root/solutions/$_/src") })
     } else {
         $names = @($Solution)
         if ($Solution -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or -not (Test-Path "$root/solutions/$Solution/solution.yaml")) { throw "There is no solution '$Solution' in solutions/." }
