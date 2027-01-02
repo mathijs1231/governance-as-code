@@ -5,7 +5,7 @@
 | | Product repository (this one) | Client repository |
 |---|---|---|
 | Visibility | Public | Private, in the client's Azure DevOps |
-| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, eight short pipelines and two for each solution, `variables.yml` |
+| Contains | Terraform code, scripts, pipeline stages, schemas, tests, examples | YAML settings, solutions, nine short pipelines and two for each solution, `variables.yml` |
 | Changes when | The product gets a new feature or fix | The client's tenant has to change |
 | Version | A Git tag, such as `v0.1.0` | Pins one product tag in the files in `pipelines/` |
 
@@ -94,6 +94,7 @@ has an export and a deploy pipeline in `pipelines/solutions/<name>/`, so that ea
 | Step | Where | Access to the tenant |
 |---|---|---|
 | Write the environments and the two pipelines of a new solution | `Invoke-SolutionRequest.ps1` in `new-solution` | None |
+| Create the variable group and the two pipelines in Azure DevOps | `New-SolutionPipeline.ps1` in `create-solution-pipelines`, after the merge | None |
 | Publish the changes in DEV and export | `Export-Solution.ps1` in the export pipeline | Publishes customizations and reads, in DEV |
 | Unpack, check all settings, and open a pull request or go on with the open one | `Export-Solution.ps1`, `Test-Configuration.ps1`, `Resume-PullRequest.ps1` and `New-PullRequest.ps1` in the export pipeline | None |
 | Build and check the pull request | `Build-Solution.ps1` and `Test-Solution.ps1` in `pr-validate` | Runs the solution checker, with the rights in DEV |

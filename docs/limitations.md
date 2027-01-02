@@ -38,7 +38,7 @@ simulated providers or without a sign-in:
   Start with a solution that you can miss, and compare the first pull request with what is in DEV.
 - **Names of service connections in a variable group.** Microsoft [does this
   too](https://learn.microsoft.com/entra/identity-platform/deploy-web-app-authentication-pipeline#add-a-variable-group), but no
-  export or deployment has run with it yet.
+  export or deployment has run with it yet. Creating that group and the pipelines of a solution has not run either.
 - **Testing agents.** Copilot Studio refused the service connection in a trial, because only a signed-in user can test an agent.
   Signing in as a user worked in a trial of `test-agent` and `renew-agent-sign-in`, also in an [environment of its
   own](runbooks/solutions.md#test-in-an-environment-of-its-own). After a deployment, the test there got only errors from the published

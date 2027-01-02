@@ -1042,6 +1042,68 @@ Describe 'Solutions' {
         }
     }
 
+    Context 'New-SolutionPipeline.ps1' {
+        BeforeEach {
+            $script:client = New-ClientRepository
+            foreach ($name in 'Payroll', 'Leave') {
+                $folder = New-Item "$client/pipelines/solutions/$name" -ItemType Directory
+                foreach ($file in 'export.yml', 'deploy.yml') {
+                    (Get-Content "$root/client-template/pipelines/new-solution/$file" -Raw).Replace('SolutionName', $name).Replace('OtapVariableGroup', 'otap-hr') | Set-Content "$folder/$file"
+                }
+            }
+            $env:SYSTEM_TEAMPROJECT = 'Contoso'
+            $script:groups = @('agent-tests')
+            # Somebody gave one pipeline another name.
+            $script:pipelines = @(@{ name = 'Export of Leave'; process = @{ yamlFilename = '/pipelines/solutions/Leave/export.yml' } }, @{ name = 'classic' })
+            $script:sent = [System.Collections.Generic.List[object]]::new()
+            Mock Invoke-RestMethod { @{ value = @($groups | ForEach-Object { @{ name = $_ } }) } } -ParameterFilter { $Method -ne 'Post' -and "$Uri" -like '*/project/_apis/distributedtask/variablegroups?*' }
+            Mock Invoke-RestMethod { @{ value = $pipelines } } -ParameterFilter { $Method -ne 'Post' -and "$Uri" -like '*/project/_apis/build/definitions?repositoryId=repository&repositoryType=TfsGit&includeAllProperties=true*' }
+            Mock Invoke-RestMethod { $sent.Add(@{ Uri = "$Uri"; Body = $Body | ConvertFrom-Json }) } -ParameterFilter { $Method -eq 'Post' -and $Headers.Authorization -eq 'Bearer token' }
+        }
+
+        AfterAll { $env:SYSTEM_TEAMPROJECT = $null }
+
+        It 'creates one variable group for the line and only the pipelines that are missing' {
+            & "$scripts/New-SolutionPipeline.ps1" -ConfigurationRoot $client -Folder '\Solutions' 6>$null
+            $sent | Should -HaveCount 4
+            $sent[0].Uri | Should -Be 'https://dev.azure.com/contoso/_apis/distributedtask/variablegroups?api-version=7.1'
+            $sent[0].Body.name | Should -Be 'otap-hr'
+            $sent[0].Body.variables.serviceConnection.value | Should -Be 'sc-hr'
+            $sent[0].Body.variables.prodServiceConnection.value | Should -Be 'sc-hr-prod'
+            $sent[0].Body.variableGroupProjectReferences[0].projectReference.name | Should -Be 'Contoso'
+            $sent[1..3].Uri | Should -Be (@('https://dev.azure.com/contoso/project/_apis/pipelines?api-version=7.1') * 3)
+            $sent[1..3].Body.name | Should -Be 'Leave deploy', 'Payroll deploy', 'Payroll export'
+            $sent[1].Body.configuration.path | Should -Be '/pipelines/solutions/Leave/deploy.yml'
+            $sent[1].Body.folder | Should -Be '\Solutions'
+        }
+
+        It 'changes nothing when everything is there' {
+            $script:groups = @('otap-hr')
+            $script:pipelines = @(foreach ($name in 'Payroll', 'Leave') { foreach ($file in 'export', 'deploy') { @{ process = @{ yamlFilename = "pipelines/solutions/$name/$file.yml" } } } })
+            & "$scripts/New-SolutionPipeline.ps1" -ConfigurationRoot $client -Folder '\Solutions' 6>$null
+            $sent | Should -HaveCount 0
+        }
+
+        It 'goes on when it cannot see a variable group that exists' {
+            Mock Invoke-RestMethod { throw 'Variable group with name otap-hr already exists.' } -ParameterFilter { $Method -eq 'Post' -and "$Uri" -like '*variablegroups*' }
+            & "$scripts/New-SolutionPipeline.ps1" -ConfigurationRoot $client -Folder '\Solutions' 6>$null
+            $sent | Should -HaveCount 3
+        }
+
+        It 'says which permission is missing' {
+            Mock Invoke-RestMethod {
+                throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Forbidden', [System.Net.Http.HttpResponseMessage]::new(403))
+            } -ParameterFilter { $Method -eq 'Post' -and "$Uri" -like '*/_apis/pipelines*' }
+            { & "$scripts/New-SolutionPipeline.ps1" -ConfigurationRoot $client -Folder '\Solutions' 6>$null } | Should -Throw '*Create build pipeline on the folder \Solutions*'
+        }
+
+        It 'refuses another branch than main' {
+            $env:BUILD_SOURCEBRANCH = 'refs/heads/feature'
+            try { { & "$scripts/New-SolutionPipeline.ps1" -ConfigurationRoot $client -Folder '\Solutions' } | Should -Throw 'Run this pipeline from main*' } finally { $env:BUILD_SOURCEBRANCH = 'refs/heads/main' }
+            $sent | Should -HaveCount 0
+        }
+    }
+
     Context 'Update-AgentTestSignIn.ps1' {
         BeforeEach {
             $env:AGENT_TEST_CLIENT_ID = 'test-app-id'

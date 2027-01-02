@@ -64,8 +64,8 @@ git -C $root add --all "solutions/$Solution" "pipelines/solutions/$Solution"
     Title       = "Add the solution $Solution"
     Description = "Requested by $env:BUILD_REQUESTEDFOR with the $env:BUILD_DEFINITIONNAME pipeline.`n`n" +
     "After the merge:`n`n" +
-    "1. Create the variable group $variableGroup in the Library, if it is not there yet, with serviceConnection and prodServiceConnection.`n" +
-    "2. Create two pipelines in Azure DevOps, from pipelines/solutions/$Solution/export.yml and deploy.yml.`n" +
-    "3. Run the export pipeline. It opens a pull request with the solution.`n" +
-    '4. Merge that one. The deploy pipeline then starts.'
+    "1. create-solution-pipelines makes the pipelines '$Solution export' and '$Solution deploy', and the variable group $variableGroup if it is not there yet.`n" +
+    "2. Check the names of the service connections in $variableGroup, in the Library.`n" +
+    "3. Run '$Solution export' and give it permission for the variable group and the service connection. It opens a pull request with the solution.`n" +
+    "4. Merge that one. '$Solution deploy' then starts, and asks for the same permission the first time."
 } | ConvertTo-Json | Set-Content $PullRequestFile

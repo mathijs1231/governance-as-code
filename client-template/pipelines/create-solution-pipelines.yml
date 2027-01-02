@@ -1,0 +1,23 @@
+# Runs after the merge of a pull request from new-solution. Creates the variable group of the OTAP line and the two pipelines of the
+# solution in Azure DevOps, when they are not there yet. Can also be started by hand.
+trigger:
+  batch: true # one run at a time, so that two cannot create the same
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - pipelines/solutions/*
+
+resources:
+  repositories:
+    - repository: product
+      type: github
+      name: mathijs1231/governance-as-code
+      endpoint: github
+      ref: refs/tags/v0.1.0
+
+stages:
+  - template: templates/stages/create-solution-pipelines.yml@product
+    parameters:
+      folder: \Solutions

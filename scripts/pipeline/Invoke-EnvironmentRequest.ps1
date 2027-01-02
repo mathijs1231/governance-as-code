@@ -44,8 +44,8 @@ if ($ownFiles) { & (Join-Path $PSScriptRoot '../configuration/New-EnvironmentSet
 git -C $ConfigurationRoot add --all
 
 # A developer environment has no solutions of its own to deploy.
-$connections = ($Stage | Where-Object { $_ -ne 'developer' }) ? "`n`nTo deploy solutions here, also prepare this in Azure DevOps, if it is not there yet: a service connection for $Name, and the variable group " +
-"otap-$Name in the Library with its name as serviceConnection and prodServiceConnection. See 'A service connection for each OTAP line' in docs/runbooks/solutions.md of the product. " +
+$connections = ($Stage | Where-Object { $_ -ne 'developer' }) ? "`n`nTo deploy solutions here, also prepare the service connections sc-$Name and sc-$Name-prod in Azure DevOps, if they are not there yet. " +
+"Their names end up in the variable group otap-$Name, where you can change them. See 'A service connection for each OTAP line' in docs/runbooks/solutions.md of the product. " +
 'After the merge, make the solution in DEV and run new-solution.' : ''
 [ordered]@{
     Branch      = "new-environments/$Name-$env:BUILD_BUILDID"

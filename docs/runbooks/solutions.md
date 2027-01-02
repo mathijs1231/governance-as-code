@@ -49,7 +49,11 @@ makes that, and it can hold more than one solution. Then make the solution in DE
    | `solutions/<name>/solution.yaml` | The environment for each stage |
    | `pipelines/solutions/<name>/export.yml` and `deploy.yml` | The two pipelines, with the names of the solution and the variable group filled in |
 
-3. [Create a pipeline](https://learn.microsoft.com/azure/devops/pipelines/create-first-pipeline) from each of the two YAML files. Choose
+3. After the merge, `create-solution-pipelines` creates the pipelines `<name> export` and `<name> deploy` in the folder `\Solutions`,
+   and the variable group when the line does not have it yet. Check the names of the service connections in that group.
+
+   Without [that pipeline](#let-a-pipeline-create-them), do it yourself. [Create a
+   pipeline](https://learn.microsoft.com/azure/devops/pipelines/create-first-pipeline) from each of the two YAML files. Choose
    **Existing Azure Pipelines YAML file**, and **Save** instead of **Run**. Or use the Azure CLI:
 
    ```powershell
@@ -76,6 +80,23 @@ reviewers](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#au
 `solutions/<name>/`. Turn on **Reset code reviewer votes when there are new changes** in the branch policy, so that nobody approves an
 export that is added later without seeing it. For ACC and PROD, create an Azure DevOps environment with its own approval, and put its
 name in `deploy.yml` of the solution instead of the variable.
+
+### Let a pipeline create them
+
+`create-solution-pipelines` needs this once:
+
+1. Create the folder `\Solutions` under **Pipelines**. For another one, change `folder` in `pipelines/create-solution-pipelines.yml`.
+2. In **Security** of that folder, give `<project> Build Service (<organization>)` the permission **Create build pipeline**. Not on all
+   pipelines: [whoever creates a pipeline can also edit it](https://learn.microsoft.com/azure/devops/release-notes/2024/sprint-243-update#create-build-pipeline-permission).
+3. In **Pipelines > Library > Security**, give it the role
+   [Creator](https://learn.microsoft.com/azure/devops/pipelines/library/#library-security).
+4. Create the pipeline from `pipelines/create-solution-pipelines.yml`, and run it once.
+
+Every pipeline that runs as the build service can then create pipelines in that folder and variable groups, and change the ones that
+it created. It cannot give a pipeline permission to use a service connection. That stays with a person.
+
+It looks at the YAML file of a pipeline and not at its name, so you can rename and move pipelines. It never changes or deletes
+anything. After you remove a solution, delete its pipelines yourself.
 
 ## Get a solution from DEV
 
@@ -390,8 +411,9 @@ pull request and `test-agent` keep using `azureServiceConnection` in `variables.
    the permissions for Microsoft Graph and the role for environment groups.
 2. Make the new app registration an application user with the role System Administrator in the environments of the line, with
    `configuration/security/app-users.yaml`, and share the connections there with it.
-3. Create the variable group with the two variables. `new-solution` expects the name `otap-` and the short name of the line, such as
-   `otap-hr`. You may use the same service connection for both.
+3. Create the variable group with the two variables, or let [`create-solution-pipelines`](#let-a-pipeline-create-them) do it. The name is
+   `otap-` and the short name of the line, such as `otap-hr`. That pipeline
+   fills in `sc-hr` and `sc-hr-prod`. You may use the same service connection for both.
 4. Allow only the pipelines of the line to use the service connection and the variable group, under **Security** and **Pipeline
    permissions**. For PROD, also add [Branch
    control](https://learn.microsoft.com/azure/devops/pipelines/process/approvals#branch-control) under **Approvals and checks** of the
